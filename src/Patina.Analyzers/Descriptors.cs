@@ -37,6 +37,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "The value is released again after it was already released on some path. For pooled buffers this corrupts the pool.");
 
+    public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
+        "PAT900",
+        "Invalid ownership manifest entry",
+        "Ownership manifest entry ignored: {0}",
+        DiagnosticSeverity.Warning,
+        "A line in a *.patina.txt ownership manifest could not be parsed, so Patina ignores it.");
+
     private static DiagnosticDescriptor Create(string id, string title, string message, DiagnosticSeverity severity, string description)
         => new(id, title, message, Category, severity, isEnabledByDefault: true, description: description, helpLinkUri: HelpRoot + id + ".md");
 }

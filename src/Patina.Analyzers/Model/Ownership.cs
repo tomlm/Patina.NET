@@ -1,0 +1,106 @@
+using System.Collections.Immutable;
+
+namespace Patina.Analyzers.Model;
+
+/// <summary>What a caller receives from a method's return value.</summary>
+internal enum ReturnOwnership : byte
+{
+    /// <summary>A borrow (or an untracked value): the caller must not release it.</summary>
+    Borrowed,
+
+    /// <summary>The caller owns the value and must release or move it.</summary>
+    Owned,
+
+    /// <summary>The caller holds a pool rental that must go back to the same pool.</summary>
+    Rental,
+}
+
+/// <summary>What a method does with the value passed to one of its parameters.</summary>
+internal enum ParameterOwnershipKind : byte
+{
+    /// <summary>The callee only uses the value for the duration of the call.</summary>
+    Borrows,
+
+    /// <summary>The callee takes ownership; the caller's variable is moved.</summary>
+    Owns,
+
+    /// <summary>The callee releases the value.</summary>
+    Releases,
+
+    /// <summary>The callee returns a rental to its pool.</summary>
+    ReleasesRental,
+
+    /// <summary>Ownership moves unless the named boolean argument is <see langword="true"/>.</summary>
+    OwnsUnless,
+
+    /// <summary>Ownership moves only if the named boolean argument is <see langword="true"/>.</summary>
+    OwnsIf,
+}
+
+/// <summary>Ownership behavior of one parameter.</summary>
+internal readonly struct ParameterOwnership
+{
+    public static readonly ParameterOwnership Borrows = new(ParameterOwnershipKind.Borrows);
+
+    public ParameterOwnership(ParameterOwnershipKind kind, string? conditionParameter = null)
+    {
+        Kind = kind;
+        ConditionParameter = conditionParameter;
+    }
+
+    public ParameterOwnershipKind Kind { get; }
+
+    /// <summary>For <see cref="ParameterOwnershipKind.OwnsUnless"/> and <see cref="ParameterOwnershipKind.OwnsIf"/>, the controlling parameter.</summary>
+    public string? ConditionParameter { get; }
+
+    public override string ToString() => ConditionParameter is null ? Kind.ToString() : $"{Kind}:{ConditionParameter}";
+}
+
+/// <summary>The resolved ownership behavior of a method, from attributes, the manifest, and default conventions.</summary>
+internal sealed class MethodOwnership
+{
+    public MethodOwnership(
+        ReturnOwnership returns,
+        bool returnIsAwaited,
+        bool releasesReceiver,
+        ImmutableArray<ParameterOwnership> parameters,
+        bool? transferredIf)
+    {
+        Returns = returns;
+        ReturnIsAwaited = returnIsAwaited;
+        ReleasesReceiver = releasesReceiver;
+        Parameters = parameters;
+        TransferredIf = transferredIf;
+    }
+
+    /// <summary>Ownership of the returned value.</summary>
+    public ReturnOwnership Returns { get; }
+
+    /// <summary>
+    /// True when the method returns <c>Task&lt;T&gt;</c> or <c>ValueTask&lt;T&gt;</c>, so <see cref="Returns"/>
+    /// applies to the awaited result rather than to the task itself.
+    /// </summary>
+    public bool ReturnIsAwaited { get; }
+
+    /// <summary>Calling the method releases its receiver (<c>Dispose</c>, <c>Close</c>, <c>[Releases]</c>).</summary>
+    public bool ReleasesReceiver { get; }
+
+    /// <summary>Per-parameter ownership, indexed by parameter ordinal.</summary>
+    public ImmutableArray<ParameterOwnership> Parameters { get; }
+
+    /// <summary>From <c>[OwnershipTransferredIf(bool)]</c>: the return value that means <c>[Owns]</c> parameters were moved.</summary>
+    public bool? TransferredIf { get; }
+
+    public ParameterOwnership GetParameter(int ordinal)
+        => ordinal >= 0 && ordinal < Parameters.Length ? Parameters[ordinal] : ParameterOwnership.Borrows;
+}
+
+/// <summary>The explicit ownership operations on <c>Patina.Own</c>.</summary>
+internal enum OwnHelper : byte
+{
+    None,
+    Move,
+    Take,
+    Escape,
+    Forget,
+}

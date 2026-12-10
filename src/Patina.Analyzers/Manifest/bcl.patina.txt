@@ -1,1 +1,201 @@
-# Patina built-in ownership manifest (filled in by milestone 2).
+# Patina built-in ownership manifest for the BCL.
+#
+# One entry per line: a documentation comment ID followed by key=value pairs.
+#   T:<type>    tracked=true | false
+#   M:<method>  returns=owned | borrowed | rental
+#               argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
+#               this=releases
+# An M: entry without a parameter list applies to every overload of that method.
+# Ownership of a Task<T>/ValueTask<T> return applies to the awaited result.
+# The nearest entry on a type's base-type chain wins, so a derived type can opt back out.
+
+# ---------------------------------------------------------------------------
+# Tracked types
+# ---------------------------------------------------------------------------
+T:System.IO.Stream tracked=true
+T:System.IO.MemoryStream tracked=false
+T:System.IO.TextReader tracked=true
+T:System.IO.StringReader tracked=false
+T:System.IO.TextWriter tracked=true
+T:System.IO.StringWriter tracked=false
+T:System.IO.BinaryReader tracked=true
+T:System.IO.BinaryWriter tracked=true
+T:System.IO.FileSystemWatcher tracked=true
+T:System.IO.Compression.ZipArchive tracked=true
+T:System.IO.MemoryMappedFiles.MemoryMappedFile tracked=true
+T:System.Diagnostics.Process tracked=true
+T:System.Net.Sockets.Socket tracked=true
+T:System.Net.Sockets.TcpClient tracked=true
+T:System.Net.Sockets.TcpListener tracked=true
+T:System.Net.Sockets.UdpClient tracked=true
+T:System.Net.WebSockets.WebSocket tracked=true
+T:System.Net.Http.HttpResponseMessage tracked=true
+T:System.Net.Http.HttpRequestMessage tracked=true
+T:System.Net.Http.HttpClient tracked=false
+T:System.Net.Http.HttpContent tracked=false
+T:System.Net.Http.HttpMessageHandler tracked=false
+T:System.Threading.CancellationTokenSource tracked=true
+T:System.Threading.Timer tracked=true
+T:System.Timers.Timer tracked=true
+T:System.Threading.SemaphoreSlim tracked=true
+T:System.Threading.ReaderWriterLockSlim tracked=true
+T:System.Threading.WaitHandle tracked=true
+T:System.Threading.Tasks.Task tracked=false
+T:System.Runtime.InteropServices.SafeHandle tracked=true
+T:System.Buffers.IMemoryOwner`1 tracked=true
+T:System.Security.Cryptography.HashAlgorithm tracked=true
+T:System.Security.Cryptography.SymmetricAlgorithm tracked=true
+T:System.Security.Cryptography.AsymmetricAlgorithm tracked=true
+T:System.Security.Cryptography.X509Certificates.X509Certificate tracked=true
+T:System.Data.Common.DbConnection tracked=true
+T:System.Data.Common.DbCommand tracked=true
+T:System.Data.Common.DbDataReader tracked=true
+T:System.Data.Common.DbTransaction tracked=true
+
+# ---------------------------------------------------------------------------
+# Factories that return owned values
+# ---------------------------------------------------------------------------
+M:System.IO.File.Open returns=owned
+M:System.IO.File.OpenRead(System.String) returns=owned
+M:System.IO.File.OpenWrite(System.String) returns=owned
+M:System.IO.File.OpenText(System.String) returns=owned
+M:System.IO.File.OpenHandle returns=owned
+M:System.IO.File.Create returns=owned
+M:System.IO.File.CreateText(System.String) returns=owned
+M:System.IO.File.AppendText(System.String) returns=owned
+M:System.IO.FileInfo.Open returns=owned
+M:System.IO.FileInfo.OpenRead returns=owned
+M:System.IO.FileInfo.OpenWrite returns=owned
+M:System.IO.FileInfo.OpenText returns=owned
+M:System.IO.FileInfo.Create returns=owned
+M:System.IO.FileInfo.CreateText returns=owned
+M:System.IO.FileInfo.AppendText returns=owned
+M:System.Diagnostics.Process.Start returns=owned
+M:System.Diagnostics.Process.GetCurrentProcess returns=owned
+M:System.Diagnostics.Process.GetProcessById returns=owned
+M:System.Net.Sockets.Socket.Accept returns=owned
+M:System.Net.Sockets.Socket.AcceptAsync returns=owned
+M:System.Net.Sockets.TcpListener.AcceptSocket returns=owned
+M:System.Net.Sockets.TcpListener.AcceptSocketAsync returns=owned
+M:System.Net.Sockets.TcpListener.AcceptTcpClient returns=owned
+M:System.Net.Sockets.TcpListener.AcceptTcpClientAsync returns=owned
+M:System.Net.Http.HttpClient.GetAsync returns=owned
+M:System.Net.Http.HttpClient.PostAsync returns=owned
+M:System.Net.Http.HttpClient.PutAsync returns=owned
+M:System.Net.Http.HttpClient.PatchAsync returns=owned
+M:System.Net.Http.HttpClient.DeleteAsync returns=owned
+M:System.Net.Http.HttpClient.Send returns=owned
+M:System.Net.Http.HttpClient.SendAsync returns=owned
+M:System.Net.Http.HttpClient.GetStreamAsync returns=owned
+M:System.Net.Http.HttpMessageInvoker.Send returns=owned
+M:System.Net.Http.HttpMessageInvoker.SendAsync returns=owned
+M:System.Threading.CancellationTokenSource.CreateLinkedTokenSource returns=owned
+M:System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem returns=owned
+M:System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPemFile returns=owned
+
+# Borrowed despite a factory-looking name or a static shape.
+M:System.Net.Http.HttpContent.ReadAsStream returns=borrowed
+M:System.Net.Http.HttpContent.ReadAsStreamAsync returns=borrowed
+M:System.Net.Sockets.TcpClient.GetStream returns=borrowed
+M:System.Console.OpenStandardInput returns=borrowed
+M:System.Console.OpenStandardOutput returns=borrowed
+M:System.Console.OpenStandardError returns=borrowed
+M:System.IO.Stream.Synchronized(System.IO.Stream) returns=borrowed
+M:System.IO.TextReader.Synchronized(System.IO.TextReader) returns=borrowed
+M:System.IO.TextWriter.Synchronized(System.IO.TextWriter) returns=borrowed
+
+# ---------------------------------------------------------------------------
+# Wrappers that take ownership of the stream they are given
+# ---------------------------------------------------------------------------
+M:System.IO.StreamReader.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Boolean) arg0=owns
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Text.Encoding) arg0=owns
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Text.Encoding,System.Boolean) arg0=owns
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Text.Encoding,System.Boolean,System.Int32) arg0=owns
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Text.Encoding,System.Boolean,System.Int32,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.StreamWriter.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.StreamWriter.#ctor(System.IO.Stream,System.Text.Encoding) arg0=owns
+M:System.IO.StreamWriter.#ctor(System.IO.Stream,System.Text.Encoding,System.Int32) arg0=owns
+M:System.IO.StreamWriter.#ctor(System.IO.Stream,System.Text.Encoding,System.Int32,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.BinaryReader.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.BinaryReader.#ctor(System.IO.Stream,System.Text.Encoding) arg0=owns
+M:System.IO.BinaryReader.#ctor(System.IO.Stream,System.Text.Encoding,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.BinaryWriter.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.BinaryWriter.#ctor(System.IO.Stream,System.Text.Encoding) arg0=owns
+M:System.IO.BinaryWriter.#ctor(System.IO.Stream,System.Text.Encoding,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.BufferedStream.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.BufferedStream.#ctor(System.IO.Stream,System.Int32) arg0=owns
+M:System.IO.Compression.GZipStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode) arg0=owns
+M:System.IO.Compression.GZipStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel) arg0=owns
+M:System.IO.Compression.GZipStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.GZipStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.DeflateStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode) arg0=owns
+M:System.IO.Compression.DeflateStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel) arg0=owns
+M:System.IO.Compression.DeflateStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.DeflateStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.BrotliStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode) arg0=owns
+M:System.IO.Compression.BrotliStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel) arg0=owns
+M:System.IO.Compression.BrotliStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.BrotliStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.ZLibStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode) arg0=owns
+M:System.IO.Compression.ZLibStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel) arg0=owns
+M:System.IO.Compression.ZLibStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.ZLibStream.#ctor(System.IO.Stream,System.IO.Compression.CompressionLevel,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.ZipArchive.#ctor(System.IO.Stream) arg0=owns
+M:System.IO.Compression.ZipArchive.#ctor(System.IO.Stream,System.IO.Compression.ZipArchiveMode) arg0=owns
+M:System.IO.Compression.ZipArchive.#ctor(System.IO.Stream,System.IO.Compression.ZipArchiveMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.IO.Compression.ZipArchive.#ctor(System.IO.Stream,System.IO.Compression.ZipArchiveMode,System.Boolean,System.Text.Encoding) arg0=owns-unless:leaveOpen
+M:System.Security.Cryptography.CryptoStream.#ctor(System.IO.Stream,System.Security.Cryptography.ICryptoTransform,System.Security.Cryptography.CryptoStreamMode) arg0=owns
+M:System.Security.Cryptography.CryptoStream.#ctor(System.IO.Stream,System.Security.Cryptography.ICryptoTransform,System.Security.Cryptography.CryptoStreamMode,System.Boolean) arg0=owns-unless:leaveOpen
+M:System.Net.Security.SslStream.#ctor(System.IO.Stream) arg0=owns
+M:System.Net.Security.SslStream.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveInnerStreamOpen
+M:System.Net.Sockets.NetworkStream.#ctor(System.Net.Sockets.Socket,System.Boolean) arg0=owns-if:ownsSocket
+M:System.Net.Sockets.NetworkStream.#ctor(System.Net.Sockets.Socket,System.IO.FileAccess,System.Boolean) arg0=owns-if:ownsSocket
+M:System.Net.Http.StreamContent.#ctor(System.IO.Stream) arg0=owns
+M:System.Net.Http.StreamContent.#ctor(System.IO.Stream,System.Int32) arg0=owns
+
+# ---------------------------------------------------------------------------
+# Releases
+# ---------------------------------------------------------------------------
+M:System.IO.Stream.Close this=releases
+M:System.IO.TextReader.Close this=releases
+M:System.IO.TextWriter.Close this=releases
+M:System.IO.BinaryReader.Close this=releases
+M:System.IO.BinaryWriter.Close this=releases
+M:System.Net.Sockets.Socket.Close this=releases
+M:System.Net.Sockets.TcpClient.Close this=releases
+M:System.Net.Sockets.UdpClient.Close this=releases
+M:System.Diagnostics.Process.Close this=releases
+M:System.Threading.WaitHandle.Close this=releases
+M:System.Runtime.InteropServices.SafeHandle.Close this=releases
+
+# ---------------------------------------------------------------------------
+# Pools
+# ---------------------------------------------------------------------------
+M:System.Buffers.ArrayPool`1.Rent(System.Int32) returns=rental
+M:System.Buffers.ArrayPool`1.Return(`0[],System.Boolean) arg0=releases-rental
+M:System.Buffers.MemoryPool`1.Rent(System.Int32) returns=owned
+
+# ---------------------------------------------------------------------------
+# Native memory
+# ---------------------------------------------------------------------------
+M:System.Runtime.InteropServices.NativeMemory.Alloc returns=owned
+M:System.Runtime.InteropServices.NativeMemory.AllocZeroed returns=owned
+M:System.Runtime.InteropServices.NativeMemory.AlignedAlloc returns=owned
+M:System.Runtime.InteropServices.NativeMemory.Realloc arg0=releases returns=owned
+M:System.Runtime.InteropServices.NativeMemory.AlignedRealloc arg0=releases returns=owned
+M:System.Runtime.InteropServices.NativeMemory.Free arg0=releases
+M:System.Runtime.InteropServices.NativeMemory.AlignedFree arg0=releases
+M:System.Runtime.InteropServices.Marshal.AllocHGlobal returns=owned
+M:System.Runtime.InteropServices.Marshal.AllocCoTaskMem returns=owned
+M:System.Runtime.InteropServices.Marshal.ReAllocHGlobal arg0=releases returns=owned
+M:System.Runtime.InteropServices.Marshal.ReAllocCoTaskMem arg0=releases returns=owned
+M:System.Runtime.InteropServices.Marshal.FreeHGlobal arg0=releases
+M:System.Runtime.InteropServices.Marshal.FreeCoTaskMem arg0=releases
+M:System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToHGlobalUni returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToHGlobalAuto returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemAnsi returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemUni returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemAuto returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8 returns=owned

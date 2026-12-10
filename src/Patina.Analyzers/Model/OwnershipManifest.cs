@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Patina.Analyzers.Model;
+
+/// <summary>One manifest line's facts about a type or method, keyed by documentation comment ID.</summary>
+internal sealed class ManifestEntry
+{
+    public ManifestEntry(string id)
+    {
+        Id = id;
+    }
+
+    public string Id { get; }
+
+    public bool? Tracked { get; set; }
+
+    public ReturnOwnership? Returns { get; set; }
+
+    public bool ReleasesReceiver { get; set; }
+
+    public Dictionary<int, ParameterOwnership> Arguments { get; } = new();
+
+    public void MergeFrom(ManifestEntry other)
+    {
+        if (other.Tracked is { } tracked)
+        {
+            Tracked = tracked;
+        }
+
+        if (other.Returns is { } returns)
+        {
+            Returns = returns;
+        }
+
+        ReleasesReceiver |= other.ReleasesReceiver;
+        foreach (var pair in other.Arguments)
+        {
+            Arguments[pair.Key] = pair.Value;
+        }
+    }
+}
+
+/// <summary>A problem found while parsing a manifest file.</summary>
+internal readonly struct ManifestError
+{
+    public ManifestError(string path, int line, TextSpan span, string message)
+    {
+        Path = path;
+        Line = line;
+        Span = span;
+        Message = message;
+    }
+
+    public string Path { get; }
+
+    /// <summary>Zero-based line number.</summary>
+    public int Line { get; }
+
+    /// <summary>Span within the whole file text.</summary>
+    public TextSpan Span { get; }
+
+    public string Message { get; }
+}
+
+/// <summary>
+/// Ownership facts about library APIs Patina cannot see into. Line-oriented text keyed by documentation
+/// comment IDs; the built-in BCL manifest is embedded, and users extend it with <c>*.patina.txt</c> AdditionalFiles.
+/// </summary>
+internal sealed class OwnershipManifest
+{
+    public const string FileSuffix = ".patina.txt";
+
+    private const string BuiltInResourceName = "Patina.Analyzers.Manifest.bcl.patina.txt";
+
+    private static readonly Lazy<OwnershipManifest> s_builtIn = new(LoadBuiltIn);
+
+    private readonly Dictionary<string, ManifestEntry> _entries;
+
+    private OwnershipManifest(Dictionary<string, ManifestEntry> entries)
+    {
+        _entries = entries;
+    }
+
+    /// <summary>The embedded BCL manifest. Parsed once and never mutated.</summary>
+    public static OwnershipManifest BuiltIn => s_builtIn.Value;
+
+    public int Count => _entries.Count;
+
+    public IEnumerable<ManifestEntry> Entries => _entries.Values;
+
+    public static bool IsManifestPath(string path)
+        => path.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Returns a new manifest with <paramref name="overrides"/> layered on top of this one.</summary>
+    public OwnershipManifest With(IEnumerable<ManifestEntry> overrides)
+    {
+        var merged = new Dictionary<string, ManifestEntry>(_entries.Count, StringComparer.Ordinal);
+        foreach (var pair in _entries)
+        {
+            var copy = new ManifestEntry(pair.Key);
+            copy.MergeFrom(pair.Value);
+            merged.Add(pair.Key, copy);
+        }
+
+        foreach (var entry in overrides)
+        {
+            if (merged.TryGetValue(entry.Id, out var existing))
+            {
+                existing.MergeFrom(entry);
+            }
+            else
+            {
+                var copy = new ManifestEntry(entry.Id);
+                copy.MergeFrom(entry);
+                merged.Add(entry.Id, copy);
+            }
+        }
+
+        return new OwnershipManifest(merged);
+    }
+
+    public bool TryGet(string id, out ManifestEntry entry)
+        => _entries.TryGetValue(id, out entry!);
+
+    /// <summary>Finds the entry for a method: an exact ID match first, then an overload-agnostic (name-only) entry.</summary>
+    public bool TryGetMethod(string id, out ManifestEntry entry)
+    {
+        if (_entries.TryGetValue(id, out entry!))
+        {
+            return true;
+        }
+
+        var paren = id.IndexOf('(');
+        return paren > 0 && _entries.TryGetValue(id.Substring(0, paren), out entry!);
+    }
+
+    /// <summary>Parses manifest text. Invalid lines are skipped and reported through <paramref name="errors"/>.</summary>
+    public static List<ManifestEntry> Parse(SourceText text, string path, List<ManifestError>? errors)
+    {
+        var entries = new List<ManifestEntry>();
+        foreach (var line in text.Lines)
+        {
+            var lineText = line.ToString();
+            var content = StripComment(lineText);
+
+            var tokens = Tokenize(content);
+            if (tokens.Count == 0)
+            {
+                continue;
+            }
+
+            void Error(int tokenIndex, string message)
+            {
+                var (start, length) = tokenIndex < 0 ? (0, lineText.TrimEnd().Length) : (tokens[tokenIndex].Start, tokens[tokenIndex].Text.Length);
+                errors?.Add(new ManifestError(path, line.LineNumber, new TextSpan(line.Start + start, length), message));
+            }
+
+            var id = tokens[0].Text;
+            var isType = id.StartsWith("T:", StringComparison.Ordinal);
+            var isMethod = id.StartsWith("M:", StringComparison.Ordinal);
+            if ((!isType && !isMethod) || id.Length <= 2)
+            {
+                Error(0, $"'{id}' is not a type (T:) or method (M:) documentation comment ID");
+                continue;
+            }
+
+            if (tokens.Count == 1)
+            {
+                Error(0, $"'{id}' has no ownership facts");
+                continue;
+            }
+
+            var entry = new ManifestEntry(id);
+            var valid = true;
+            for (var i = 1; i < tokens.Count && valid; i++)
+            {
+                var token = tokens[i].Text;
+                var eq = token.IndexOf('=');
+                if (eq <= 0 || eq == token.Length - 1)
+                {
+                    Error(i, $"'{token}' is not a key=value pair");
+                    valid = false;
+                    break;
+                }
+
+                var key = token.Substring(0, eq);
+                var value = token.Substring(eq + 1);
+                string? problem = isType ? ApplyTypeFact(entry, key, value) : ApplyMethodFact(entry, key, value);
+                if (problem is not null)
+                {
+                    Error(i, problem);
+                    valid = false;
+                }
+            }
+
+            if (valid)
+            {
+                entries.Add(entry);
+            }
+        }
+
+        return entries;
+    }
+
+    private static string? ApplyTypeFact(ManifestEntry entry, string key, string value)
+    {
+        if (key != "tracked")
+        {
+            return $"Unknown type key '{key}'; expected 'tracked'";
+        }
+
+        switch (value)
+        {
+            case "true":
+                entry.Tracked = true;
+                return null;
+            case "false":
+                entry.Tracked = false;
+                return null;
+            default:
+                return $"Unknown value '{value}' for 'tracked'; expected 'true' or 'false'";
+        }
+    }
+
+    private static string? ApplyMethodFact(ManifestEntry entry, string key, string value)
+    {
+        if (key == "returns")
+        {
+            switch (value)
+            {
+                case "owned":
+                    entry.Returns = ReturnOwnership.Owned;
+                    return null;
+                case "borrowed":
+                    entry.Returns = ReturnOwnership.Borrowed;
+                    return null;
+                case "rental":
+                    entry.Returns = ReturnOwnership.Rental;
+                    return null;
+                default:
+                    return $"Unknown value '{value}' for 'returns'; expected 'owned', 'borrowed', or 'rental'";
+            }
+        }
+
+        if (key == "this")
+        {
+            if (value != "releases")
+            {
+                return $"Unknown value '{value}' for 'this'; expected 'releases'";
+            }
+
+            entry.ReleasesReceiver = true;
+            return null;
+        }
+
+        if (key.StartsWith("arg", StringComparison.Ordinal)
+            && int.TryParse(key.Substring(3), NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal))
+        {
+            ParameterOwnership? ownership = value switch
+            {
+                "owns" => new ParameterOwnership(ParameterOwnershipKind.Owns),
+                "borrows" => ParameterOwnership.Borrows,
+                "releases" => new ParameterOwnership(ParameterOwnershipKind.Releases),
+                "releases-rental" => new ParameterOwnership(ParameterOwnershipKind.ReleasesRental),
+                _ when value.StartsWith("owns-unless:", StringComparison.Ordinal) && value.Length > 12
+                    => new ParameterOwnership(ParameterOwnershipKind.OwnsUnless, value.Substring(12)),
+                _ when value.StartsWith("owns-if:", StringComparison.Ordinal) && value.Length > 8
+                    => new ParameterOwnership(ParameterOwnershipKind.OwnsIf, value.Substring(8)),
+                _ => null,
+            };
+
+            if (ownership is null)
+            {
+                return $"Unknown value '{value}' for '{key}'; expected 'owns', 'borrows', 'releases', 'releases-rental', 'owns-unless:<param>', or 'owns-if:<param>'";
+            }
+
+            entry.Arguments[ordinal] = ownership.Value;
+            return null;
+        }
+
+        return $"Unknown method key '{key}'; expected 'returns', 'this', or 'argN'";
+    }
+
+    /// <summary>A comment starts at a '#' that begins the line or follows whitespace, so '#ctor' in an ID survives.</summary>
+    private static string StripComment(string line)
+    {
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '#' && (i == 0 || char.IsWhiteSpace(line[i - 1])))
+            {
+                return line.Substring(0, i);
+            }
+        }
+
+        return line;
+    }
+
+    private static List<(int Start, string Text)> Tokenize(string content)
+    {
+        var tokens = new List<(int, string)>();
+        var i = 0;
+        while (i < content.Length)
+        {
+            while (i < content.Length && char.IsWhiteSpace(content[i]))
+            {
+                i++;
+            }
+
+            var start = i;
+            while (i < content.Length && !char.IsWhiteSpace(content[i]))
+            {
+                i++;
+            }
+
+            if (i > start)
+            {
+                tokens.Add((start, content.Substring(start, i - start)));
+            }
+        }
+
+        return tokens;
+    }
+
+    private static OwnershipManifest LoadBuiltIn()
+    {
+        using var stream = typeof(OwnershipManifest).GetTypeInfo().Assembly.GetManifestResourceStream(BuiltInResourceName)
+            ?? throw new InvalidOperationException("The built-in Patina manifest is missing from the analyzer assembly.");
+        using var reader = new StreamReader(stream);
+        var text = SourceText.From(reader.ReadToEnd());
+        var entries = new Dictionary<string, ManifestEntry>(StringComparer.Ordinal);
+        foreach (var entry in Parse(text, BuiltInResourceName, errors: null))
+        {
+            if (entries.TryGetValue(entry.Id, out var existing))
+            {
+                existing.MergeFrom(entry);
+            }
+            else
+            {
+                entries.Add(entry.Id, entry);
+            }
+        }
+
+        return new OwnershipManifest(entries);
+    }
+}

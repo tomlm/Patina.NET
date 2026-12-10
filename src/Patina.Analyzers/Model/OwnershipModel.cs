@@ -1,0 +1,526 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+
+namespace Patina.Analyzers.Model;
+
+/// <summary>
+/// Per-compilation ownership facts: which types are tracked and what each method does with ownership.
+/// Facts come from Patina attributes first, then the ownership manifest, then default conventions.
+/// Results are cached per symbol; the model is safe to use concurrently.
+/// </summary>
+internal sealed class OwnershipModel
+{
+    private static readonly string[] s_ownedFactoryPrefixes = { "Create", "Open", "Rent", "Build", "Clone" };
+
+    private readonly ConcurrentDictionary<ITypeSymbol, bool> _trackedCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ITypeSymbol, bool> _trackedAllCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodAllCache = new(SymbolEqualityComparer.Default);
+
+    private readonly INamedTypeSymbol? _disposable;
+    private readonly INamedTypeSymbol? _asyncDisposable;
+    private readonly INamedTypeSymbol? _taskOfT;
+    private readonly INamedTypeSymbol? _valueTaskOfT;
+
+    private OwnershipModel(Compilation compilation, OwnershipManifest manifest, ImmutableArray<ManifestError> manifestErrors)
+    {
+        Compilation = compilation;
+        Manifest = manifest;
+        ManifestErrors = manifestErrors;
+        _disposable = compilation.GetSpecialType(SpecialType.System_IDisposable);
+        _asyncDisposable = compilation.GetTypeByMetadataName("System.IAsyncDisposable");
+        _taskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
+        _valueTaskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
+    }
+
+    public Compilation Compilation { get; }
+
+    public OwnershipManifest Manifest { get; }
+
+    /// <summary>Problems found in user-supplied <c>*.patina.txt</c> files.</summary>
+    public ImmutableArray<ManifestError> ManifestErrors { get; }
+
+    public static OwnershipModel Create(Compilation compilation, ImmutableArray<AdditionalText> additionalFiles, CancellationToken cancellationToken)
+    {
+        var manifest = OwnershipManifest.BuiltIn;
+        var errors = new List<ManifestError>();
+        List<ManifestEntry>? userEntries = null;
+        foreach (var file in additionalFiles.IsDefault ? ImmutableArray<AdditionalText>.Empty : additionalFiles)
+        {
+            if (!OwnershipManifest.IsManifestPath(file.Path))
+            {
+                continue;
+            }
+
+            var text = file.GetText(cancellationToken);
+            if (text is null)
+            {
+                continue;
+            }
+
+            userEntries ??= new List<ManifestEntry>();
+            userEntries.AddRange(OwnershipManifest.Parse(text, file.Path, errors));
+        }
+
+        if (userEntries is not null)
+        {
+            manifest = manifest.With(userEntries);
+        }
+
+        return new OwnershipModel(compilation, manifest, errors.ToImmutableArray());
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Types
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether values of <paramref name="type"/> are tracked: <c>[Owned]</c> types (and their subtypes and
+    /// implementations), manifest types with <c>tracked=true</c>, and, when <paramref name="trackAllDisposables"/>
+    /// is set, every <c>IDisposable</c>/<c>IAsyncDisposable</c>. The nearest explicit fact on the base-type
+    /// chain wins, so <c>MemoryStream</c> can opt out even though <c>Stream</c> is tracked.
+    /// </summary>
+    public bool IsTracked(ITypeSymbol? type, bool trackAllDisposables = false)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        var cache = trackAllDisposables ? _trackedAllCache : _trackedCache;
+        if (cache.TryGetValue(type, out var tracked))
+        {
+            return tracked;
+        }
+
+        tracked = ComputeTracked(type, trackAllDisposables);
+        cache.TryAdd(type, tracked);
+        return tracked;
+    }
+
+    private bool ComputeTracked(ITypeSymbol type, bool trackAll)
+    {
+        if (type is ITypeParameterSymbol typeParameter)
+        {
+            foreach (var constraint in typeParameter.ConstraintTypes)
+            {
+                if (IsTracked(constraint, trackAll))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        for (var current = named; current is not null; current = current.BaseType)
+        {
+            if (TryGetExplicitTracked(current, out var explicitTracked))
+            {
+                return explicitTracked;
+            }
+        }
+
+        foreach (var @interface in named.AllInterfaces)
+        {
+            if (TryGetExplicitTracked(@interface, out var explicitTracked) && explicitTracked)
+            {
+                return true;
+            }
+        }
+
+        return trackAll && IsDisposable(named);
+    }
+
+    private bool TryGetExplicitTracked(INamedTypeSymbol type, out bool tracked)
+    {
+        var definition = type.OriginalDefinition;
+        if (HasPatinaAttribute(definition.GetAttributes(), PatinaNames.Owned))
+        {
+            tracked = true;
+            return true;
+        }
+
+        var id = definition.GetDocumentationCommentId();
+        if (id is not null && Manifest.TryGet(id, out var entry) && entry.Tracked is { } value)
+        {
+            tracked = value;
+            return true;
+        }
+
+        tracked = false;
+        return false;
+    }
+
+    /// <summary>Whether the type is, or implements, <c>IDisposable</c> or <c>IAsyncDisposable</c>.</summary>
+    public bool IsDisposable(ITypeSymbol type)
+    {
+        if (IsDisposableInterface(type))
+        {
+            return true;
+        }
+
+        foreach (var @interface in type.AllInterfaces)
+        {
+            if (IsDisposableInterface(@interface))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsDisposableInterface(ITypeSymbol type)
+        => SymbolEqualityComparer.Default.Equals(type, _disposable)
+           || (_asyncDisposable is not null && SymbolEqualityComparer.Default.Equals(type, _asyncDisposable));
+
+    // ---------------------------------------------------------------------------------------------
+    // Methods
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>Resolves how <paramref name="method"/> treats ownership of its return value, receiver, and arguments.</summary>
+    public MethodOwnership GetMethodOwnership(IMethodSymbol method, bool trackAllDisposables = false)
+    {
+        var definition = (method.ReducedFrom ?? method).OriginalDefinition;
+        var cache = trackAllDisposables ? _methodAllCache : _methodCache;
+        if (cache.TryGetValue(definition, out var ownership))
+        {
+            return ownership;
+        }
+
+        ownership = ComputeMethodOwnership(definition, trackAllDisposables);
+        cache.TryAdd(definition, ownership);
+        return ownership;
+    }
+
+    private MethodOwnership ComputeMethodOwnership(IMethodSymbol method, bool trackAll)
+    {
+        var manifestEntries = GetManifestEntries(method);
+        var effectiveReturnType = GetEffectiveReturnType(method, out var awaited);
+
+        var returns = ComputeReturnOwnership(method, manifestEntries, effectiveReturnType, trackAll);
+        var releasesReceiver = ComputeReleasesReceiver(method, manifestEntries);
+
+        var parameters = ImmutableArray.CreateBuilder<ParameterOwnership>(method.Parameters.Length);
+        foreach (var parameter in method.Parameters)
+        {
+            parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries));
+        }
+
+        bool? transferredIf = null;
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            foreach (var attribute in candidate.GetAttributes())
+            {
+                if (IsPatinaAttribute(attribute, PatinaNames.OwnershipTransferredIf)
+                    && attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0].Value is bool value)
+                {
+                    transferredIf = value;
+                    break;
+                }
+            }
+
+            if (transferredIf.HasValue)
+            {
+                break;
+            }
+        }
+
+        return new MethodOwnership(returns, awaited && returns != ReturnOwnership.Borrowed, releasesReceiver, parameters.MoveToImmutable(), transferredIf);
+    }
+
+    private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, bool trackAll)
+    {
+        if (method.MethodKind == MethodKind.Constructor)
+        {
+            return IsTracked(method.ContainingType, trackAll) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
+        }
+
+        // An owned bool or void is meaningless (for example Socket.AcceptAsync(SocketAsyncEventArgs)).
+        if (effectiveReturnType is null || effectiveReturnType.SpecialType == SpecialType.System_Boolean)
+        {
+            return ReturnOwnership.Borrowed;
+        }
+
+        // 1. Explicit attributes win.
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            var returnAttributes = candidate.GetReturnTypeAttributes();
+            if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned))
+            {
+                return ReturnOwnership.Owned;
+            }
+
+            if (HasPatinaAttribute(returnAttributes, PatinaNames.Borrowed))
+            {
+                return ReturnOwnership.Borrowed;
+            }
+
+            if (candidate.AssociatedSymbol is IPropertySymbol property && HasPatinaAttribute(property.GetAttributes(), PatinaNames.Borrowed))
+            {
+                return ReturnOwnership.Borrowed;
+            }
+        }
+
+        // 2. The manifest.
+        foreach (var entry in manifestEntries)
+        {
+            if (entry.Returns is { } returns)
+            {
+                return returns;
+            }
+        }
+
+        // 3. Default conventions, only for tracked return types.
+        if (!IsTracked(effectiveReturnType, trackAll))
+        {
+            return ReturnOwnership.Borrowed;
+        }
+
+        if (method.MethodKind is MethodKind.PropertyGet or MethodKind.EventAdd or MethodKind.EventRemove)
+        {
+            return ReturnOwnership.Borrowed;
+        }
+
+        if (HasOwnedFactoryName(method.Name))
+        {
+            return ReturnOwnership.Owned;
+        }
+
+        if (method.IsStatic && !method.IsExtensionMethod && method.MethodKind == MethodKind.Ordinary)
+        {
+            return ReturnOwnership.Owned;
+        }
+
+        return ReturnOwnership.Borrowed;
+    }
+
+    private bool ComputeReleasesReceiver(IMethodSymbol method, List<ManifestEntry> manifestEntries)
+    {
+        if (method.IsStatic)
+        {
+            return false;
+        }
+
+        if (method.Parameters.IsEmpty && method.Name is "Dispose" or "DisposeAsync")
+        {
+            return true;
+        }
+
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            foreach (var attribute in candidate.GetAttributes())
+            {
+                if (IsPatinaAttribute(attribute, PatinaNames.Releases) && attribute.ConstructorArguments.IsEmpty)
+                {
+                    return true;
+                }
+            }
+        }
+
+        foreach (var entry in manifestEntries)
+        {
+            if (entry.ReleasesReceiver)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ParameterOwnership ComputeParameterOwnership(IMethodSymbol method, IParameterSymbol parameter, List<ManifestEntry> manifestEntries)
+    {
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            if (parameter.Ordinal >= candidate.Parameters.Length)
+            {
+                break;
+            }
+
+            var attributes = candidate.Parameters[parameter.Ordinal].GetAttributes();
+            if (HasPatinaAttribute(attributes, PatinaNames.Owns))
+            {
+                return new ParameterOwnership(ParameterOwnershipKind.Owns);
+            }
+
+            if (HasPatinaAttribute(attributes, PatinaNames.Borrowed))
+            {
+                return ParameterOwnership.Borrows;
+            }
+
+            foreach (var attribute in candidate.GetAttributes())
+            {
+                if (IsPatinaAttribute(attribute, PatinaNames.Releases)
+                    && attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0].Value is string name
+                    && name == parameter.Name)
+                {
+                    return new ParameterOwnership(ParameterOwnershipKind.Releases);
+                }
+            }
+        }
+
+        foreach (var entry in manifestEntries)
+        {
+            if (entry.Arguments.TryGetValue(parameter.Ordinal, out var ownership))
+            {
+                return ownership;
+            }
+        }
+
+        return ParameterOwnership.Borrows;
+    }
+
+    /// <summary>Manifest entries for the method and the methods it overrides, nearest first.</summary>
+    private List<ManifestEntry> GetManifestEntries(IMethodSymbol method)
+    {
+        var result = new List<ManifestEntry>();
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            var id = candidate.OriginalDefinition.GetDocumentationCommentId();
+            if (id is not null && Manifest.TryGetMethod(id, out var entry))
+            {
+                result.Add(entry);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The type whose ownership the method's return conveys: <c>T</c> for <c>Task&lt;T&gt;</c> and
+    /// <c>ValueTask&lt;T&gt;</c>, the return type otherwise, or <see langword="null"/> for <c>void</c>.
+    /// </summary>
+    public ITypeSymbol? GetEffectiveReturnType(IMethodSymbol method, out bool awaited)
+    {
+        awaited = false;
+        if (method.MethodKind == MethodKind.Constructor)
+        {
+            return method.ContainingType;
+        }
+
+        if (method.ReturnsVoid)
+        {
+            return null;
+        }
+
+        if (method.ReturnType is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } named
+            && (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, _taskOfT)
+                || SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, _valueTaskOfT)))
+        {
+            awaited = true;
+            return named.TypeArguments[0];
+        }
+
+        return method.ReturnType;
+    }
+
+    public static bool HasOwnedFactoryName(string name)
+    {
+        foreach (var prefix in s_ownedFactoryPrefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal)
+                && (name.Length == prefix.Length || !char.IsLower(name[prefix.Length])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Fields, parameters, and the Own helper
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>Whether a parameter is declared <c>[Owns]</c>, so the method starts out owning its value.</summary>
+    public static bool IsOwnsParameter(IParameterSymbol parameter)
+        => HasPatinaAttribute(parameter.GetAttributes(), PatinaNames.Owns);
+
+    /// <summary>Whether a field or property is declared <c>[Owns]</c>.</summary>
+    public static bool IsOwnsMember(ISymbol member)
+    {
+        if (HasPatinaAttribute(member.GetAttributes(), PatinaNames.Owns))
+        {
+            return true;
+        }
+
+        return member is IFieldSymbol { AssociatedSymbol: IPropertySymbol property }
+               && HasPatinaAttribute(property.GetAttributes(), PatinaNames.Owns);
+    }
+
+    /// <summary>Recognizes <c>Patina.Own.Move/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>
+    public static OwnHelper GetOwnHelper(IMethodSymbol method)
+    {
+        var type = method.ContainingType;
+        if (type is null || type.Name != "Own" || !IsPatinaNamespace(type.ContainingNamespace) || !method.IsStatic)
+        {
+            return OwnHelper.None;
+        }
+
+        return method.Name switch
+        {
+            "Move" => OwnHelper.Move,
+            "Take" => OwnHelper.Take,
+            "Escape" => OwnHelper.Escape,
+            "Forget" => OwnHelper.Forget,
+            _ => OwnHelper.None,
+        };
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Attribute matching (by name, so users may declare their own copies, as with nullable attributes)
+    // ---------------------------------------------------------------------------------------------
+
+    private static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
+    {
+        for (var current = method; current is not null; current = current.OverriddenMethod)
+        {
+            yield return current;
+        }
+    }
+
+    public static bool HasPatinaAttribute(ImmutableArray<AttributeData> attributes, string name)
+    {
+        foreach (var attribute in attributes)
+        {
+            if (IsPatinaAttribute(attribute, name))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool IsPatinaAttribute(AttributeData attribute, string name)
+    {
+        var type = attribute.AttributeClass;
+        return type is not null && type.Name == name && IsPatinaNamespace(type.ContainingNamespace);
+    }
+
+    private static bool IsPatinaNamespace(INamespaceSymbol? ns)
+        => ns is { Name: "Patina" } && ns.ContainingNamespace is { IsGlobalNamespace: true };
+}
+
+/// <summary>Metadata names of the Patina annotations.</summary>
+internal static class PatinaNames
+{
+    public const string Owned = "OwnedAttribute";
+    public const string Borrowed = "BorrowedAttribute";
+    public const string Owns = "OwnsAttribute";
+    public const string Releases = "ReleasesAttribute";
+    public const string OwnershipTransferredIf = "OwnershipTransferredIfAttribute";
+}

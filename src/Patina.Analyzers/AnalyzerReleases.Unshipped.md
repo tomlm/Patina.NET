@@ -9,3 +9,4 @@ PAT001 | Ownership | Warning | OwnershipAnalyzer
 PAT002 | Ownership | Error | OwnershipAnalyzer
 PAT003 | Ownership | Warning | OwnershipAnalyzer
 PAT004 | Ownership | Error | OwnershipAnalyzer
+PAT900 | Ownership | Warning | OwnershipAnalyzer
