@@ -251,7 +251,41 @@ internal sealed class OwnershipModel
             parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries));
         }
 
-        return new MethodOwnership(returns, awaited && returns != ReturnOwnership.Borrowed, releasesReceiver, parameters.MoveToImmutable());
+        return new MethodOwnership(
+            returns,
+            awaited && returns != ReturnOwnership.Borrowed,
+            releasesReceiver,
+            parameters.MoveToImmutable(),
+            IsDeclaredBorrowed(method, manifestEntries));
+    }
+
+    /// <summary>Whether the return is borrowed by an explicit attribute or manifest fact (same precedence as the return rules).</summary>
+    private static bool IsDeclaredBorrowed(IMethodSymbol method, List<ManifestEntry> manifestEntries)
+    {
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            var returnAttributes = candidate.GetReturnTypeAttributes();
+            if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned))
+            {
+                return false;
+            }
+
+            if (HasPatinaAttribute(returnAttributes, PatinaNames.Borrowed)
+                || (candidate.AssociatedSymbol is IPropertySymbol property && HasPatinaAttribute(property.GetAttributes(), PatinaNames.Borrowed)))
+            {
+                return true;
+            }
+        }
+
+        foreach (var entry in manifestEntries)
+        {
+            if (entry.Returns is { } returns)
+            {
+                return returns == ReturnOwnership.Borrowed;
+            }
+        }
+
+        return false;
     }
 
     private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, DisposableTracking tracking)

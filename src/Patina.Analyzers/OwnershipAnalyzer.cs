@@ -39,6 +39,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT015_InvalidReleaseMember,
         Descriptors.PAT016_NoReleaseMethod,
         Descriptors.PAT017_ForgottenReleased,
+        Descriptors.PAT018_ContradictoryClaim,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -65,6 +66,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             OperationKind.Await);
         context.RegisterOperationAction(
             operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.Invocation);
+        context.RegisterOperationAction(
+            operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
     }
 

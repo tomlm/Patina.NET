@@ -329,7 +329,7 @@ boundary explicitly:
 
 `Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
-caller.
+caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
 
 ## What is tracked
 
@@ -385,6 +385,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT015 | Error | `[Owns(Pool = …)]` or `[Owns(Release = …)]` names a missing or wrongly shaped member |
 | PAT016 | Warning | An `[Owns]` field's type has no known release method |
 | PAT017 | Warning | A value marked with `Own.Forget` is released |
+| PAT018 | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes

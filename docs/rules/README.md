@@ -19,4 +19,5 @@
 | [PAT015](PAT015.md) | Invalid release member | Error |  |
 | [PAT016](PAT016.md) | Owned field has no known release method | Warning |  |
 | [PAT017](PAT017.md) | Forgotten value released | Warning |  |
+| [PAT018](PAT018.md) | Ownership claimed from an owner | Warning |  |
 | [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |

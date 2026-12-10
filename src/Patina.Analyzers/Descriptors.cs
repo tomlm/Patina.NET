@@ -140,6 +140,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Own.Forget declares a deliberate leak: the value stays usable and nobody releases it. Releasing it afterwards contradicts that.");
 
+    public static readonly DiagnosticDescriptor PAT018_ContradictoryClaim = Create(
+        "PAT018",
+        "Ownership claimed from an owner",
+        "Own.Claim cannot take '{0}': {1}",
+        DiagnosticSeverity.Warning,
+        "Own.Claim asserts that an API handed over ownership without declaring it. Claiming a value that is declared borrowed, a borrowed parameter, or a field contradicts what Patina knows: something else still owns it, so releasing the claimed value would release it twice.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

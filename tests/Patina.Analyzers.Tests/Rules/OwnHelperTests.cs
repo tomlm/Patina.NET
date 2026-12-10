@@ -136,3 +136,41 @@ public class OwnHelperTests
         }
         """));
 }
+
+public class PAT018_ContradictoryClaimTests
+{
+    [Fact]
+    public Task Claims_That_Contradict_A_Declaration_Report() => VerifyAnalyzerAsync(Code.Members("""
+        sealed class Repo : IDisposable
+        {
+            [Owns] private Stream _owned = Stream.Null;
+            private Stream _shared = Stream.Null;
+
+            [return: Borrowed] public Stream Shared() => _shared;
+            [Borrowed] public Stream Current => _shared;
+            public Stream Get() => Stream.Null; // a borrow only by convention: claiming it is allowed
+
+            public void Claims(Stream borrowed, [Owns] Stream owned)
+            {
+                using var a = Own.Claim({|PAT018:Shared()|});
+                using var b = Own.Claim({|PAT018:Current|});
+                using var c = Own.Claim({|PAT018:borrowed|});
+                using var d = Own.Claim({|PAT018:_shared|});
+                using var e = Own.Claim({|PAT018:_owned|});
+                using var f = Own.Claim(Get());
+                using var g = Own.Claim(owned);
+            }
+
+            public void Dispose() => _owned.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task Manifest_Borrowed_Returns_Cannot_Be_Claimed() => VerifyAnalyzerAsync(Code.Members("""
+        async Task<int> M(HttpResponseMessage response)
+        {
+            using var body = Own.Claim({|PAT018:await response.Content.ReadAsStreamAsync()|});
+            return body.ReadByte();
+        }
+        """));
+}

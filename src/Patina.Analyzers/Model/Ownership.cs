@@ -71,13 +71,21 @@ internal sealed class MethodOwnership
         ReturnOwnership returns,
         bool returnIsAwaited,
         bool releasesReceiver,
-        ImmutableArray<ParameterOwnership> parameters)
+        ImmutableArray<ParameterOwnership> parameters,
+        bool returnDeclaredBorrowed = false)
     {
         Returns = returns;
         ReturnIsAwaited = returnIsAwaited;
         ReleasesReceiver = releasesReceiver;
         Parameters = parameters;
+        ReturnDeclaredBorrowed = returnDeclaredBorrowed;
     }
+
+    /// <summary>
+    /// The return is borrowed by explicit declaration (<c>[return: Borrowed]</c>, a <c>[Borrowed]</c> property, or a
+    /// manifest <c>returns=borrowed</c>), not merely by convention. Claiming such a value contradicts the API (PAT018).
+    /// </summary>
+    public bool ReturnDeclaredBorrowed { get; }
 
     /// <summary>Ownership of the returned value.</summary>
     public ReturnOwnership Returns { get; }
