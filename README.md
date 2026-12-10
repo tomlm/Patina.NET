@@ -40,6 +40,7 @@ One package gives you everything:
 | `Patina.Annotations.dll` | `lib/netstandard2.0` | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. |
 | `Patina.Analyzers.dll` | `analyzers/dotnet/cs` | The ownership analysis and all rules |
 | `Patina.Generators.dll` | `analyzers/dotnet/cs` | Generates `Dispose`/`DisposeAsync` from `[Owns]` fields |
+| `Patina.CodeFixes.dll` | `analyzers/dotnet/cs` | IDE code fixes, with Fix All |
 
 It requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8 / .NET 8 SDK). The annotations target `netstandard2.0`, so any modern target framework works.
 
@@ -59,6 +60,7 @@ Build your project. Common BCL resources (streams, readers and writers, sockets,
 - **Pools and native memory**: `ArrayPool<T>`, `MemoryPool<T>`, `NativeMemory`, and `Marshal` allocation are first-class.
 - **Generated destruction**: write `public partial void Dispose();` and Patina writes the body from your `[Owns]` fields. It releases them in reverse declaration order, is idempotent, and is AOT safe.
 - **Extensible**: teach Patina about any library with a one-line-per-API manifest file.
+- **Code fixes** for most rules, each with Fix All: add `using`, release in a `finally` block, add the missing release to `Dispose`, implement or generate `Dispose`, mark a field or parameter `[Owns]`, insert `Own.Move`, and more.
 - **Low noise by design**: when the analysis can't follow a value, it stays silent rather than guessing.
 
 ## Examples
@@ -320,7 +322,7 @@ Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `S
 
 ## Diagnostics
 
-All rules are in category `Ownership` and configurable through `.editorconfig`.
+All rules are in category `Ownership` and configurable through `.editorconfig`. Each has a page under [`docs/rules`](https://github.com/tomlm/Patina.NET/tree/main/docs/rules) with examples and fixes, linked from the diagnostic itself.
 
 | ID | Default | Fires when |
 | --- | --- | --- |
@@ -341,6 +343,20 @@ All rules are in category `Ownership` and configurable through `.editorconfig`.
 | PAT015 | Error | `[Owns(Pool = …)]` or `[Owns(Release = …)]` names a missing or wrongly shaped member |
 | PAT016 | Warning | An `[Owns]` field's type has no known release method |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
+
+## Code fixes
+
+Every fix supports Fix All (document, project, solution) and adds `using Patina;` when it needs it.
+
+| Rule | Fixes |
+| --- | --- |
+| PAT001 | Declare with `using` (when the value never moves) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |
+| PAT004 | Remove the second release (only when the first is unconditional) |
+| PAT005 | Mark the destination field `[Owns]` · Hand off with `Own.Escape` |
+| PAT006 | Release the member in `Dispose` · Implement `Dispose` · Let Patina generate `Dispose` (`[Owned(AutoDispose = true)]`) |
+| PAT007 | Mark the parameter or field `[Owns]` |
+| PAT008 | Keep the value in `using var <name>` |
+| PAT010 | Write `Own.Move(a)` |
 
 ## Configuration
 
@@ -408,21 +424,22 @@ src/
   Patina.Analyzers/       ownership model, manifest, dataflow, rules
     Manifest/bcl.patina.txt
   Patina.Generators/      incremental generator for Dispose/DisposeAsync
-  Patina.Package/         packs the three into Patina.NET.nupkg
+  Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
+  Patina.Package/         packs everything into Patina.NET.nupkg
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
   Patina.Corpus.Tests/        false-positive corpus: must stay at zero diagnostics
   Patina.Generators.Tests/    Verify snapshots, compile-and-run, diagnostics
+  Patina.CodeFixes.Tests/     before/after for every fix, including Fix All
 samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/
   Design Document.md
+  rules/                      one page per diagnostic
 ```
 
 ## Roadmap
 
-- **Code fixes:** add `using`, wrap in `try`/`finally`, add the release to `Dispose`, implement `IDisposable`, mark a field or parameter `[Owns]`, and insert `Own.Move`. All with Fix All support.
-- **Docs:** one page per rule under `docs/rules/`, linked from each diagnostic.
 - **`patina` CLI (manifest bootstrapper):** a `dotnet tool` that reads a compiled library's IL and drafts a `*.patina.txt`
   manifest for it. It infers owning constructors, `leaveOpen`-style conditions, owned versus borrowed returns, release
   methods, and which types hold real resources, with an evidence comment on every line for human review. It will be
