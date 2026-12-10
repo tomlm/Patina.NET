@@ -36,6 +36,9 @@ internal enum FlowEventKind : byte
 
     /// <summary>An <c>[Owns]</c> member reached the end of a Dispose method (or was overwritten in it).</summary>
     MemberExit,
+
+    /// <summary>A rental is returned to a different pool than it came from; the detail is "rented|returned".</summary>
+    PoolMismatch,
 }
 
 [Flags]

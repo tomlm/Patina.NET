@@ -79,6 +79,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, moves the value. Own.Move makes the move visible at the call site.");
 
+    public static readonly DiagnosticDescriptor PAT011_WrongPool = Create(
+        "PAT011",
+        "Rental returned to a different pool",
+        "'{0}' was rented from '{1}' but is returned to '{2}'",
+        DiagnosticSeverity.Error,
+        "A pooled buffer must go back to the pool it came from; returning it elsewhere corrupts both pools.");
+
     public static readonly DiagnosticDescriptor PAT012_MoveInLoop = Create(
         "PAT012",
         "Owned value moved inside a loop",

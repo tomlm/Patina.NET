@@ -18,6 +18,8 @@ internal sealed class FunctionContext
     private readonly Dictionary<CaptureId, CaptureInfo> _captureInfo = new();
     private readonly HashSet<CaptureId> _capturesInProgress = new();
 
+    private readonly Dictionary<string, int> _poolKeys = new(System.StringComparer.Ordinal);
+    private readonly List<PoolIdentity> _pools = new() { default };
     private readonly CaptureAnalysis _captures;
     private readonly int _memberCount;
     private bool[] _usingVariables = System.Array.Empty<bool>();
@@ -76,6 +78,37 @@ internal sealed class FunctionContext
 
     /// <summary>Whether the variable is an <c>[Owns]</c> member of the containing type rather than a local.</summary>
     public bool IsMember(int index) => index < _memberCount;
+
+    /// <summary>
+    /// The pool behind an instance call that produces or releases a pooled value (<c>pool.Rent</c>,
+    /// <c>pool.Return(x)</c>, a custom pool's <c>[Releases]</c> method): 0 for a static call, <see cref="FlowState.UnknownPool"/>
+    /// when the pool cannot be identified, otherwise a key for <see cref="GetPoolIdentity"/>.
+    /// </summary>
+    public int GetPoolKey(IInvocationOperation invocation)
+    {
+        if (invocation.Instance is null)
+        {
+            return 0;
+        }
+
+        var identity = PoolIdentity.Of(invocation);
+        if (identity is null)
+        {
+            return FlowState.UnknownPool;
+        }
+
+        var text = identity.Value.PoolType + "|" + identity.Value.Key;
+        if (!_poolKeys.TryGetValue(text, out var key))
+        {
+            key = _pools.Count;
+            _pools.Add(identity.Value);
+            _poolKeys.Add(text, key);
+        }
+
+        return key;
+    }
+
+    public PoolIdentity GetPoolIdentity(int key) => _pools[key];
 
     /// <summary>Whether any <c>[Owns]</c> members are tracked through this body.</summary>
     public bool HasMembers => _memberCount > 0;

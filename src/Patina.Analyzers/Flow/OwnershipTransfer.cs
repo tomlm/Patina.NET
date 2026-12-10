@@ -48,7 +48,8 @@ internal sealed class OwnershipTransfer
     }
 
     private readonly FunctionContext _context;
-    private readonly HashSet<IOperation> _ownedTemporaries = new();
+    /// <summary>Expressions now carrying a moved value, and the variable it came from (-1 when produced fresh).</summary>
+    private readonly Dictionary<IOperation, int> _ownedTemporaries = new();
     private FlowState _state = null!;
     private FlowEvents? _events;
 
@@ -209,6 +210,7 @@ internal sealed class OwnershipTransfer
                 if (report)
                 {
                     _events!.Add(FlowEventKind.Release, symbol, location, before);
+                    CheckPool(variable, symbol, location, consumer);
                 }
 
                 _state[variable] = OwnState.Released;
@@ -234,7 +236,7 @@ internal sealed class OwnershipTransfer
                 // Moving out of a 'using' hands over a value that will be disposed anyway: the receiver gets nothing.
                 if ((before & OwnState.Live) != 0 && !outOfUsing)
                 {
-                    MarkOwnedTemporary(consumer, reference);
+                    MarkOwnedTemporary(consumer, reference, variable);
                 }
 
                 _state[variable] = OwnState.Moved;
@@ -243,7 +245,7 @@ internal sealed class OwnershipTransfer
             case Action.Take:
                 if ((before & OwnState.Live) != 0)
                 {
-                    MarkOwnedTemporary(consumer, reference);
+                    MarkOwnedTemporary(consumer, reference, variable);
                 }
 
                 _state[variable] = OwnState.Unassigned;
@@ -330,16 +332,39 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>Remembers the expression that now carries the moved value, so an assignment of it becomes Live.</summary>
-    private void MarkOwnedTemporary(IOperation? consumer, IOperation reference)
+    private void MarkOwnedTemporary(IOperation? consumer, IOperation reference, int source)
     {
         if (consumer is IArgumentOperation { Parent: IInvocationOperation invocation }
             && OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None)
         {
-            _ownedTemporaries.Add(invocation); // Own.Move(x) / Own.Take(ref x)
+            _ownedTemporaries[invocation] = source; // Own.Move(x) / Own.Take(ref x)
         }
         else
         {
-            _ownedTemporaries.Add(reference); // var b = a;
+            _ownedTemporaries[reference] = source; // var b = a;
+        }
+    }
+
+    /// <summary>PAT011: a release through a pool instance must go to the pool the rental came from.</summary>
+    private void CheckPool(int variable, ISymbol symbol, Location location, IOperation? consumer)
+    {
+        if (consumer is not IArgumentOperation { Parent: IInvocationOperation release })
+        {
+            return;
+        }
+
+        var rented = _state.GetPool(variable);
+        var returned = _context.GetPoolKey(release);
+        if (rented <= 0 || returned <= 0 || rented == returned)
+        {
+            return;
+        }
+
+        var from = _context.GetPoolIdentity(rented);
+        var to = _context.GetPoolIdentity(returned);
+        if (from.PoolType == to.PoolType)
+        {
+            _events!.Add(FlowEventKind.PoolMismatch, symbol, location, _state[variable], from.Display + "|" + to.Display);
         }
     }
 
@@ -367,9 +392,21 @@ internal sealed class OwnershipTransfer
         }
 
         var value = OperationHelpers.Unwrap(assignment.Value);
-        var owned = _context.ClassifyProducer(value) != ReturnOwnership.Borrowed
-                    || (value is not null && _ownedTemporaries.Contains(value));
+        var pool = 0;
+        var owned = false;
+        if (_context.ClassifyProducer(value) != ReturnOwnership.Borrowed)
+        {
+            owned = true;
+            pool = value is IInvocationOperation producer ? _context.GetPoolKey(producer) : FlowState.UnknownPool;
+        }
+        else if (value is not null && _ownedTemporaries.TryGetValue(value, out var source))
+        {
+            owned = true;
+            pool = source >= 0 ? _state.GetPool(source) : FlowState.UnknownPool;
+        }
+
         _state[variable] = owned ? OwnState.Live : OwnState.Unassigned;
+        _state.SetPool(variable, pool);
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -15,6 +15,7 @@ PAT007 | Ownership | Warning | OwnershipAnalyzer
 PAT008 | Ownership | Warning | OwnershipAnalyzer
 PAT009 | Ownership | Error | OwnershipAnalyzer
 PAT010 | Ownership | Warning | OwnershipAnalyzer
+PAT011 | Ownership | Error | OwnershipAnalyzer
 PAT012 | Ownership | Error | OwnershipAnalyzer
 PAT013 | Ownership | Info | OwnershipAnalyzer
 PAT014 | Ownership | Error | OwnershipAnalyzer

@@ -92,7 +92,15 @@ buf[0] = 0;                             // PAT002: 'buf' is used after it was re
 var arr = ArrayPool<int>.Shared.Rent(16);
 if (flag) ArrayPool<int>.Shared.Return(arr);
 ArrayPool<int>.Shared.Return(arr);      // PAT004: 'arr' may already have been released
+
+readonly ArrayPool<byte> _private = ArrayPool<byte>.Create();
+var rented = _private.Rent(256);
+ArrayPool<byte>.Shared.Return(rented);  // PAT011: rented from '_private' but returned to 'ArrayPool<byte>.Shared'
 ```
+
+A rental remembers its pool when Patina can be sure of the pool's identity: a static member such as
+`ArrayPool<T>.Shared`, or a field or local initialized in its declaration with `ArrayPool<T>.Create()`, `new`, or
+`.Shared`. Pools passed in as parameters or assigned elsewhere are not compared, so PAT011 never guesses.
 
 ### Native memory
 
@@ -326,7 +334,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`.
 | PAT008 | Warning | An owned result is discarded, used once as a temporary, or passed to a parameter that only borrows it |
 | PAT009 | Error | A `using` local is moved out of its scope (returned, stored, or handed to a new owner that outlives it) |
 | PAT010 | Warning | An owned local is aliased (`var b = a;`) without `Own.Move` |
-| PAT011 | Error | *(planned)* A rental is returned to a different pool than it came from |
+| PAT011 | Error | A rental is returned to a different pool than it came from (`ArrayPool`, or a custom pool using `[Releases]`) |
 | PAT012 | Error | A value is moved inside a loop but assigned outside it |
 | PAT013 | Info | Generated `Dispose` releases an async-disposable field synchronously |
 | PAT014 | Error | Generated disposal was requested but can't be produced (not partial, no `[Owns]` fields, no base `Dispose(bool)` to chain to) |
@@ -413,7 +421,6 @@ docs/
 
 ## Roadmap
 
-- **Pools (PAT011):** remember which pool each rental came from, and report returns to a different pool.
 - **Code fixes:** add `using`, wrap in `try`/`finally`, add the release to `Dispose`, implement `IDisposable`, mark a field or parameter `[Owns]`, and insert `Own.Move`. All with Fix All support.
 - **Docs:** one page per rule under `docs/rules/`, linked from each diagnostic.
 - **`patina` CLI (manifest bootstrapper):** a `dotnet tool` that reads a compiled library's IL and drafts a `*.patina.txt`

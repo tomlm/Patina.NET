@@ -87,6 +87,11 @@ internal static class FlowRules
 
                     break;
 
+                case FlowEventKind.PoolMismatch:
+                    var pools = flowEvent.Detail!.Split('|');
+                    Add(Descriptors.PAT011_WrongPool, flowEvent.Location, name, pools[0], pools[1]);
+                    break;
+
                 case FlowEventKind.MoveOutOfUsing:
                     if (live)
                     {

@@ -29,6 +29,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT008_OwnershipDiscarded,
         Descriptors.PAT009_MoveOutOfUsing,
         Descriptors.PAT010_ImplicitCopy,
+        Descriptors.PAT011_WrongPool,
         Descriptors.PAT012_MoveInLoop,
         Descriptors.PAT013_AsyncReleasedSynchronously,
         Descriptors.PAT014_CannotGenerateDispose,
