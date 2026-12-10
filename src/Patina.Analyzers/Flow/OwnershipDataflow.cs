@@ -33,7 +33,7 @@ internal static class OwnershipDataflow
         ISymbol function,
         OwnershipModel model,
         bool trackAllDisposables,
-        ISet<ISymbol> captured,
+        CaptureAnalysis captured,
         CancellationToken cancellationToken)
     {
         var events = new FlowEvents();
@@ -46,7 +46,7 @@ internal static class OwnershipDataflow
         ISymbol function,
         OwnershipModel model,
         bool trackAllDisposables,
-        ISet<ISymbol> captured,
+        CaptureAnalysis captured,
         FlowEvents events,
         CancellationToken cancellationToken)
     {
@@ -83,7 +83,7 @@ internal static class OwnershipDataflow
         IOperation root,
         OwnershipModel model,
         bool trackAllDisposables,
-        ISet<ISymbol> captured,
+        CaptureAnalysis captured,
         FlowEvents events,
         CancellationToken cancellationToken)
     {
@@ -92,41 +92,6 @@ internal static class OwnershipDataflow
             if (operation is IFlowAnonymousFunctionOperation lambda)
             {
                 AnalyzeGraph(graph.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken), lambda.Symbol, model, trackAllDisposables, captured, events, cancellationToken);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Locals and parameters referenced from a nested function other than the one that declares them.
-    /// Their lifetime is shared with code Patina analyzes separately, so they are not tracked.
-    /// </summary>
-    public static HashSet<ISymbol> FindCapturedVariables(IOperation body)
-    {
-        var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        Walk(body, owner: null);
-        return captured;
-
-        void Walk(IOperation operation, ISymbol? owner)
-        {
-            switch (operation)
-            {
-                case IAnonymousFunctionOperation lambda:
-                    owner = lambda.Symbol;
-                    break;
-                case ILocalFunctionOperation localFunction:
-                    owner = localFunction.Symbol;
-                    break;
-                case ILocalReferenceOperation local when owner is not null && !SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, owner):
-                    captured.Add(local.Local);
-                    break;
-                case IParameterReferenceOperation parameter when owner is not null && !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, owner):
-                    captured.Add(parameter.Parameter);
-                    break;
-            }
-
-            foreach (var child in operation.ChildOperations)
-            {
-                Walk(child, owner);
             }
         }
     }
@@ -225,8 +190,16 @@ internal static class OwnershipDataflow
 
             if (block.ConditionalSuccessor is { } conditional && block.BranchValue is { } condition)
             {
-                var whenConditional = state.Clone();
                 var takenWhen = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
+
+                // A constant condition ('while (true)') has only one real successor.
+                if (condition.ConstantValue is { HasValue: true, Value: bool constant })
+                {
+                    Follow(block, constant == takenWhen ? conditional : fallThrough, key.Continuation, state);
+                    return;
+                }
+
+                var whenConditional = state.Clone();
                 OwnershipTransfer.RefineNullCheck(_context, condition, takenWhen, whenConditional);
                 OwnershipTransfer.RefineNullCheck(_context, condition, !takenWhen, state);
                 Follow(block, conditional, key.Continuation, whenConditional);

@@ -25,6 +25,7 @@ internal sealed class OwnershipModel
     private readonly INamedTypeSymbol? _asyncDisposable;
     private readonly INamedTypeSymbol? _taskOfT;
     private readonly INamedTypeSymbol? _valueTaskOfT;
+    private readonly INamedTypeSymbol? _enumerable;
 
     private OwnershipModel(Compilation compilation, OwnershipManifest manifest, ImmutableArray<ManifestError> manifestErrors)
     {
@@ -35,6 +36,7 @@ internal sealed class OwnershipModel
         _asyncDisposable = compilation.GetTypeByMetadataName("System.IAsyncDisposable");
         _taskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
         _valueTaskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
+        _enumerable = compilation.GetSpecialType(SpecialType.System_Collections_IEnumerable);
     }
 
     public Compilation Compilation { get; }
@@ -433,6 +435,31 @@ internal sealed class OwnershipModel
         {
             if (name.StartsWith(prefix, StringComparison.Ordinal)
                 && (name.Length == prefix.Length || !char.IsLower(name[prefix.Length])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether passing a value to <paramref name="parameter"/> stores it in a collection: a parameter of
+    /// generic element type on a method of an <c>IEnumerable</c> type (<c>List&lt;T&gt;.Add</c>, <c>Queue&lt;T&gt;.Enqueue</c>, ...).
+    /// </summary>
+    public bool IsCollectionStore(IParameterSymbol parameter)
+    {
+        if (parameter.OriginalDefinition.Type.TypeKind != TypeKind.TypeParameter
+            || parameter.ContainingSymbol is not IMethodSymbol { IsStatic: false } method
+            || method.ContainingType is not { } type
+            || _enumerable is null)
+        {
+            return false;
+        }
+
+        foreach (var @interface in type.AllInterfaces)
+        {
+            if (SymbolEqualityComparer.Default.Equals(@interface, _enumerable))
             {
                 return true;
             }

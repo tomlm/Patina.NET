@@ -110,8 +110,8 @@ public class PAT002_UseAfterMoveOrReleaseTests
         void M(string p)
         {
             var s = File.OpenRead(p);
-            Sink(s);
-            Sink({|PAT002:s|});
+            Sink(Own.Move(s));
+            Sink(Own.Move({|PAT002:s|}));
         }
         """));
 

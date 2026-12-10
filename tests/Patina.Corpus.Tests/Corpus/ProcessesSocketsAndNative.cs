@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Patina;
 
 namespace Corpus.Systems;
 
@@ -41,6 +42,7 @@ internal sealed class EchoServer
             while (!cancellationToken.IsCancellationRequested)
             {
                 var client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                Own.Escape(client); // Patina: added; the background handler disposes it (PAT005)
                 _ = Task.Run(() => HandleAsync(client), cancellationToken);
             }
         }

@@ -324,15 +324,12 @@ public class PAT001_LeakTests
             return s;
         }
 
-        Stream? _field;
+        [Owns] Stream? _field;
 
         void Transfers(string p)
         {
             var a = File.OpenRead(p);
             Sink(Own.Move(a));
-
-            var b = File.OpenRead(p);
-            Sink(b);
 
             var c = File.OpenRead(p);
             Own.Escape(c);
@@ -344,6 +341,7 @@ public class PAT001_LeakTests
             _field = e;
 
             var f = File.OpenRead(p);
+            Own.Escape(f);
             var list = new List<Stream> { f };
 
             var g = File.OpenRead(p);
@@ -367,7 +365,7 @@ public class PAT001_LeakTests
         string M(string p)
         {
             var s = File.OpenRead(p);
-            using var reader = new StreamReader(s);
+            using var reader = new StreamReader(Own.Move(s));
             return reader.ReadToEnd();
         }
         """));
@@ -384,7 +382,7 @@ public class PAT001_LeakTests
         string N(string p)
         {
             var s = File.OpenRead(p);
-            using var reader = new StreamReader(s, Encoding.UTF8, true, 1024, leaveOpen: false);
+            using var reader = new StreamReader(Own.Move(s), Encoding.UTF8, true, 1024, leaveOpen: false);
             return reader.ReadToEnd();
         }
 
@@ -421,7 +419,7 @@ public class PAT001_LeakTests
 
         void Release([Owns] Stream s) => s.Dispose();
 
-        void Forward([Owns] Stream s) => Sink(s);
+        void Forward([Owns] Stream s) => Sink(Own.Move(s));
         """));
 
     [Fact]
@@ -587,12 +585,28 @@ public class PAT001_LeakTests
         """));
 
     [Fact]
-    public Task Captured_Local_Is_Not_Tracked() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Lambda_Capture_Is_A_Borrow_While_The_Owner_Releases() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var s = File.OpenRead(p);
-            Action a = () => s.Dispose();
-            a();
+            Func<int> read = () => s.ReadByte();
+            read();
+            s.Dispose();
+
+            using var t = File.OpenRead(p);
+            Action log = () => Console.WriteLine(t.Length);
+            log();
+        }
+        """));
+
+    [Fact]
+    public Task Local_Function_Captures_Are_Not_Tracked() => VerifyAnalyzerAsync(Code.Members("""
+        void M(string p)
+        {
+            var s = File.OpenRead(p);
+            Close();
+
+            void Close() => s.Dispose();
         }
         """));
 

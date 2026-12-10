@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
@@ -6,17 +7,41 @@ namespace Patina.Analyzers.Flow;
 /// <summary>What happened to a tracked variable at one location.</summary>
 internal enum FlowEventKind : byte
 {
-    /// <summary>The variable was read (borrowed, moved, or stored).</summary>
+    /// <summary>The variable was read (borrowed or passed somewhere Patina stops following).</summary>
     Use,
 
     /// <summary>The variable was released (disposed, returned, freed).</summary>
     Release,
+
+    /// <summary>The variable was explicitly moved: <c>Own.Move</c>, <c>return</c>, an <c>[Owns]</c> member.</summary>
+    Move,
+
+    /// <summary>The variable was moved by aliasing or by passing it to an owning parameter without <c>Own.Move</c>.</summary>
+    ImplicitMove,
+
+    /// <summary>The variable was moved out of a <c>using</c> scope that will still dispose it.</summary>
+    MoveOutOfUsing,
+
+    /// <summary>The variable's value was stored somewhere that does not own it (field, collection, box).</summary>
+    StoreEscape,
 
     /// <summary>The variable was overwritten.</summary>
     Overwrite,
 
     /// <summary>The variable reached function exit.</summary>
     Exit,
+
+    /// <summary>A lambda-captured variable reached function exit; the location is the capture.</summary>
+    CapturedExit,
+}
+
+[Flags]
+internal enum FlowEventFlags : byte
+{
+    None = 0,
+
+    /// <summary>The move repeats in a loop that never reassigns the variable.</summary>
+    InLoop = 1,
 }
 
 /// <summary>
@@ -26,19 +51,20 @@ internal enum FlowEventKind : byte
 /// </summary>
 internal sealed class FlowEvents
 {
-    private readonly Dictionary<Key, OwnState> _events = new();
+    private readonly Dictionary<Key, Entry> _events = new();
     private readonly List<Key> _order = new();
 
-    public void Add(FlowEventKind kind, ISymbol variable, Location location, OwnState state)
+    public void Add(FlowEventKind kind, ISymbol variable, Location location, OwnState state, string? detail = null, FlowEventFlags flags = FlowEventFlags.None)
     {
         var key = new Key(kind, variable, location);
         if (_events.TryGetValue(key, out var existing))
         {
-            _events[key] = existing | state;
+            existing.State |= state;
+            existing.Flags |= flags;
         }
         else
         {
-            _events.Add(key, state);
+            _events.Add(key, new Entry { State = state, Detail = detail, Flags = flags });
             _order.Add(key);
         }
     }
@@ -49,12 +75,22 @@ internal sealed class FlowEvents
         {
             foreach (var key in _order)
             {
-                yield return new FlowEvent(key.Kind, key.Variable, key.Location, _events[key]);
+                var entry = _events[key];
+                yield return new FlowEvent(key.Kind, key.Variable, key.Location, entry.State, entry.Detail, entry.Flags);
             }
         }
     }
 
-    private readonly struct Key : System.IEquatable<Key>
+    private sealed class Entry
+    {
+        public OwnState State { get; set; }
+
+        public string? Detail { get; set; }
+
+        public FlowEventFlags Flags { get; set; }
+    }
+
+    private readonly struct Key : IEquatable<Key>
     {
         public Key(FlowEventKind kind, ISymbol variable, Location location)
         {
@@ -84,12 +120,14 @@ internal sealed class FlowEvents
 /// <summary>One aggregated observation: the variable's joined state just before <see cref="Kind"/> happened at <see cref="Location"/>.</summary>
 internal readonly struct FlowEvent
 {
-    public FlowEvent(FlowEventKind kind, ISymbol variable, Location location, OwnState state)
+    public FlowEvent(FlowEventKind kind, ISymbol variable, Location location, OwnState state, string? detail, FlowEventFlags flags)
     {
         Kind = kind;
         Variable = variable;
         Location = location;
         State = state;
+        Detail = detail;
+        Flags = flags;
     }
 
     public FlowEventKind Kind { get; }
@@ -99,4 +137,9 @@ internal readonly struct FlowEvent
     public Location Location { get; }
 
     public OwnState State { get; }
+
+    /// <summary>For <see cref="FlowEventKind.StoreEscape"/> and <see cref="FlowEventKind.CapturedExit"/>: where the value went.</summary>
+    public string? Detail { get; }
+
+    public FlowEventFlags Flags { get; }
 }

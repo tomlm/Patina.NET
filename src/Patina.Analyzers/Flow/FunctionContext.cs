@@ -18,13 +18,22 @@ internal sealed class FunctionContext
     private readonly Dictionary<CaptureId, CaptureInfo> _captureInfo = new();
     private readonly HashSet<CaptureId> _capturesInProgress = new();
 
-    public FunctionContext(OwnershipModel model, bool trackAllDisposables, ISymbol function, ControlFlowGraph graph, ISet<ISymbol> captured)
+    private readonly CaptureAnalysis _captures;
+    private bool[] _usingVariables = System.Array.Empty<bool>();
+
+    public FunctionContext(OwnershipModel model, bool trackAllDisposables, ISymbol function, ControlFlowGraph graph, CaptureAnalysis captures)
     {
         Model = model;
         TrackAllDisposables = trackAllDisposables;
         Function = function;
         Graph = graph;
-        Initialize(captured);
+        _captures = captures;
+        Initialize();
+        _usingVariables = new bool[_variables.Count];
+        for (var i = 0; i < _variables.Count; i++)
+        {
+            _usingVariables[i] = OwnershipSyntax.IsUsingLocal(_variables[i]);
+        }
     }
 
     public OwnershipModel Model { get; }
@@ -74,72 +83,24 @@ internal sealed class FunctionContext
     public bool IsMixedCapture(CaptureId id) => GetCaptureInfo(id).Mixed;
 
     /// <summary>
-    /// Classifies an expression that produces a new owned value regardless of flow state: <c>new</c> of a
-    /// tracked type, an owned-returning call, an awaited owned-returning async call, or a flow capture of one.
+    /// Classifies an expression that produces a new owned value regardless of flow state, including a flow
+    /// capture of one (a ternary or switch expression whose arms all produce owned values).
     /// </summary>
     public ReturnOwnership ClassifyProducer(IOperation? operation)
-    {
-        operation = OperationHelpers.Unwrap(operation);
-        switch (operation)
-        {
-            case IObjectCreationOperation creation:
-                return Model.IsTracked(creation.Type, TrackAllDisposables) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
+        => Producers.Classify(Model, TrackAllDisposables, operation, id => GetCaptureInfo(id).Producer);
 
-            case IInvocationOperation invocation:
-                switch (OwnershipModel.GetOwnHelper(invocation.TargetMethod))
-                {
-                    case OwnHelper.Move:
-                        // Own.Move(File.OpenRead(p)) is as owned as its argument; Own.Move(local) is decided by flow.
-                        return invocation.Arguments.Length == 1 ? ClassifyProducer(invocation.Arguments[0].Value) : ReturnOwnership.Borrowed;
-                    case OwnHelper.Take:
-                        return invocation.Arguments.Length == 1 && IsOwnedStorage(invocation.Arguments[0].Value) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
-                    case OwnHelper.None:
-                        var ownership = Model.GetMethodOwnership(invocation.TargetMethod, TrackAllDisposables);
-                        return ownership.ReturnIsAwaited ? ReturnOwnership.Borrowed : ownership.Returns;
-                    default:
-                        return ReturnOwnership.Borrowed;
-                }
+    /// <summary>Captured by a lambda: a leak is reported at <paramref name="location"/> as PAT005.</summary>
+    public bool TryGetLambdaCapture(int variable, out Location location)
+        => _captures.TryGetLambdaCapture(_variables[variable], out location);
 
-            case IAwaitOperation await:
-                var awaited = OperationHelpers.Unwrap(await.Operation);
-                if (awaited is IInvocationOperation { TargetMethod.Name: "ConfigureAwait", Instance: { } configured })
-                {
-                    awaited = OperationHelpers.Unwrap(configured);
-                }
-
-                if (awaited is IInvocationOperation asyncCall)
-                {
-                    var asyncOwnership = Model.GetMethodOwnership(asyncCall.TargetMethod, TrackAllDisposables);
-                    return asyncOwnership.ReturnIsAwaited ? asyncOwnership.Returns : ReturnOwnership.Borrowed;
-                }
-
-                return ReturnOwnership.Borrowed;
-
-            case IFlowCaptureReferenceOperation capture:
-                return GetCaptureInfo(capture.Id).Producer;
-
-            default:
-                return ReturnOwnership.Borrowed;
-        }
-    }
-
-    /// <summary>A field or property whose value the containing object owns (<c>[Owns]</c> or of a tracked type).</summary>
-    private bool IsOwnedStorage(IOperation? operation)
-    {
-        operation = OperationHelpers.Unwrap(operation);
-        return operation switch
-        {
-            IFieldReferenceOperation field => OwnershipModel.IsOwnsMember(field.Field) || Model.IsTracked(field.Type, TrackAllDisposables),
-            IPropertyReferenceOperation property => OwnershipModel.IsOwnsMember(property.Property) || Model.IsTracked(property.Type, TrackAllDisposables),
-            _ => false,
-        };
-    }
+    /// <summary>Declared by a <c>using</c> declaration or statement.</summary>
+    public bool IsUsingVariable(int variable) => _usingVariables[variable];
 
     // ---------------------------------------------------------------------------------------------
     // Pre-pass
     // ---------------------------------------------------------------------------------------------
 
-    private void Initialize(ISet<ISymbol> captured)
+    private void Initialize()
     {
         var assignments = new List<ISimpleAssignmentOperation>();
         foreach (var block in Graph.Blocks)
@@ -160,7 +121,7 @@ internal sealed class FunctionContext
         {
             foreach (var parameter in method.Parameters)
             {
-                if (OwnershipModel.IsOwnsParameter(parameter) && !captured.Contains(parameter))
+                if (OwnershipModel.IsOwnsParameter(parameter) && !_captures.IsExcluded(parameter))
                 {
                     AddVariable(parameter);
                 }
@@ -171,14 +132,14 @@ internal sealed class FunctionContext
         foreach (var assignment in assignments)
         {
             var target = GetAssignableSymbol(assignment.Target);
-            if (target is not null && IsOwnVariable(target) && !captured.Contains(target)
+            if (target is not null && IsOwnVariable(target)
                 && ClassifyProducer(assignment.Value) != ReturnOwnership.Borrowed)
             {
                 AddVariable(target);
             }
         }
 
-        // Variables assigned Own.Move(x) / Own.Take(ref x) of a tracked variable, to a fixed point.
+        // Variables assigned Own.Move(x), Own.Take(ref x), or an alias of a tracked variable, to a fixed point.
         bool added;
         do
         {
@@ -187,14 +148,22 @@ internal sealed class FunctionContext
             foreach (var assignment in assignments)
             {
                 var target = GetAssignableSymbol(assignment.Target);
-                if (target is null || _variableIndex.ContainsKey(target) || !IsOwnVariable(target) || captured.Contains(target))
+                if (target is null || _variableIndex.ContainsKey(target) || !IsOwnVariable(target))
                 {
                     continue;
                 }
 
-                if (OperationHelpers.Unwrap(assignment.Value) is IInvocationOperation { Arguments.Length: 1 } invocation
-                    && OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Move or OwnHelper.Take
-                    && Resolve(invocation.Arguments[0].Value) >= 0)
+                var value = OperationHelpers.Unwrap(assignment.Value);
+                var source = value switch
+                {
+                    IInvocationOperation { Arguments.Length: 1 } invocation
+                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Move or OwnHelper.Take
+                        => invocation.Arguments[0].Value,
+                    ILocalReferenceOperation or IParameterReferenceOperation => value,
+                    _ => null,
+                };
+
+                if (source is not null && Resolve(source) >= 0)
                 {
                     AddVariable(target);
                     added = true;
@@ -286,7 +255,7 @@ internal sealed class FunctionContext
     /// storage the caller owns, so a value assigned to one has left this function; they are not tracked.
     /// </summary>
     private bool IsOwnVariable(ISymbol symbol)
-        => symbol switch
+        => !_captures.IsExcluded(symbol) && symbol switch
         {
             ILocalSymbol { IsRef: false } => SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, Function),
             IParameterSymbol { RefKind: RefKind.None or RefKind.In } => SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, Function),

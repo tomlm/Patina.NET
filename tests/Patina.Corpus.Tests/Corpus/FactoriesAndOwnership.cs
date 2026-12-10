@@ -45,8 +45,7 @@ internal static class Sessions
         {
             stream = new FileStream(Path.Combine(directory, Path.GetRandomFileName()), FileMode.CreateNew);
             stream.WriteByte(0);
-            var result = stream;
-            stream = null;
+            var result = Own.Take(ref stream); // Patina: was 'var result = stream; stream = null;' (PAT010)
             return result;
         }
         finally
@@ -103,12 +102,13 @@ internal static class Sessions
 internal sealed class Cache : IDisposable
 {
     private readonly List<Stream> _streams = new();
-    private CancellationTokenSource _cts = new();
-    private Timer? _timer;
+    [Owns] private CancellationTokenSource _cts = new(); // Patina: [Owns] added (PAT005)
+    [Owns] private Timer? _timer;                        // Patina: [Owns] added (PAT005)
 
     public void Add(string path)
     {
         var stream = File.OpenRead(path);
+        Own.Escape(stream); // Patina: added; Dispose releases the list's streams (PAT005)
         _streams.Add(stream);
     }
 

@@ -37,8 +37,10 @@ internal sealed class OwnershipTransfer
         Use,
         Release,
         Move,
+        ImplicitMove,
         Take,
         Escape,
+        StoreEscape,
         OutWrite,
     }
 
@@ -67,7 +69,15 @@ internal sealed class OwnershipTransfer
         for (var i = 0; i < _context.VariableCount; i++)
         {
             var variable = _context.GetVariable(i);
-            events.Add(FlowEventKind.Exit, variable, DeclarationLocation(variable), state[i]);
+            if (_context.TryGetLambdaCapture(i, out var capture))
+            {
+                // Still owned at exit after a lambda captured it: ownership went to the lambda.
+                events.Add(FlowEventKind.CapturedExit, variable, capture, state[i], "a lambda");
+            }
+            else
+            {
+                events.Add(FlowEventKind.Exit, variable, DeclarationLocation(variable), state[i]);
+            }
         }
     }
 
@@ -91,7 +101,7 @@ internal sealed class OwnershipTransfer
     {
         if (operation is IFlowAnonymousFunctionOperation)
         {
-            // Analyzed as its own graph. Captured locals are excluded from tracking up front.
+            // Analyzed as its own graph. A capture is a borrow; see CaptureAnalysis.
             return;
         }
 
@@ -121,10 +131,17 @@ internal sealed class OwnershipTransfer
         }
 
         var consumer = OperationHelpers.GetConsumer(reference, out var child);
-        var action = consumer is null ? RootAction(role) : Classify(consumer, child);
+        string? detail = null;
+        var action = consumer is null ? RootAction(role) : Classify(consumer, child, out detail);
         if (action == Action.None)
         {
             return;
+        }
+
+        if (action is not (Action.Release or Action.OutWrite or Action.Take) && IsBoxed(reference, child))
+        {
+            action = Action.StoreEscape;
+            detail = "a boxed copy";
         }
 
         var before = _state[variable];
@@ -133,13 +150,14 @@ internal sealed class OwnershipTransfer
         // moved or released explicitly is handled by the dedicated rules, not as a double release.
         var report = _events is not null && !(reference.IsImplicit && (consumer?.IsImplicit ?? true));
         var symbol = _context.GetVariable(variable);
+        var location = reference.Syntax.GetLocation();
 
         switch (action)
         {
             case Action.Use:
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Use, symbol, reference.Syntax.GetLocation(), before);
+                    _events!.Add(FlowEventKind.Use, symbol, location, before);
                 }
 
                 break;
@@ -147,30 +165,42 @@ internal sealed class OwnershipTransfer
             case Action.Release:
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Release, symbol, reference.Syntax.GetLocation(), before);
+                    _events!.Add(FlowEventKind.Release, symbol, location, before);
                 }
 
                 _state[variable] = OwnState.Released;
                 break;
 
             case Action.Move:
+            case Action.ImplicitMove:
+                var outOfUsing = (before & OwnState.Live) != 0
+                                 && _context.IsUsingVariable(variable)
+                                 && !MoveStaysInUsingScope(consumer, child);
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Use, symbol, reference.Syntax.GetLocation(), before);
+                    var flags = (before & OwnState.Dead) != 0 && OwnershipSyntax.IsInLoopWithoutAssignment(reference.Syntax, symbol.Name)
+                        ? FlowEventFlags.InLoop
+                        : FlowEventFlags.None;
+                    _events!.Add(action == Action.Move ? FlowEventKind.Move : FlowEventKind.ImplicitMove, symbol, location, before, flags: flags);
+                    if (outOfUsing)
+                    {
+                        _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
+                    }
                 }
 
-                if ((before & OwnState.Live) != 0 && consumer is not null)
+                // Moving out of a 'using' hands over a value that will be disposed anyway: the receiver gets nothing.
+                if ((before & OwnState.Live) != 0 && !outOfUsing)
                 {
-                    MarkOwnedTemporary(consumer);
+                    MarkOwnedTemporary(consumer, reference);
                 }
 
                 _state[variable] = OwnState.Moved;
                 break;
 
             case Action.Take:
-                if ((before & OwnState.Live) != 0 && consumer is not null)
+                if ((before & OwnState.Live) != 0)
                 {
-                    MarkOwnedTemporary(consumer);
+                    MarkOwnedTemporary(consumer, reference);
                 }
 
                 _state[variable] = OwnState.Unassigned;
@@ -179,7 +209,17 @@ internal sealed class OwnershipTransfer
             case Action.Escape:
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Use, symbol, reference.Syntax.GetLocation(), before);
+                    _events!.Add(FlowEventKind.Use, symbol, location, before);
+                }
+
+                _state[variable] = OwnState.Escaped;
+                break;
+
+            case Action.StoreEscape:
+                if (report)
+                {
+                    _events!.Add(FlowEventKind.Use, symbol, location, before);
+                    _events.Add(FlowEventKind.StoreEscape, symbol, location, before, detail);
                 }
 
                 _state[variable] = OwnState.Escaped;
@@ -191,10 +231,73 @@ internal sealed class OwnershipTransfer
         }
     }
 
-    private void MarkOwnedTemporary(IOperation consumer)
+    /// <summary>
+    /// PAT009 applies only when a moved 'using' value outlives the using scope. Handing it to a wrapper that
+    /// is itself a 'using' local (or using resource) in the same scope is fine: the wrapper is disposed first,
+    /// and the second dispose does nothing.
+    /// </summary>
+    private static bool MoveStaysInUsingScope(IOperation? consumer, IOperation child)
     {
-        // The consumer is the IArgumentOperation of Own.Move/Own.Take; the owned value is the invocation.
-        _ownedTemporaries.Add(consumer is IArgumentOperation { Parent: { } invocation } ? invocation : consumer);
+        switch (consumer)
+        {
+            case ISimpleAssignmentOperation assignment when assignment.Value == child:
+                return IsUsingLocalTarget(assignment.Target);
+            case IArgumentOperation { Parent: { } call }:
+                return ResultGoesToUsing(call);
+            default:
+                return false; // return, yield return, [Owns] member, ...
+        }
+    }
+
+    private static bool ResultGoesToUsing(IOperation producer)
+    {
+        for (var depth = 0; depth < 8; depth++)
+        {
+            switch (OperationHelpers.GetConsumer(producer, out var child))
+            {
+                case ISimpleAssignmentOperation assignment when assignment.Value == child:
+                    return IsUsingLocalTarget(assignment.Target);
+                case IFlowCaptureOperation:
+                    return true; // using (new Wrapper(x)) { } and other compiler-managed temporaries
+                case IArgumentOperation { Parent: { } outer }:
+                    producer = outer; // nested wrappers: new GZipStream(new BufferedStream(x), ...)
+                    continue;
+                default:
+                    return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsUsingLocalTarget(IOperation target)
+        => OperationHelpers.Unwrap(target) is ILocalReferenceOperation local && OwnershipSyntax.IsUsingLocal(local.Local);
+
+    private static bool IsBoxed(IOperation reference, IOperation outermost)
+    {
+        for (var current = reference; current != outermost && current.Parent is { } parent; current = parent)
+        {
+            if (parent is IConversionOperation { Conversion.IsUserDefined: false, Operand.Type.IsValueType: true, Type.IsReferenceType: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Remembers the expression that now carries the moved value, so an assignment of it becomes Live.</summary>
+    private void MarkOwnedTemporary(IOperation? consumer, IOperation reference)
+    {
+        if (consumer is IArgumentOperation { Parent: IInvocationOperation invocation }
+            && OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None)
+        {
+            _ownedTemporaries.Add(invocation); // Own.Move(x) / Own.Take(ref x)
+        }
+        else
+        {
+            _ownedTemporaries.Add(reference); // var b = a;
+        }
     }
 
     private void OnAssignment(ISimpleAssignmentOperation assignment)
@@ -206,7 +309,7 @@ internal sealed class OwnershipTransfer
         }
 
         var before = _state[variable];
-        if ((before & OwnState.Live) != 0 && _events is not null)
+        if ((before & OwnState.Live) != 0 && _events is not null && !_context.TryGetLambdaCapture(variable, out _))
         {
             _events.Add(FlowEventKind.Overwrite, _context.GetVariable(variable), TargetLocation(assignment), before);
         }
@@ -229,8 +332,9 @@ internal sealed class OwnershipTransfer
             _ => Action.Use,
         };
 
-    private Action Classify(IOperation consumer, IOperation child)
+    private Action Classify(IOperation consumer, IOperation child, out string? detail)
     {
+        detail = null;
         switch (consumer)
         {
             case ISimpleAssignmentOperation assignment:
@@ -239,13 +343,19 @@ internal sealed class OwnershipTransfer
                     return Action.None; // a write, handled by OnAssignment
                 }
 
-                // Stored: into an [Owns] member it moves; anywhere else (another local, a field, an element) it escapes.
-                return OperationHelpers.Unwrap(assignment.Target) switch
+                switch (Storage.Classify(assignment.Target, out var description))
                 {
-                    IFieldReferenceOperation field when OwnershipModel.IsOwnsMember(field.Field) => Action.Move,
-                    IPropertyReferenceOperation property when OwnershipModel.IsOwnsMember(property.Property) => Action.Move,
-                    _ => Action.Escape,
-                };
+                    case StoreKind.Variable:
+                        // 'var b = a;' aliases the owner: a move without Own.Move (PAT010).
+                        return _context.ResolveAssignmentTarget(assignment.Target) >= 0 ? Action.ImplicitMove : Action.Escape;
+                    case StoreKind.OwnsMember:
+                        return Action.Move;
+                    case StoreKind.Unowned:
+                        detail = description;
+                        return Action.StoreEscape;
+                    default:
+                        return Action.Escape;
+                }
 
             case IInvocationOperation invocation when invocation.Instance == child:
                 return _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.TrackAllDisposables).ReleasesReceiver
@@ -253,7 +363,7 @@ internal sealed class OwnershipTransfer
                     : Action.Use;
 
             case IArgumentOperation argument:
-                return ClassifyArgument(argument);
+                return ClassifyArgument(argument, out detail);
 
             case IPropertyReferenceOperation property when property.Instance == child:
             case IFieldReferenceOperation field when field.Instance == child:
@@ -294,8 +404,9 @@ internal sealed class OwnershipTransfer
         }
     }
 
-    private Action ClassifyArgument(IArgumentOperation argument)
+    private Action ClassifyArgument(IArgumentOperation argument, out string? detail)
     {
+        detail = null;
         var parameter = argument.Parameter;
         if (parameter is null)
         {
@@ -340,7 +451,7 @@ internal sealed class OwnershipTransfer
         switch (parameterOwnership.Kind)
         {
             case ParameterOwnershipKind.Owns:
-                return Action.Move;
+                return Action.ImplicitMove;
 
             case ParameterOwnershipKind.Releases:
             case ParameterOwnershipKind.ReleasesRental:
@@ -355,10 +466,17 @@ internal sealed class OwnershipTransfer
                 }
 
                 var moves = parameterOwnership.Kind == ParameterOwnershipKind.OwnsUnless ? !value : value;
-                return moves ? Action.Move : Action.Use;
+                return moves ? Action.ImplicitMove : Action.Use;
 
             default:
-                // A generic parameter (List<T>.Add, Task.FromResult) stores the value: Patina can't follow it.
+                if (_context.Model.IsCollectionStore(parameter))
+                {
+                    detail = "a collection";
+                    return Action.StoreEscape;
+                }
+
+                // Any other generic parameter (Task.FromResult, Interlocked.Exchange) stores the value somewhere
+                // Patina can't follow.
                 return parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter ? Action.Escape : Action.Use;
         }
     }

@@ -5,8 +5,11 @@ using Patina.Analyzers.Flow;
 
 namespace Patina.Analyzers.Rules;
 
-/// <summary>PAT001-PAT004: thin reporters over the shared <see cref="FlowEvents"/> of one method body.</summary>
-internal static class LifetimeRules
+/// <summary>
+/// PAT001-PAT005, PAT009, PAT010, PAT012: thin reporters over the shared <see cref="FlowEvents"/> of one
+/// method body. Each event's state is the union over every path that reaches its location.
+/// </summary>
+internal static class FlowRules
 {
     public static void Report(FlowEvents events, Action<Diagnostic> report)
     {
@@ -24,14 +27,25 @@ internal static class LifetimeRules
         {
             var name = flowEvent.Variable.Name;
             var state = flowEvent.State;
+            var live = (state & OwnState.Live) != 0;
             switch (flowEvent.Kind)
             {
                 case FlowEventKind.Exit:
                 case FlowEventKind.Overwrite:
                     // PAT001: Live on some path where the value is dropped.
-                    if ((state & OwnState.Live) != 0)
+                    if (live)
                     {
                         Add(Descriptors.PAT001_MayLeak, flowEvent.Location, name);
+                    }
+
+                    break;
+
+                case FlowEventKind.CapturedExit:
+                case FlowEventKind.StoreEscape:
+                    // PAT005: still owned when it went somewhere that will not release it.
+                    if (live)
+                    {
+                        Add(Descriptors.PAT005_EscapesToUnownedStorage, flowEvent.Location, name, flowEvent.Detail ?? "unowned storage");
                     }
 
                     break;
@@ -51,6 +65,34 @@ internal static class LifetimeRules
 
                 case FlowEventKind.Use:
                     ReportUseAfter(state, flowEvent.Location, name, Add);
+                    break;
+
+                case FlowEventKind.Move:
+                case FlowEventKind.ImplicitMove:
+                    if ((state & OwnState.Dead) != 0 && (flowEvent.Flags & FlowEventFlags.InLoop) != 0)
+                    {
+                        // PAT012: the loop's back edge brings an already-moved value back to this move.
+                        Add(Descriptors.PAT012_MoveInLoop, flowEvent.Location, name);
+                    }
+                    else
+                    {
+                        ReportUseAfter(state, flowEvent.Location, name, Add);
+                    }
+
+                    // PAT010: a real move that was not written as Own.Move.
+                    if (flowEvent.Kind == FlowEventKind.ImplicitMove && live)
+                    {
+                        Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name);
+                    }
+
+                    break;
+
+                case FlowEventKind.MoveOutOfUsing:
+                    if (live)
+                    {
+                        Add(Descriptors.PAT009_MoveOutOfUsing, flowEvent.Location, name);
+                    }
+
                     break;
             }
         }

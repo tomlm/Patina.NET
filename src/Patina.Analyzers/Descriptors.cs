@@ -37,6 +37,34 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "The value is released again after it was already released on some path. For pooled buffers this corrupts the pool.");
 
+    public static readonly DiagnosticDescriptor PAT005_EscapesToUnownedStorage = Create(
+        "PAT005",
+        "Owned value escapes to unowned storage",
+        "'{0}' escapes to {1}, which does not own it; mark the destination [Owns] or use Own.Escape",
+        DiagnosticSeverity.Warning,
+        "An owned value is stored in a field, static, collection, or boxed copy that is not marked [Owns], or is captured by a lambda that keeps it, so nothing is responsible for releasing it.");
+
+    public static readonly DiagnosticDescriptor PAT009_MoveOutOfUsing = Create(
+        "PAT009",
+        "Move out of a using variable",
+        "'{0}' is declared with 'using' and will be disposed at the end of its scope, but ownership moves out of that scope here",
+        DiagnosticSeverity.Error,
+        "Returning, storing, or handing a 'using' local to a new owner that outlives the scope gives away a value that is about to be disposed. Remove 'using' and dispose it on the paths that keep it.");
+
+    public static readonly DiagnosticDescriptor PAT010_ImplicitCopy = Create(
+        "PAT010",
+        "Implicit copy of owned value",
+        "'{0}' moves ownership implicitly; write Own.Move({0}) to make the move explicit",
+        DiagnosticSeverity.Warning,
+        "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, moves the value. Own.Move makes the move visible at the call site.");
+
+    public static readonly DiagnosticDescriptor PAT012_MoveInLoop = Create(
+        "PAT012",
+        "Owned value moved inside a loop",
+        "'{0}' is moved inside a loop but assigned outside it, so a later iteration moves a value it no longer owns",
+        DiagnosticSeverity.Error,
+        "A move in a loop body of a variable assigned outside the loop runs again on the next iteration, after ownership has already left.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

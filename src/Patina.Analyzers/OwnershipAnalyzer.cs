@@ -22,6 +22,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT002_UseAfterMoveOrRelease,
         Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
         Descriptors.PAT004_DoubleRelease,
+        Descriptors.PAT005_EscapesToUnownedStorage,
+        Descriptors.PAT009_MoveOutOfUsing,
+        Descriptors.PAT010_ImplicitCopy,
+        Descriptors.PAT012_MoveInLoop,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -41,6 +45,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
 
         context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model));
+        context.RegisterOperationAction(
+            operationContext => StorageRules.AnalyzeProducer(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.ObjectCreation,
+            OperationKind.Invocation,
+            OperationKind.Await);
     }
 
     private static void AnalyzeBody(OperationBlockAnalysisContext context, OwnershipModel model)
@@ -50,7 +59,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var trackAll = IsTrackAllEnabled(context);
+        var trackAll = !context.OperationBlocks.IsEmpty && IsTrackAllEnabled(context.Options, context.OperationBlocks[0].Syntax.SyntaxTree);
         IOperation? analyzedRoot = null;
         foreach (var block in context.OperationBlocks)
         {
@@ -75,22 +84,16 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             var graph = context.GetControlFlowGraph(block);
-            var captured = OwnershipDataflow.FindCapturedVariables(root);
+            var captured = CaptureAnalysis.Analyze(root);
             var events = OwnershipDataflow.Analyze(graph, method, model, trackAll, captured, context.CancellationToken);
-            LifetimeRules.Report(events, context.ReportDiagnostic);
+            FlowRules.Report(events, context.ReportDiagnostic);
         }
     }
 
-    private static bool IsTrackAllEnabled(OperationBlockAnalysisContext context)
+    private static bool IsTrackAllEnabled(AnalyzerOptions options, SyntaxTree tree)
     {
-        var tree = context.OperationBlocks.IsEmpty ? null : context.OperationBlocks[0].Syntax.SyntaxTree;
-        if (tree is null)
-        {
-            return false;
-        }
-
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        return options.TryGetValue(TrackAllDisposablesOption, out var value)
+        var treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        return treeOptions.TryGetValue(TrackAllDisposablesOption, out var value)
                && string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
