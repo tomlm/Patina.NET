@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 
@@ -508,6 +509,7 @@ internal sealed class OwnershipModel
     {
         if (parameter.OriginalDefinition.Type.TypeKind != TypeKind.TypeParameter
             || parameter.ContainingSymbol is not IMethodSymbol { IsStatic: false } method
+            || IsCollectionLookup(method)
             || method.ContainingType is not { } type
             || _enumerable is null)
         {
@@ -582,6 +584,46 @@ internal sealed class OwnershipModel
 
         return member is IFieldSymbol { AssociatedSymbol: IPropertySymbol property }
                && HasPatinaAttribute(property.GetAttributes(), PatinaNames.Owns);
+    }
+
+    /// <summary>Collection methods that take an element only to find it: <c>Contains(x)</c>, <c>IndexOf(x)</c>, <c>Remove(x)</c>.</summary>
+    private static bool IsCollectionLookup(IMethodSymbol method)
+        => method.Name is "Contains" or "ContainsKey" or "ContainsValue" or "IndexOf" or "LastIndexOf" or "Remove" or "BinarySearch";
+
+    /// <summary>
+    /// Collection methods that take elements out: values lent to the collection may be released by whoever
+    /// removed them, so Patina stops judging them.
+    /// </summary>
+    public static bool IsCollectionRemoval(IMethodSymbol method)
+        => method.Name is "Remove" or "RemoveAt" or "RemoveAll" or "RemoveRange" or "RemoveWhere" or "RemoveFirst" or "RemoveLast"
+            or "Clear" or "TryRemove" or "Dequeue" or "TryDequeue" or "Pop" or "TryPop";
+
+    /// <summary>
+    /// An <c>[Owns]</c> field or property holding a collection of disposables: the containing object owns the
+    /// elements (see <see cref="Patina.Generation.OwnedCollection"/>). Not an array named with <c>[Owns(Pool = ...)]</c>.
+    /// </summary>
+    public static bool IsOwnedCollection(ISymbol member)
+    {
+        var type = member switch
+        {
+            IFieldSymbol field => field.Type,
+            IPropertySymbol { IsIndexer: false } property => property.Type,
+            _ => null,
+        };
+
+        if (type is null || !IsOwnsMember(member))
+        {
+            return false;
+        }
+
+        var owns = member.GetAttributes().Concat(member is IFieldSymbol { AssociatedSymbol: IPropertySymbol backing } ? backing.GetAttributes() : Enumerable.Empty<AttributeData>())
+            .FirstOrDefault(a => a.AttributeClass?.Name == PatinaNames.Owns);
+        if (owns is not null && owns.NamedArguments.Any(a => a.Key == "Pool"))
+        {
+            return false;
+        }
+
+        return Patina.Generation.OwnedCollection.TryGetElements(type, out _, out _);
     }
 
     /// <summary>Recognizes <c>Patina.Own.Move/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>

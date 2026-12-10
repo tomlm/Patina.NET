@@ -10,8 +10,14 @@ internal enum StoreKind : byte
     /// <summary>A local or parameter: flow analysis follows it.</summary>
     Variable,
 
-    /// <summary>An <c>[Owns]</c> field or property: ownership moves to the containing object.</summary>
+    /// <summary>An <c>[Owns]</c> field or property of another object (or an element of its <c>[Owns]</c> collection): ownership moves there.</summary>
     OwnsMember,
+
+    /// <summary>
+    /// An <c>[Owns]</c> field or property of this object or a static, or an element of such an <c>[Owns]</c>
+    /// collection: ownership moves to the object, and the variable keeps a borrow of the value.
+    /// </summary>
+    OwnedHere,
 
     /// <summary>
     /// A static, indexer, array element, or a field or property of an ownership-aware type, that does not own
@@ -27,27 +33,87 @@ internal enum StoreKind : byte
 internal static class Storage
 {
     public static StoreKind Classify(IOperation? target, OwnershipModel model, out string description)
+        => Classify(target, model, out description, out _);
+
+    /// <summary>Also returns the owning member for <see cref="StoreKind.OwnsMember"/> and <see cref="StoreKind.OwnedHere"/>.</summary>
+    public static StoreKind Classify(IOperation? target, OwnershipModel model, out string description, out ISymbol? owner)
     {
         description = string.Empty;
+        owner = null;
+        StoreKind kind;
         switch (OperationHelpers.Unwrap(target))
         {
             case ILocalReferenceOperation or IParameterReferenceOperation:
                 return StoreKind.Variable;
 
             case IFieldReferenceOperation field:
-                return ClassifyField(field.Field, model, out description);
+                kind = ClassifyField(field.Field, model, out description);
+                return Here(kind, field.Field, field.Instance, ref owner);
+
+            case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
+                return ClassifyElement(indexer.Instance, "a collection", out description, out owner);
 
             case IPropertyReferenceOperation property:
-                return ClassifyProperty(property.Property, model, out description);
+                kind = ClassifyProperty(property.Property, model, out description);
+                return Here(kind, property.Property, property.Instance, ref owner);
 
-            case IArrayElementReferenceOperation:
-                description = "an array element";
-                return StoreKind.Unowned;
+            case IArrayElementReferenceOperation element:
+                return ClassifyElement(element.ArrayReference, "an array element", out description, out owner);
 
             default:
                 return StoreKind.Ignored;
         }
+
+        static StoreKind Here(StoreKind kind, ISymbol member, IOperation? instance, ref ISymbol? owner)
+        {
+            if (kind != StoreKind.OwnsMember)
+            {
+                return kind;
+            }
+
+            owner = member.OriginalDefinition;
+            return IsThisOrStatic(instance) ? StoreKind.OwnedHere : StoreKind.OwnsMember;
+        }
     }
+
+    /// <summary>
+    /// The <c>[Owns]</c> collection member an expression refers to (<c>_items</c>, <c>this._byId</c>,
+    /// <c>other.Items</c>), and whether it belongs to this object (or is static). Null for anything else.
+    /// </summary>
+    public static ISymbol? GetOwnedCollection(IOperation? operation, out bool here)
+    {
+        here = false;
+        var (member, instance) = OperationHelpers.Unwrap(operation) switch
+        {
+            IFieldReferenceOperation field => ((ISymbol)field.Field, field.Instance),
+            IPropertyReferenceOperation { Property.IsIndexer: false } property => (property.Property, property.Instance),
+            _ => (null, null),
+        };
+
+        if (member is null || !OwnershipModel.IsOwnedCollection(member))
+        {
+            return null;
+        }
+
+        here = IsThisOrStatic(instance);
+        return member.OriginalDefinition;
+    }
+
+    private static StoreKind ClassifyElement(IOperation? collection, string what, out string description, out ISymbol? owner)
+    {
+        description = string.Empty;
+        owner = GetOwnedCollection(collection, out var here);
+        if (owner is not null)
+        {
+            return here ? StoreKind.OwnedHere : StoreKind.OwnsMember;
+        }
+
+        description = what;
+        return StoreKind.Unowned;
+    }
+
+    private static bool IsThisOrStatic(IOperation? instance)
+        => OperationHelpers.Unwrap(instance) is null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
 
     public static StoreKind ClassifyField(IFieldSymbol field, OwnershipModel model, out string description)
     {

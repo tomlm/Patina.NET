@@ -20,6 +20,13 @@ internal enum ReleaseKind
 
     /// <summary><c>Release(member)</c>: a method of the owning type named by <c>[Owns(Release = ...)]</c>.</summary>
     CustomOnOwner,
+
+    /// <summary>
+    /// A collection of disposables: each element is released (<c>foreach (var item in member) item?.Dispose();</c>).
+    /// <see cref="OwnedMemberModel.NullCheck"/> and <see cref="OwnedMemberModel.IsAsyncDisposable"/> describe the
+    /// element; <see cref="OwnedMemberModel.ReleaseMethod"/> is its synchronous release call.
+    /// </summary>
+    Elements,
 }
 
 /// <summary>How a member's value is tested before release.</summary>
@@ -36,6 +43,8 @@ internal enum NullCheck
 }
 
 /// <summary>One [Owns] member, in declaration order.</summary>
+/// <param name="ElementSource">For <see cref="ReleaseKind.Elements"/>: what to enumerate after the member (".Values" for a dictionary).</param>
+/// <param name="GuardMember">For <see cref="ReleaseKind.Elements"/>: the collection itself may be null.</param>
 internal sealed record OwnedMemberModel(
     string Name,
     ReleaseKind Kind,
@@ -43,7 +52,9 @@ internal sealed record OwnedMemberModel(
     bool IsAsyncDisposable,
     bool IsNativeInteger,
     string? ReleaseMethod,
-    string? PoolExpression);
+    string? PoolExpression,
+    string? ElementSource = null,
+    bool GuardMember = false);
 
 /// <summary>A containing type that the generated partial must re-open.</summary>
 internal sealed record ContainerModel(string Keyword, string Name);

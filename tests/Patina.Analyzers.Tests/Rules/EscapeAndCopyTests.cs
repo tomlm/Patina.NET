@@ -69,7 +69,7 @@ public class PAT005_EscapeTests
         """));
 
     [Fact]
-    public Task Store_To_Owns_Field_Moves() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Store_To_Owns_Field_Lends() => VerifyAnalyzerAsync(Code.Members("""
         [Owns] Stream? _owned;
         [Owns] Stream? Owned { get; set; }
 
@@ -79,12 +79,24 @@ public class PAT005_EscapeTests
             Owned?.Dispose();
         }
 
-        void M(string p)
+        // The object owns it now; the local is a borrow: usable, not releasable.
+        Stream M(string p)
         {
             var s = File.OpenRead(p);
             _owned = s;
-            {|PAT002:s|}.ReadByte();
+            s.ReadByte();
+            return s;
+        }
 
+        void Released(string p)
+        {
+            var s = File.OpenRead(p);
+            Owned = s;
+            {|PAT023:s|}.Dispose();
+        }
+
+        void Fresh(string p)
+        {
             Owned = File.OpenRead(p);
             _owned = new FileStream(p, FileMode.Open);
         }

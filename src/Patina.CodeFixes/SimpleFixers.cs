@@ -110,7 +110,10 @@ public sealed class EscapeFixer : PatinaFixer
         return fixes.ToImmutable();
     }
 
-    /// <summary>The field or property the value is stored into, if any.</summary>
+    /// <summary>
+    /// The field or property the value is stored into, if any: the member itself, or for a collection of
+    /// disposables (<c>_byId[id] = x</c>, <c>_items.Add(x)</c>) the collection member, whose [Owns] then owns the elements.
+    /// </summary>
     private static ISymbol? Destination(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken)
     {
         var value = node;
@@ -121,11 +124,28 @@ public sealed class EscapeFixer : PatinaFixer
 
         return value.Parent switch
         {
+            AssignmentExpressionSyntax { Left: ElementAccessExpressionSyntax element } assignment when assignment.Right == value
+                => Collection(element.Expression),
             AssignmentExpressionSyntax assignment when assignment.Right == value => model.GetSymbolInfo(assignment.Left, cancellationToken).Symbol,
+            ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax call } } }
+                => Collection(call.Expression),
             EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => model.GetDeclaredSymbol(declarator, cancellationToken) as IFieldSymbol,
             EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => model.GetDeclaredSymbol(property, cancellationToken),
             _ => null,
         };
+
+        ISymbol? Collection(ExpressionSyntax collection)
+        {
+            var symbol = model.GetSymbolInfo(collection, cancellationToken).Symbol;
+            var type = symbol switch
+            {
+                IFieldSymbol field => field.Type,
+                IPropertySymbol { IsIndexer: false } property => property.Type,
+                _ => null,
+            };
+
+            return type is not null && Patina.Generation.OwnedCollection.TryGetElements(type, out _, out _) ? symbol : null;
+        }
     }
 }
 

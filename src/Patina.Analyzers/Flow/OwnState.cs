@@ -32,6 +32,12 @@ internal enum OwnState : byte
     /// <summary>On an owner: a view into it (<c>owner.Memory</c>, <c>buf.AsMemory()</c>) was returned, stored, or handed off.</summary>
     ViewEscaped = 64,
 
+    /// <summary>
+    /// Stored in an <c>[Owns]</c> member or collection of this object, which owns it now: the variable is a
+    /// borrow, usable but not to be released or handed to another owner.
+    /// </summary>
+    Lent = 128,
+
     /// <summary>The states that make any further use an error.</summary>
     Dead = Moved | Released,
 }

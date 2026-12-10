@@ -322,6 +322,66 @@ public class EscapeFixerTests
         EquivalenceKeys.MarkOwns);
 
     [Fact]
+    public Task Marks_A_Collection_Of_Disposables_Owns() => VerifyFix<EscapeFixer>.RunAsync(
+        """
+        using System;
+        using System.Collections.Generic;
+        using System.IO;
+        using Patina;
+
+        sealed class Registry : IDisposable
+        {
+            private readonly Dictionary<string, Stream> _byName = new();
+            private readonly List<Stream> _all = new();
+
+            public Stream Open(string path)
+            {
+                var s = File.OpenRead(path);
+                _byName[path] = {|PAT005:s|};
+                s.ReadByte();
+                return s;
+            }
+
+            public void Add(string path) => _all.Add({|PAT005:File.OpenRead(path)|});
+
+            public void Dispose()
+            {
+                foreach (var s in _byName.Values) s.Dispose();
+                _all.ForEach(s => s.Dispose());
+            }
+        }
+        """,
+        """
+        using System;
+        using System.Collections.Generic;
+        using System.IO;
+        using Patina;
+
+        sealed class Registry : IDisposable
+        {
+            [Owns] private readonly Dictionary<string, Stream> _byName = new();
+            [Owns] private readonly List<Stream> _all = new();
+
+            public Stream Open(string path)
+            {
+                var s = File.OpenRead(path);
+                _byName[path] = s;
+                s.ReadByte();
+                return s;
+            }
+
+            public void Add(string path) => _all.Add(File.OpenRead(path));
+
+            public void Dispose()
+            {
+                foreach (var s in _byName.Values) s.Dispose();
+                _all.ForEach(s => s.Dispose());
+            }
+        }
+        """,
+        EquivalenceKeys.MarkOwns);
+
+    [Fact]
     public Task Escapes_A_Local_Before_A_Collection_Add_Or_Lambda() => VerifyFix<EscapeFixer>.RunAsync(
         """
         using System.Collections.Generic;

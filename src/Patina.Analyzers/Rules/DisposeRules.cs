@@ -67,6 +67,14 @@ internal sealed class DisposeTracker
     public void RecordFacts(IMethodSymbol method, IOperation body, DisposableTracking tracking)
     {
         var facts = new MethodFacts();
+        foreach (var (_, member) in ElementReleases.Find(body, _model, tracking))
+        {
+            if (_memberSet.Contains(member.OriginalDefinition))
+            {
+                facts.Handled.Add(member.OriginalDefinition); // foreach (var x in _items) x.Dispose();
+            }
+        }
+
         foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
         {
             if (operation is not IInvocationOperation invocation)

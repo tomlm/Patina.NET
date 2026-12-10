@@ -161,6 +161,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "A Span, Memory, ArraySegment, or pointer into an owned buffer was handed somewhere that can outlive this method, and then the buffer was released or returned to its pool. Whoever holds the view now reads or writes memory that may belong to someone else.");
 
+    public static readonly DiagnosticDescriptor PAT023_StoredValueGivenAway = Create(
+        "PAT023",
+        "Value held by an owner released or moved",
+        "'{0}' was stored in {1}, which owns it now, so it must not be {2} here",
+        DiagnosticSeverity.Warning,
+        "Storing a value in an [Owns] field or [Owns] collection of this object hands ownership to the object; the variable keeps a borrow, usable while the object holds the value. Releasing it, or handing it to another owner, releases it twice: here, and again when the object is disposed. Take it out of the owner first.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

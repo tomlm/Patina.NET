@@ -161,7 +161,7 @@ public sealed class LogTail : IDisposable
 
     public LogTail([Owns] Stream stream, TextWriter output)
     {
-        _stream = stream;                        // moves into the [Owns] field
+        _stream = stream;                        // the object owns it now; 'stream' is a borrow
         _output = output;
     }
 
@@ -174,6 +174,43 @@ s.ReadByte();                                    // PAT002: used after move
 ```
 
 `Own.Move(s)` is optional at the call site; write it when you want the move to stand out.
+
+### Collections that own their elements
+
+`[Owns]` on a collection of disposables (`List<T>`, `Dictionary<K, V>`, `Queue<T>`, an array, ...) means the
+object owns every element. Storing a value there hands it to the object, and the local keeps a borrow:
+
+```csharp
+public sealed class Catalog : IDisposable
+{
+    [Owns] private readonly Dictionary<string, Database> _databases = new();
+
+    public Database Open(string id)
+    {
+        var db = new Database(id);
+        _databases[id] = db;                     // the catalog owns it; without [Owns]: PAT005
+        db.Start();                              // still usable: a borrow
+        return db;                               // the caller gets a borrow too
+    }
+
+    public void Close(string id, Database db)
+    {
+        _databases[id] = db;
+        db.Dispose();                            // PAT023: _databases still holds it
+    }
+
+    public void Dispose()
+    {
+        foreach (var db in _databases.Values)    // releasing every element releases the collection
+            db.Dispose();
+    }
+}
+```
+
+The same holds for an `[Owns]` field of this object (`_stream = stream;` above). `TryAdd` stores only when it
+returns true: `if (!_byId.TryAdd(id, s)) s.Dispose();` is clean. Taking values out (`Remove`, `TryRemove`,
+`Clear`, ...) hands them back to whoever took them. `Dispose` may also release a snapshot taken under a lock
+(`open = [.. _databases.Values]; _databases.Clear();` then a `foreach` over `open`).
 
 ### Borrowed values must not be released
 
@@ -199,7 +236,7 @@ using var reader = new StreamReader(fs);         // fine: the wrapper is dispose
 ### Escapes and aliases
 
 ```csharp
-_cache.Add(File.OpenRead(path));                 // PAT005: escapes to a collection
+_cache.Add(File.OpenRead(path));                 // PAT005: escapes to a collection (unless _cache is [Owns])
 
 var s = File.OpenRead(path);
 Task.Run(() => s.Dispose());                     // PAT005: the lambda keeps it
@@ -294,6 +331,7 @@ partial class PtySession
 - **Idempotent:** an `Interlocked` flag makes the second call a no-op (classes; see the note below).
 - **Release by field type:**
   - `IDisposable` or `IMemoryOwner<T>`: `Dispose()`.
+  - A collection of disposables (`List<T>`, `Dictionary<K, V>`, arrays, ...): every element, `foreach (var item in field) item?.Dispose();` (awaited in `DisposeAsync` when the elements are async-disposable).
   - Pooled array: `pool.Return(field)`, using `[Owns(Pool = nameof(_pool))]`, or `ArrayPool<T>.Shared` by default.
   - `void*` or `nint`: `NativeMemory.Free`, plus a finalizer. This is the only case that gets one.
   - Anything else: `[Owns(Release = nameof(Close))]`, naming a method on the field's type or a method of the owner that takes the field.
@@ -319,7 +357,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
-| `[Owns]` | field, auto-property | The containing type owns the value and must release it in `Dispose` |
+| `[Owns]` | field, auto-property | The containing type owns the value (for a collection of disposables, every element) and must release it in `Dispose` |
 | `[Owns(Pool = …, Release = …)]` | field | How generated `Dispose` releases this field |
 | `[Borrowed]` | parameter, field | Explicit borrow; documents intent |
 | `[Releases]` | method | Calling it releases the receiver (`Close()`, `Shutdown()`) |
@@ -394,7 +432,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT002 | Error | A value is used after it was moved or released, on every path |
 | PAT003 | Warning | A value is used after it was moved or released, on some path |
 | PAT004 | Error | A value is released again after a release on some path |
-| PAT005 | Warning | An owned value escapes to storage that doesn't own it: a non-`[Owns]` field of an ownership-aware type, a static, a collection, a box, or a lambda that keeps it |
+| PAT005 | Warning | An owned value escapes to storage that doesn't own it: a non-`[Owns]` field of an ownership-aware type, a static, a collection that is not `[Owns]`, a box, or a lambda that keeps it |
 | PAT006 | Warning | An `[Owns]` member isn't released on every path of `Dispose`/`DisposeAsync`, or the type has no `Dispose` |
 | PAT007 | Warning | A method releases a value it only borrowed |
 | PAT008 | Warning | An owned result is discarded, used once as a temporary, or passed to a parameter that only borrows it |
@@ -410,6 +448,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT018 | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field |
 | PAT019 | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |
 | PAT021 | Warning | A buffer is released while a view into it (`Span`, `Memory`, `ArraySegment`, pointer) has escaped |
+| PAT023 | Warning | A value stored in an `[Owns]` member or collection of this object is released, or handed to another owner, while the object still holds it |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes
@@ -420,7 +459,7 @@ Every fix supports Fix All (document, project, solution) and adds `using Patina;
 | --- | --- |
 | PAT001 | Declare with `using` (when the value never moves) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |
 | PAT004 | Remove the second release (only when the first is unconditional) |
-| PAT005 | Mark the destination field `[Owns]` · Hand off with `Own.Escape` |
+| PAT005 | Mark the destination field `[Owns]` (or the collection it was added to) · Hand off with `Own.Escape` |
 | PAT006 | Release the member in `Dispose` · Implement `Dispose` · Let Patina generate `Dispose` (`[Owned(AutoDispose = true)]`) |
 | PAT007 | Mark the parameter or field `[Owns]` |
 | PAT008 | Keep the value in `using var <name>` |

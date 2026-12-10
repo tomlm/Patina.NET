@@ -146,7 +146,10 @@ internal static class ProducerRules
 
         if (model.IsCollectionStore(parameter))
         {
-            return (Verdict.Escapes, "a collection");
+            // _items.Add(new Connection()) on an [Owns] collection: the collection takes it.
+            return argument.Parent is IInvocationOperation store && Storage.GetOwnedCollection(store.Instance, out _) is not null
+                ? (Verdict.Fine, string.Empty)
+                : (Verdict.Escapes, "a collection");
         }
 
         var ownership = model.GetMethodOwnership(method, tracking);

@@ -263,6 +263,17 @@ internal static class DisposeEmitter
     private static string Release(OwnedMemberModel member, bool async)
     {
         var self = "this." + member.Name;
+        if (member.Kind == ReleaseKind.Elements)
+        {
+            var item = async && member.IsAsyncDisposable
+                ? (member.NullCheck == NullCheck.None
+                    ? "await item.DisposeAsync().ConfigureAwait(false);"
+                    : "if (item is not null) await item.DisposeAsync().ConfigureAwait(false);")
+                : Call(member, "item", member.ReleaseMethod!);
+            var loop = $"foreach (var item in {self}{member.ElementSource}) {item}";
+            return member.GuardMember ? $"if ({self} is not null) {loop}" : loop;
+        }
+
         if (async && member.IsAsyncDisposable && member.Kind is ReleaseKind.Dispose or ReleaseKind.AsyncOnly)
         {
             return member.NullCheck == NullCheck.None

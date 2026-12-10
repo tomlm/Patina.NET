@@ -81,7 +81,7 @@ These defaults make most code annotation-free. Explicit attributes always win.
 - **Methods** named `Create*`, `Open*`, `Rent*`, `Build*`, `Clone*`, or returning a tracked type from a static factory return owned values.
 - **Properties, indexers, and instance methods** not matching those names return borrowed values.
 - **Parameters** are borrows unless marked `[Owns]` or listed in the manifest as taking ownership.
-- **Fields** of tracked types are borrows unless marked `[Owns]`. An `[Owns]` field makes the containing type an owner and obligates its `Dispose` to release the field.
+- **Fields** of tracked types are borrows unless marked `[Owns]`. An `[Owns]` field makes the containing type an owner and obligates its `Dispose` to release the field. `[Owns]` on a collection of disposables (`List<T>`, `Dictionary<K, V>`, arrays) owns every element, and `Dispose` releases them with a `foreach`.
 - **`return x`** of an owned local moves ownership to the caller.
 
 ### Per-variable states
@@ -95,6 +95,7 @@ The flow analysis tracks each owned local through these states. They combine as 
 | Moved | Ownership left this variable | Reassign only |
 | Released | Disposed, returned, or freed | Reassign only |
 | Escaped | Stored somewhere Patina cannot follow | Nothing reported; ownership assumed transferred |
+| Lent | Stored in an `[Owns]` member or collection of this object, which owns it now | Use, return (a borrow); release or move is PAT023 |
 
 At method exit, any variable that is Live on some path is a leak. Any use of a variable that is Moved or Released on some path is an error.
 

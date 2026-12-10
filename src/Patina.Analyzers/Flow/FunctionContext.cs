@@ -53,6 +53,17 @@ internal sealed class FunctionContext
         }
 
         _memberCount = _variables.Count;
+        if (_memberCount > 0 && graph.OriginalOperation is { } body)
+        {
+            foreach (var (site, member) in ElementReleases.Find(body, model, tracking))
+            {
+                if (_variableIndex.TryGetValue(member.OriginalDefinition, out var index))
+                {
+                    _elementReleases[site] = index;
+                }
+            }
+        }
+
         Initialize();
         _usingVariables = new bool[_variables.Count];
         for (var i = 0; i < _variables.Count; i++)
@@ -170,6 +181,14 @@ internal sealed class FunctionContext
 
     /// <summary>Declared by a <c>using</c> declaration or statement.</summary>
     public bool IsUsingVariable(int variable) => _usingVariables[variable];
+
+    /// <summary>
+    /// Whether this reference (to an <c>[Owns]</c> collection member, or to a local snapshot of one) is enumerated
+    /// by a loop that releases every element (see <see cref="ElementReleases"/>); if so, the member's index.
+    /// </summary>
+    public bool TryGetElementRelease(SyntaxNode syntax, out int member) => _elementReleases.TryGetValue(syntax, out member);
+
+    private readonly Dictionary<SyntaxNode, int> _elementReleases = new();
 
     // ---------------------------------------------------------------------------------------------
     // Pre-pass

@@ -109,6 +109,20 @@ public class SnapshotTests
         """));
 
     [Fact]
+    public Task Owned_Collections() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
+        using System.Collections.Generic;
+
+        public sealed partial class Registry : IDisposable, IAsyncDisposable
+        {
+            [Owns] readonly List<Stream> _streams = new();
+            [Owns] readonly Dictionary<string, Stream> _byName = new();
+            [Owns] readonly Stream?[] _slots = new Stream?[4];
+            public partial void Dispose();
+            public partial ValueTask DisposeAsync();
+        }
+        """));
+
+    [Fact]
     public Task Pool_Rental() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
         public sealed partial class Buffers : IDisposable
         {

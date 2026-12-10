@@ -396,6 +396,15 @@ internal static class DisposeModelBuilder
             return null;
         }
 
+        if (pool is null && OwnedCollection.TryGetElements(type, out var item, out var source))
+        {
+            // A collection of disposables: the type owns every element.
+            var itemAsync = asyncDisposable is not null && Implements(item, asyncDisposable);
+            var itemRelease = Implements(item, disposable) ? "Dispose()" : "DisposeAsync().AsTask().GetAwaiter().GetResult()";
+            return new OwnedMemberModel(member.Name, ReleaseKind.Elements, NullCheckFor(item), itemAsync, false, itemRelease, null,
+                source, type.IsReferenceType);
+        }
+
         if (type is IArrayTypeSymbol array)
         {
             var element = array.ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);

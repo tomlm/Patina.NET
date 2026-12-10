@@ -187,6 +187,49 @@ public class BehaviorTests
             """));
 
     [Fact]
+    public void Owned_Collections_Release_Every_Element()
+        => Assert.Equal("a,b,k1,k2,s0,sync:q,async:q", GeneratorHarness.Execute(Recorder + """
+            public sealed partial class Owner : IDisposable
+            {
+                [Owns] public readonly Recorder?[] Slots = new Recorder?[2];
+                [Owns] public readonly Dictionary<string, Recorder> ByKey = new();
+                [Owns] public readonly List<Recorder> Items = new();
+                public partial void Dispose();
+            }
+
+            public sealed partial class AsyncOwner : IDisposable, IAsyncDisposable
+            {
+                [Owns] public readonly List<AsyncRecorder> Items = new();
+                public partial void Dispose();
+                public partial ValueTask DisposeAsync();
+            }
+
+            public static class Program
+            {
+                public static async Task<string> Run()
+                {
+                    var owner = new Owner();
+                    owner.Items.Add(new Recorder("a"));
+                    owner.Items.Add(new Recorder("b"));
+                    owner.ByKey["one"] = new Recorder("k1");
+                    owner.ByKey["two"] = new Recorder("k2");
+                    owner.Slots[0] = new Recorder("s0");
+                    owner.Dispose();
+                    owner.Dispose();
+
+                    var sync = new AsyncOwner();
+                    sync.Items.Add(new AsyncRecorder("q"));
+                    sync.Dispose();
+
+                    var async = new AsyncOwner();
+                    async.Items.Add(new AsyncRecorder("q"));
+                    await async.DisposeAsync();
+                    return Log.Text;
+                }
+            }
+            """));
+
+    [Fact]
     public void Sync_And_Async_Share_The_Flag()
         => Assert.Equal("sync:y,x", GeneratorHarness.Execute(Recorder + """
             public sealed partial class Owner : IDisposable, IAsyncDisposable

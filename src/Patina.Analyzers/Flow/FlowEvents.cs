@@ -43,6 +43,12 @@ internal enum FlowEventKind : byte
     /// <summary>A value marked with <c>Own.Forget</c> is released.</summary>
     ForgottenRelease,
 
+    /// <summary>
+    /// A value stored in an owner of this object (an <c>[Owns]</c> member or collection) is released or handed to
+    /// another owner; the detail is "owner|what happened".
+    /// </summary>
+    LentGivenAway,
+
     /// <summary>A view (span, memory, pointer) is used; the detail names its owner.</summary>
     ViewUse,
 

@@ -7,7 +7,7 @@ using Patina.Analyzers.Flow;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT001-PAT005, PAT009, PAT010, PAT012: thin reporters over the shared <see cref="FlowEvents"/> of one
+/// PAT001-PAT005, PAT009, PAT010, PAT012, PAT023: thin reporters over the shared <see cref="FlowEvents"/> of one
 /// method body. Each event's state is the union over every path that reaches its location.
 /// </summary>
 internal static class FlowRules
@@ -45,7 +45,7 @@ internal static class FlowRules
                             properties = properties.Add(Descriptors.ExitProperty, "true");
                         }
 
-                        if ((state & (OwnState.Moved | OwnState.Escaped | OwnState.Forgotten)) != 0)
+                        if ((state & (OwnState.Moved | OwnState.Escaped | OwnState.Forgotten | OwnState.Lent)) != 0)
                         {
                             properties = properties.Add(Descriptors.MovedProperty, "true");
                         }
@@ -132,6 +132,11 @@ internal static class FlowRules
 
                 case FlowEventKind.ForgottenRelease:
                     Add(Descriptors.PAT017_ForgottenReleased, flowEvent.Location, name);
+                    break;
+
+                case FlowEventKind.LentGivenAway:
+                    var lent = flowEvent.Detail!.Split('|');
+                    Add(Descriptors.PAT023_StoredValueGivenAway, flowEvent.Location, name, "'" + lent[0] + "'", lent[1]);
                     break;
 
                 case FlowEventKind.PoolMismatch:

@@ -47,6 +47,9 @@ internal sealed class OwnershipTransfer
         Forget,
         StoreEscape,
         OutWrite,
+
+        /// <summary>Stored in an owner of this object: the owner takes the value, the variable keeps a borrow.</summary>
+        Lend,
     }
 
     private readonly FunctionContext _context;
@@ -55,6 +58,12 @@ internal sealed class OwnershipTransfer
 
     /// <summary>For the PAT021 message: the escaped view expression per owner.</summary>
     private readonly Dictionary<int, string> _escapedViews = new();
+
+    /// <summary>The owner each variable was last lent to (an <c>[Owns]</c> member or collection of this object).</summary>
+    private readonly Dictionary<int, ISymbol> _lentTo = new();
+
+    /// <summary>Set by classification when the consumer stores into an owner: the owning member.</summary>
+    private ISymbol? _pendingOwner;
     private FlowState _state = null!;
     private FlowEvents? _events;
 
@@ -118,6 +127,21 @@ internal sealed class OwnershipTransfer
             return;
         }
 
+        // _byId.TryAdd(id, db) on an [Owns] collection: stored only when it returned true.
+        if (IsConditionalStore(invocation.TargetMethod) && Storage.GetOwnedCollection(invocation.Instance, out var here) is not null)
+        {
+            foreach (var argument in invocation.Arguments)
+            {
+                if (value && argument.Parameter is { } stored && context.Model.IsCollectionStore(stored)
+                    && context.Resolve(argument.Value) is var lent && lent >= 0 && (state[lent] & OwnState.Live) != 0)
+                {
+                    state[lent] = (state[lent] & ~OwnState.Live) | (here ? OwnState.Lent : OwnState.Moved);
+                }
+            }
+
+            return;
+        }
+
         var ownership = context.Model.GetMethodOwnership(invocation.TargetMethod, context.Tracking);
         foreach (var argument in invocation.Arguments)
         {
@@ -173,11 +197,44 @@ internal sealed class OwnershipTransfer
             case ISimpleAssignmentOperation assignment:
                 OnAssignment(assignment);
                 break;
+
+            case IInvocationOperation invocation when OwnershipModel.IsCollectionRemoval(invocation.TargetMethod):
+                if (Storage.GetOwnedCollection(invocation.Instance, out _) is { } collection)
+                {
+                    ReleaseLends(collection, except: -1);
+                }
+
+                break;
         }
     }
 
+    /// <summary>
+    /// Something was taken out of (or replaced in) an owner: a variable lent to it may be the value removed, which
+    /// its new holder may release. Stop judging those variables rather than guess.
+    /// </summary>
+    private void ReleaseLends(ISymbol owner, int except)
+    {
+        foreach (var lent in _lentTo)
+        {
+            if (lent.Key != except && SymbolEqualityComparer.Default.Equals(lent.Value, owner) && (_state[lent.Key] & OwnState.Lent) != 0)
+            {
+                _state[lent.Key] = (_state[lent.Key] & ~OwnState.Lent) | OwnState.Escaped;
+            }
+        }
+    }
+
+    private static bool IsConditionalStore(IMethodSymbol method) => method.Name.StartsWith("Try", System.StringComparison.Ordinal);
+
     private void OnReference(IOperation reference, RootRole role)
     {
+        if (_context.HasMembers && _context.TryGetElementRelease(reference.Syntax, out var collection))
+        {
+            // foreach (var x in _items) x.Dispose(); releases the elements. The collection itself stays usable
+            // (_items.Clear()), so it is no longer judged rather than marked released.
+            _state[collection] = OwnState.Escaped;
+            return;
+        }
+
         var variable = _context.Resolve(reference);
         if (variable < 0)
         {
@@ -186,7 +243,13 @@ internal sealed class OwnershipTransfer
 
         var consumer = OperationHelpers.GetConsumer(reference, out var child);
         string? detail = null;
+        _pendingOwner = null;
         var action = consumer is null ? RootAction(role) : Classify(consumer, child, role, out detail);
+        if (_pendingOwner is not null)
+        {
+            _lentTo[variable] = _pendingOwner;
+        }
+
         if (action == Action.None)
         {
             return;
@@ -213,6 +276,30 @@ internal sealed class OwnershipTransfer
         {
             OnViewReference(variable, action, reference, consumer, before, report, symbol, location);
             return;
+        }
+
+        if ((before & OwnState.Lent) != 0 && action != Action.Use)
+        {
+            if (GivesAway(action, consumer, role))
+            {
+                // Released or handed to another owner while an owner of this object still holds it.
+                if (report)
+                {
+                    var owner = _lentTo.TryGetValue(variable, out var lentTo) ? lentTo.Name : "an owner";
+                    _events!.Add(FlowEventKind.LentGivenAway, symbol, location, before,
+                        owner + "|" + (action == Action.Release ? "released" : "handed to another owner"));
+                }
+            }
+            else if ((before & OwnState.Live) == 0 && action != Action.OutWrite)
+            {
+                // A borrow returned, copied, or stored where nothing owns it: still a borrow.
+                if (report)
+                {
+                    _events!.Add(FlowEventKind.Use, symbol, location, before);
+                }
+
+                return;
+            }
         }
 
         InvalidateViews(variable, action, location, before);
@@ -280,6 +367,24 @@ internal sealed class OwnershipTransfer
                 }
 
                 _state[variable] = OwnState.Unassigned;
+                break;
+
+            case Action.Lend:
+                var lentOutOfUsing = (before & OwnState.Live) != 0 && _context.IsUsingVariable(variable);
+                if (report)
+                {
+                    _events!.Add(FlowEventKind.Move, symbol, location, before);
+                    if (lentOutOfUsing)
+                    {
+                        _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
+                    }
+                }
+
+                if ((before & OwnState.Live) != 0)
+                {
+                    _state[variable] = (before & ~OwnState.Live) | OwnState.Lent;
+                }
+
                 break;
 
             case Action.Escape:
@@ -461,6 +566,15 @@ internal sealed class OwnershipTransfer
         return false;
     }
 
+    /// <summary>Whether the action releases the value or hands it to an owner; returning it only lends it on.</summary>
+    private static bool GivesAway(Action action, IOperation? consumer, RootRole role)
+        => action switch
+        {
+            Action.Release or Action.HandOff or Action.Take or Action.Lend => true,
+            Action.Move => !(consumer is null ? role == RootRole.Return : consumer is IReturnOperation),
+            _ => false,
+        };
+
     /// <summary>Remembers the expression that now carries the moved value, so an assignment of it becomes Live.</summary>
     private void MarkOwnedTemporary(IOperation? consumer, IOperation reference, int source)
     {
@@ -554,7 +668,7 @@ internal sealed class OwnershipTransfer
         }
 
         var ownerState = _state[owner];
-        var state = (ownerState & OwnState.Dead) | ((ownerState & (OwnState.Live | OwnState.Forgotten | OwnState.Unassigned)) != 0 ? OwnState.Live : OwnState.None);
+        var state = (ownerState & OwnState.Dead) | ((ownerState & (OwnState.Live | OwnState.Forgotten | OwnState.Lent | OwnState.Unassigned)) != 0 ? OwnState.Live : OwnState.None);
         if (_context.TryGetLambdaCapture(view, out _))
         {
             // A lambda can run later: the view has escaped from the moment it exists.
@@ -590,6 +704,13 @@ internal sealed class OwnershipTransfer
 
     private void OnAssignment(ISimpleAssignmentOperation assignment)
     {
+        // _stream = other; replaces what an [Owns] member held, possibly a value lent to it.
+        if (_lentTo.Count > 0 && Storage.Classify(assignment.Target, _context.Model, out _, out var owner) == StoreKind.OwnedHere
+            && OperationHelpers.Unwrap(assignment.Target) is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false })
+        {
+            ReleaseLends(owner!, except: _context.Resolve(assignment.Value));
+        }
+
         var variable = _context.ResolveAssignmentTarget(assignment.Target);
         if (variable < 0)
         {
@@ -658,13 +779,16 @@ internal sealed class OwnershipTransfer
                     return Action.None; // a write, handled by OnAssignment
                 }
 
-                switch (Storage.Classify(assignment.Target, _context.Model, out var description))
+                switch (Storage.Classify(assignment.Target, _context.Model, out var description, out var owner))
                 {
                     case StoreKind.Variable:
                         // 'var b = a;' aliases the owner: a move without Own.Move (PAT010).
                         return _context.ResolveAssignmentTarget(assignment.Target) >= 0 ? Action.ImplicitMove : Action.Escape;
                     case StoreKind.OwnsMember:
                         return Action.Move;
+                    case StoreKind.OwnedHere:
+                        _pendingOwner = owner;
+                        return Action.Lend;
                     case StoreKind.Unowned:
                         detail = description;
                         return Action.StoreEscape;
@@ -793,6 +917,19 @@ internal sealed class OwnershipTransfer
             default:
                 if (_context.Model.IsCollectionStore(parameter))
                 {
+                    if (argument.Parent is IInvocationOperation store && Storage.GetOwnedCollection(store.Instance, out var here) is { } collection)
+                    {
+                        // _items.Add(x) on an [Owns] collection. TryAdd stores only when it returns true: branching
+                        // on it lets the branch decide (RefineOwnershipTransfer); anything else stays silent.
+                        _pendingOwner = collection;
+                        if (IsConditionalStore(store.TargetMethod))
+                        {
+                            return role == RootRole.Condition && IsBranchedOn(store) ? Action.Use : Action.Escape;
+                        }
+
+                        return here ? Action.Lend : Action.Move;
+                    }
+
                     detail = "a collection";
                     return Action.StoreEscape;
                 }
