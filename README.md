@@ -330,6 +330,8 @@ boundary explicitly:
 `Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
 caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
+Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
+them all, or `error` to forbid them, the way a Rust codebase audits `unsafe`.
 
 ## What is tracked
 
@@ -386,6 +388,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT016 | Warning | An `[Owns]` field's type has no known release method |
 | PAT017 | Warning | A value marked with `Own.Forget` is released |
 | PAT018 | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field |
+| PAT019 | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes

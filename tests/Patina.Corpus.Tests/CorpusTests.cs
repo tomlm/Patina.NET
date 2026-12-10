@@ -23,5 +23,13 @@ public class CorpusTests
     [Theory]
     [MemberData(nameof(Files))]
     public Task Corpus_File_Has_No_Diagnostics(string file)
-        => Verify.VerifyAnalyzerAsync(File.ReadAllText(Path.Combine(CorpusDirectory, file)));
+        => Verify.VerifyAnalyzerAsync(
+            File.ReadAllText(Path.Combine(CorpusDirectory, file)),
+            // PAT019 lists unverified assertions; it is an audit inventory, not a false positive.
+            test => test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
+                root = true
+
+                [*.cs]
+                dotnet_diagnostic.PAT019.severity = none
+                """)));
 }

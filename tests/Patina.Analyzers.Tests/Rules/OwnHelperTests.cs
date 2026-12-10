@@ -22,26 +22,26 @@ public class OwnHelperTests
     public Task Claim_Takes_Ownership_From_An_Unannotated_Api() => VerifyAnalyzerAsync(Code.Members(Repo + """
         void Leak(Repo r)
         {
-            var {|PAT001:s|} = Own.Claim(r.GetStream());
+            var {|PAT001:s|} = {|PAT019:Own.Claim(r.GetStream())|};
             s.ReadByte();
         }
 
         void Clean(Repo r)
         {
-            using var s = Own.Claim(r.GetStream());
+            using var s = {|PAT019:Own.Claim(r.GetStream())|};
             s.ReadByte();
         }
 
         void UseAfterDispose(Repo r)
         {
-            var s = Own.Claim(r.GetStream());
+            var s = {|PAT019:Own.Claim(r.GetStream())|};
             s.Dispose();
             {|PAT002:s|}.ReadByte();
         }
 
         void Discarded(Repo r)
         {
-            {|PAT008:Own.Claim(r.GetStream())|};
+            {|PAT008:{|PAT019:Own.Claim(r.GetStream())|}|};
         }
 
         void Unclaimed(Repo r)
@@ -66,7 +66,7 @@ public class OwnHelperTests
     public Task Move_Hands_Off_To_A_Parameter_That_Does_Not_Declare_Ownership() => VerifyAnalyzerAsync(Code.Members("""
         void HandOff(string p)
         {
-            Borrow(Own.Move(File.OpenRead(p)));
+            Borrow({|PAT019:Own.Move(File.OpenRead(p))|});
         }
 
         void WithoutMove(string p)
@@ -77,7 +77,7 @@ public class OwnHelperTests
         void HandOffLocal(string p)
         {
             var s = File.OpenRead(p);
-            Borrow(Own.Move(s));
+            Borrow({|PAT019:Own.Move(s)|});
             {|PAT002:s|}.ReadByte();
         }
         """));
@@ -157,7 +157,7 @@ public class PAT018_ContradictoryClaimTests
                 using var c = Own.Claim({|PAT018:borrowed|});
                 using var d = Own.Claim({|PAT018:_shared|});
                 using var e = Own.Claim({|PAT018:_owned|});
-                using var f = Own.Claim(Get());
+                using var f = {|PAT019:Own.Claim(Get())|};
                 using var g = Own.Claim(owned);
             }
 
@@ -173,4 +173,47 @@ public class PAT018_ContradictoryClaimTests
             return body.ReadByte();
         }
         """));
+}
+
+public class PAT019_UnverifiedAssertionTests
+{
+    [Fact]
+    public Task Verified_Moves_And_Claims_Of_Owned_Values_Are_Not_Listed() => VerifyAnalyzerAsync(Code.Members("""
+        void M(string p, [Owns] Stream owned)
+        {
+            var a = File.OpenRead(p);
+            Sink(Own.Move(a));                      // [Owns] parameter: checked, not an assertion
+
+            var b = File.OpenRead(p);
+            var c = Own.Move(b);                    // to a local: checked
+            c.Dispose();
+
+            var d = File.OpenRead(p);
+            using var e = Own.Claim(d);             // a value you own: a plain move
+
+            using var f = Own.Claim(owned);
+        }
+        """));
+
+    [Fact]
+    public Task Severity_Can_Be_Raised_To_Forbid_Assertions()
+        => VerifyAnalyzerAsync(
+            Code.Members("""
+                void M(string p)
+                {
+                    Borrow({|#0:Own.Move(File.OpenRead(p))|});
+                }
+                """),
+            test =>
+            {
+                test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
+                    root = true
+
+                    [*.cs]
+                    dotnet_diagnostic.PAT019.severity = error
+                    """));
+                test.ExpectedDiagnostics.Add(new Microsoft.CodeAnalysis.Testing.DiagnosticResult("PAT019", Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+                    .WithLocation(0)
+                    .WithArguments("Own.Move hands ownership to 'Borrow', which does not declare [Owns] on 's'"));
+            });
 }

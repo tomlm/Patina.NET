@@ -20,4 +20,5 @@
 | [PAT016](PAT016.md) | Owned field has no known release method | Warning |  |
 | [PAT017](PAT017.md) | Forgotten value released | Warning |  |
 | [PAT018](PAT018.md) | Ownership claimed from an owner | Warning |  |
+| [PAT019](PAT019.md) | Unverified ownership assertion | Info |  |
 | [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |

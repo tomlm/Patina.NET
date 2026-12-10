@@ -147,6 +147,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Own.Claim asserts that an API handed over ownership without declaring it. Claiming a value that is declared borrowed, a borrowed parameter, or a field contradicts what Patina knows: something else still owns it, so releasing the claimed value would release it twice.");
 
+    public static readonly DiagnosticDescriptor PAT019_UnverifiedAssertion = Create(
+        "PAT019",
+        "Unverified ownership assertion",
+        "Unverified ownership assertion: {0}",
+        DiagnosticSeverity.Info,
+        "Marks every ownership assertion Patina takes on trust: Own.Claim, and Own.Move into a parameter that does not declare ownership. Not a bug; raise the severity to review or forbid them, as a Rust codebase audits 'unsafe'.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",
