@@ -31,7 +31,7 @@ internal sealed class FunctionContext
     /// <param name="assumeTrue">A boolean parameter assumed true, such as <c>disposing</c> in <c>Dispose(bool)</c>.</param>
     public FunctionContext(
         OwnershipModel model,
-        bool trackAllDisposables,
+        DisposableTracking tracking,
         ISymbol function,
         ControlFlowGraph graph,
         CaptureAnalysis captures,
@@ -39,7 +39,7 @@ internal sealed class FunctionContext
         IParameterSymbol? assumeTrue = null)
     {
         Model = model;
-        TrackAllDisposables = trackAllDisposables;
+        Tracking = tracking;
         Function = function;
         Graph = graph;
         AssumeTrue = assumeTrue;
@@ -63,7 +63,7 @@ internal sealed class FunctionContext
 
     public OwnershipModel Model { get; }
 
-    public bool TrackAllDisposables { get; }
+    public DisposableTracking Tracking { get; }
 
     public ISymbol Function { get; }
 
@@ -162,7 +162,7 @@ internal sealed class FunctionContext
     /// capture of one (a ternary or switch expression whose arms all produce owned values).
     /// </summary>
     public ReturnOwnership ClassifyProducer(IOperation? operation)
-        => Producers.Classify(Model, TrackAllDisposables, operation, id => GetCaptureInfo(id).Producer);
+        => Producers.Classify(Model, Tracking, operation, id => GetCaptureInfo(id).Producer);
 
     /// <summary>Captured by a lambda: a leak is reported at <paramref name="location"/> as PAT005.</summary>
     public bool TryGetLambdaCapture(int variable, out Location location)

@@ -64,7 +64,7 @@ internal sealed class DisposeTracker
             : null;
 
     /// <summary>Records which members a method releases or hands off anywhere, and which methods of the type it calls.</summary>
-    public void RecordFacts(IMethodSymbol method, IOperation body, bool trackAll)
+    public void RecordFacts(IMethodSymbol method, IOperation body, DisposableTracking tracking)
     {
         var facts = new MethodFacts();
         foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
@@ -85,7 +85,7 @@ internal sealed class DisposeTracker
                 continue;
             }
 
-            var ownership = _model.GetMethodOwnership(target, trackAll);
+            var ownership = _model.GetMethodOwnership(target, tracking);
             if (ownership.ReleasesReceiver)
             {
                 AddMember(facts.Handled, invocation.Instance);

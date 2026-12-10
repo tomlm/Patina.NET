@@ -18,6 +18,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
     /// <summary>The <c>.editorconfig</c> key that tracks every <c>IDisposable</c>, not just opted-in types.</summary>
     public const string TrackAllDisposablesOption = "patina.track_all_disposables";
 
+    /// <summary>The <c>.editorconfig</c> key that turns off tracking of disposable types declared in source (on by default).</summary>
+    public const string TrackSourceDisposablesOption = "patina.track_source_disposables";
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         Descriptors.PAT001_MayLeak,
         Descriptors.PAT002_UseAfterMoveOrRelease,
@@ -55,12 +58,12 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
 
         context.RegisterSymbolStartAction(typeContext => OnTypeStart(typeContext, model), SymbolKind.NamedType);
         context.RegisterOperationAction(
-            operationContext => ProducerRules.AnalyzeProducer(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            operationContext => ProducerRules.AnalyzeProducer(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.ObjectCreation,
             OperationKind.Invocation,
             OperationKind.Await);
         context.RegisterOperationAction(
-            operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
     }
 
@@ -91,7 +94,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var trackAll = !context.OperationBlocks.IsEmpty && IsTrackAllEnabled(context.Options, context.OperationBlocks[0].Syntax.SyntaxTree);
+        var tracking = context.OperationBlocks.IsEmpty
+            ? DisposableTracking.Source
+            : GetTracking(context.Options, context.OperationBlocks[0].Syntax.SyntaxTree);
         IOperation? analyzedRoot = null;
         foreach (var block in context.OperationBlocks)
         {
@@ -108,11 +113,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             analyzedRoot = root;
-            tracker?.RecordFacts(method, root, trackAll);
+            tracker?.RecordFacts(method, root, tracking);
             var isEntry = tracker is not null && tracker.IsEntry(method);
 
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
-            if (!isEntry && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, trackAll))
+            if (!isEntry && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
             {
                 continue;
             }
@@ -123,7 +128,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                 graph,
                 method,
                 model,
-                trackAll,
+                tracking,
                 captured,
                 context.CancellationToken,
                 isEntry ? tracker!.Members : null,
@@ -136,26 +141,37 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static bool IsTrackAllEnabled(AnalyzerOptions options, SyntaxTree tree)
+    /// <summary>
+    /// Opt-in ([Owned] and manifest types only) when <c>patina.track_source_disposables = false</c>; every
+    /// IDisposable when <c>patina.track_all_disposables = true</c>; otherwise also disposables declared in source.
+    /// </summary>
+    private static DisposableTracking GetTracking(AnalyzerOptions options, SyntaxTree tree)
     {
         var treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        return treeOptions.TryGetValue(TrackAllDisposablesOption, out var value)
-               && string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+        if (IsSet(TrackAllDisposablesOption, "true"))
+        {
+            return DisposableTracking.All;
+        }
+
+        return IsSet(TrackSourceDisposablesOption, "false") ? DisposableTracking.OptIn : DisposableTracking.Source;
+
+        bool IsSet(string key, string expected)
+            => treeOptions.TryGetValue(key, out var value) && string.Equals(value.Trim(), expected, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Does the body create, receive, or take ownership of anything? Skips the CFG for the vast majority of methods.</summary>
-    private static bool MayTrackOwnership(IOperation body, OwnershipModel model, bool trackAll)
+    private static bool MayTrackOwnership(IOperation body, OwnershipModel model, DisposableTracking tracking)
     {
         foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
         {
             switch (operation)
             {
-                case IObjectCreationOperation creation when model.IsTracked(creation.Type, trackAll):
+                case IObjectCreationOperation creation when model.IsTracked(creation.Type, tracking):
                     return true;
 
                 case IInvocationOperation invocation:
                     if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None
-                        || model.GetMethodOwnership(invocation.TargetMethod, trackAll).Returns != ReturnOwnership.Borrowed)
+                        || model.GetMethodOwnership(invocation.TargetMethod, tracking).Returns != ReturnOwnership.Borrowed)
                     {
                         return true;
                     }

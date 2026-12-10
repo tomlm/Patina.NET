@@ -108,7 +108,7 @@ internal sealed class OwnershipTransfer
             return;
         }
 
-        var ownership = context.Model.GetMethodOwnership(invocation.TargetMethod, context.TrackAllDisposables);
+        var ownership = context.Model.GetMethodOwnership(invocation.TargetMethod, context.Tracking);
         foreach (var argument in invocation.Arguments)
         {
             if (argument.Parameter is { } parameter
@@ -447,7 +447,7 @@ internal sealed class OwnershipTransfer
                 }
 
             case IInvocationOperation invocation when invocation.Instance == child:
-                return _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.TrackAllDisposables).ReleasesReceiver
+                return _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).ReleasesReceiver
                     ? Action.Release
                     : Action.Use;
 
@@ -529,7 +529,7 @@ internal sealed class OwnershipTransfer
             return Action.Escape;
         }
 
-        var ownership = _context.Model.GetMethodOwnership(method, _context.TrackAllDisposables);
+        var ownership = _context.Model.GetMethodOwnership(method, _context.Tracking);
         if (ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.OwnsWhen)
         {
             // Ownership depends on the call's result. Branching directly on it lets the branch decide

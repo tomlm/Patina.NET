@@ -13,7 +13,7 @@ namespace Patina.Analyzers.Rules;
 /// </summary>
 internal static class BorrowRules
 {
-    public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model, bool trackAll)
+    public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var invocation = (IInvocationOperation)context.Operation;
         if (invocation.IsImplicit || OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None)
@@ -21,10 +21,10 @@ internal static class BorrowRules
             return;
         }
 
-        var ownership = model.GetMethodOwnership(invocation.TargetMethod, trackAll);
+        var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
         if (ownership.ReleasesReceiver)
         {
-            Check(context, model, trackAll, invocation.Instance);
+            Check(context, model, tracking, invocation.Instance);
         }
 
         foreach (var argument in invocation.Arguments)
@@ -32,19 +32,19 @@ internal static class BorrowRules
             if (argument.Parameter is { } parameter
                 && ownership.GetParameter(parameter.Ordinal).Kind is ParameterOwnershipKind.Releases or ParameterOwnershipKind.ReleasesRental)
             {
-                Check(context, model, trackAll, argument.Value);
+                Check(context, model, tracking, argument.Value);
             }
         }
     }
 
-    private static void Check(OperationAnalysisContext context, OwnershipModel model, bool trackAll, IOperation? released)
+    private static void Check(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking, IOperation? released)
     {
         var operation = OperationHelpers.ResolveConditionalInstance(released);
         ISymbol? borrowed = operation switch
         {
-            IParameterReferenceOperation parameter when IsBorrowedParameter(model, trackAll, parameter.Parameter) => parameter.Parameter,
-            IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field when IsBorrowedMember(model, trackAll, field.Field, field.Field.Type) => field.Field,
-            IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Arguments.Length: 0 } property when IsBorrowedMember(model, trackAll, property.Property, property.Property.Type) => property.Property,
+            IParameterReferenceOperation parameter when IsBorrowedParameter(model, tracking, parameter.Parameter) => parameter.Parameter,
+            IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field when IsBorrowedMember(model, tracking, field.Field, field.Field.Type) => field.Field,
+            IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Arguments.Length: 0 } property when IsBorrowedMember(model, tracking, property.Property, property.Property.Type) => property.Property,
             _ => null,
         };
 
@@ -54,22 +54,22 @@ internal static class BorrowRules
         }
     }
 
-    private static bool IsBorrowedParameter(OwnershipModel model, bool trackAll, IParameterSymbol parameter)
+    private static bool IsBorrowedParameter(OwnershipModel model, DisposableTracking tracking, IParameterSymbol parameter)
     {
         if (parameter.RefKind is not (RefKind.None or RefKind.In)
             || parameter.ContainingSymbol is not IMethodSymbol method
             || method.MethodKind == MethodKind.AnonymousFunction
-            || !model.IsTracked(parameter.Type, trackAll))
+            || !model.IsTracked(parameter.Type, tracking))
         {
             return false;
         }
 
         // [Owns], [Releases(nameof(p))], and manifest facts all mean the method may release it.
-        return model.GetMethodOwnership(method, trackAll).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Borrows
+        return model.GetMethodOwnership(method, tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Borrows
                && !OwnershipModel.IsOwnsParameter(parameter);
     }
 
-    private static bool IsBorrowedMember(OwnershipModel model, bool trackAll, ISymbol member, ITypeSymbol type)
+    private static bool IsBorrowedMember(OwnershipModel model, DisposableTracking tracking, ISymbol member, ITypeSymbol type)
     {
         if (OwnershipModel.IsOwnsMember(member))
         {
@@ -81,6 +81,6 @@ internal static class BorrowRules
             return true;
         }
 
-        return model.IsOwnershipAware(member.ContainingType) && model.IsTracked(type, trackAll);
+        return model.IsOwnershipAware(member.ContainingType) && model.IsTracked(type, tracking);
     }
 }

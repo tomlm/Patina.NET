@@ -259,8 +259,9 @@ public class BclClassificationTests
         var (model, compilation) = await CreateAsync();
         var activity = Type(compilation, "System.Diagnostics.Activity");
         Assert.False(model.IsTracked(activity));
-        Assert.True(model.IsTracked(activity, trackAllDisposables: true));
-        Assert.False(model.IsTracked(Type(compilation, "System.Net.Http.HttpClient"), trackAllDisposables: true));
-        Assert.False(model.IsTracked(Type(compilation, "System.Threading.Tasks.Task"), trackAllDisposables: true));
+        Assert.True(model.IsTracked(activity, DisposableTracking.All));
+        Assert.False(model.IsTracked(activity, DisposableTracking.Source), "library types are not source types");
+        Assert.False(model.IsTracked(Type(compilation, "System.Net.Http.HttpClient"), DisposableTracking.All));
+        Assert.False(model.IsTracked(Type(compilation, "System.Threading.Tasks.Task"), DisposableTracking.All));
     }
 }

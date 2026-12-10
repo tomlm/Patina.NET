@@ -70,7 +70,8 @@ Every tracked value has exactly one owner at a time; everyone else only borrows 
 3. `IMemoryOwner<T>` from `MemoryPool<T>.Rent`.
 4. Pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal` / `AllocCoTaskMem`.
 5. Any type or API listed in the ownership manifest (built-in or user-supplied).
-6. Optionally, every `IDisposable`, when `patina.track_all_disposables = true` in `.editorconfig`.
+6. Disposable types declared in the current compilation (and their subclasses), by default: the project wrote the type and `new`s it, so the value is owned. `patina.track_source_disposables = false` restores strict opt-in; a manifest `tracked=false` line opts out one type.
+7. Optionally, every `IDisposable`, including library types, when `patina.track_all_disposables = true` in `.editorconfig`.
 
 ### Default conventions
 

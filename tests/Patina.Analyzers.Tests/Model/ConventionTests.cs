@@ -96,7 +96,20 @@ public class ConventionTests
     public async Task TrackAll_Makes_Plain_Disposable_Factories_Owned()
     {
         var (model, compilation) = await CreateAsync();
-        Assert.Equal(ReturnOwnership.Owned, model.GetMethodOwnership(Method(compilation, "Factory", "CreatePlain"), trackAllDisposables: true).Returns);
+        Assert.Equal(ReturnOwnership.Owned, model.GetMethodOwnership(Method(compilation, "Factory", "CreatePlain"), DisposableTracking.All).Returns);
+    }
+
+    [Theory]
+    [InlineData("Plain", "OptIn", false)]
+    [InlineData("Plain", "Source", true)]
+    [InlineData("Plain", "All", true)]
+    [InlineData("System.IO.MemoryStream", "Source", false)]
+    [InlineData("System.Diagnostics.Activity", "Source", false)]
+    public async Task Source_Disposables_Are_Tracked_By_Default(string type, string tracking, bool expected)
+    {
+        var (model, compilation) = await CreateAsync();
+        var level = (DisposableTracking)System.Enum.Parse(typeof(DisposableTracking), tracking);
+        Assert.Equal(expected, model.IsTracked(compilation.GetTypeByMetadataName(type), level));
     }
 
     [Fact]

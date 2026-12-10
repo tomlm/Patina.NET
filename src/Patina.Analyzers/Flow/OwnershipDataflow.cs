@@ -32,14 +32,14 @@ internal static class OwnershipDataflow
         ControlFlowGraph graph,
         ISymbol function,
         OwnershipModel model,
-        bool trackAllDisposables,
+        DisposableTracking tracking,
         CaptureAnalysis captured,
         CancellationToken cancellationToken,
         IReadOnlyList<ISymbol>? ownedMembers = null,
         IParameterSymbol? assumeTrue = null)
     {
         var events = new FlowEvents();
-        AnalyzeGraph(graph, function, model, trackAllDisposables, captured, events, cancellationToken, ownedMembers, assumeTrue);
+        AnalyzeGraph(graph, function, model, tracking, captured, events, cancellationToken, ownedMembers, assumeTrue);
         return events;
     }
 
@@ -47,7 +47,7 @@ internal static class OwnershipDataflow
         ControlFlowGraph graph,
         ISymbol function,
         OwnershipModel model,
-        bool trackAllDisposables,
+        DisposableTracking tracking,
         CaptureAnalysis captured,
         FlowEvents events,
         CancellationToken cancellationToken,
@@ -56,7 +56,7 @@ internal static class OwnershipDataflow
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var context = new FunctionContext(model, trackAllDisposables, function, graph, captured, ownedMembers, assumeTrue);
+        var context = new FunctionContext(model, tracking, function, graph, captured, ownedMembers, assumeTrue);
         if (context.VariableCount > 0)
         {
             new Solver(context, cancellationToken).Run(events);
@@ -67,18 +67,18 @@ internal static class OwnershipDataflow
         {
             foreach (var operation in block.Operations)
             {
-                AnalyzeLambdas(graph, operation, model, trackAllDisposables, captured, events, cancellationToken);
+                AnalyzeLambdas(graph, operation, model, tracking, captured, events, cancellationToken);
             }
 
             if (block.BranchValue is { } branchValue)
             {
-                AnalyzeLambdas(graph, branchValue, model, trackAllDisposables, captured, events, cancellationToken);
+                AnalyzeLambdas(graph, branchValue, model, tracking, captured, events, cancellationToken);
             }
         }
 
         foreach (var localFunction in graph.LocalFunctions)
         {
-            AnalyzeGraph(graph.GetLocalFunctionControlFlowGraph(localFunction, cancellationToken), localFunction, model, trackAllDisposables, captured, events, cancellationToken);
+            AnalyzeGraph(graph.GetLocalFunctionControlFlowGraph(localFunction, cancellationToken), localFunction, model, tracking, captured, events, cancellationToken);
         }
     }
 
@@ -86,7 +86,7 @@ internal static class OwnershipDataflow
         ControlFlowGraph graph,
         IOperation root,
         OwnershipModel model,
-        bool trackAllDisposables,
+        DisposableTracking tracking,
         CaptureAnalysis captured,
         FlowEvents events,
         CancellationToken cancellationToken)
@@ -95,7 +95,7 @@ internal static class OwnershipDataflow
         {
             if (operation is IFlowAnonymousFunctionOperation lambda)
             {
-                AnalyzeGraph(graph.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken), lambda.Symbol, model, trackAllDisposables, captured, events, cancellationToken);
+                AnalyzeGraph(graph.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken), lambda.Symbol, model, tracking, captured, events, cancellationToken);
             }
         }
     }

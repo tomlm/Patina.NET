@@ -14,15 +14,15 @@ namespace Patina.Analyzers.Rules;
 /// </summary>
 internal static class ProducerRules
 {
-    public static void AnalyzeProducer(OperationAnalysisContext context, OwnershipModel model, bool trackAll)
+    public static void AnalyzeProducer(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var producer = context.Operation;
-        if (Producers.Classify(model, trackAll, producer) == ReturnOwnership.Borrowed)
+        if (Producers.Classify(model, tracking, producer) == ReturnOwnership.Borrowed)
         {
             return;
         }
 
-        var (verdict, destination) = Judge(model, trackAll, producer);
+        var (verdict, destination) = Judge(model, tracking, producer);
         switch (verdict)
         {
             case Verdict.Escapes:
@@ -49,7 +49,7 @@ internal static class ProducerRules
         Discarded,
     }
 
-    private static (Verdict Verdict, string Destination) Judge(OwnershipModel model, bool trackAll, IOperation producer)
+    private static (Verdict Verdict, string Destination) Judge(OwnershipModel model, DisposableTracking tracking, IOperation producer)
     {
         var child = producer;
         var parent = producer.Parent;
@@ -99,14 +99,14 @@ internal static class ProducerRules
                 return (Verdict.Fine, string.Empty);
 
             case IArgumentOperation argument:
-                return JudgeArgument(model, trackAll, argument);
+                return JudgeArgument(model, tracking, argument);
 
             case IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: false } }:
                 return (Verdict.Escapes, "an array element");
 
             // A temporary used once and dropped: File.OpenRead(p).CopyTo(target), File.OpenRead(p).Length.
             case IInvocationOperation invocation when invocation.Instance == child:
-                var releases = model.GetMethodOwnership(invocation.TargetMethod, trackAll).ReleasesReceiver;
+                var releases = model.GetMethodOwnership(invocation.TargetMethod, tracking).ReleasesReceiver;
                 var fluent = invocation.Type is { } returned && child.Type is { } receiver
                              && (SymbolEqualityComparer.Default.Equals(returned, receiver) || InheritsFrom(receiver, returned));
                 return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);
@@ -120,7 +120,7 @@ internal static class ProducerRules
         }
     }
 
-    private static (Verdict Verdict, string Destination) JudgeArgument(OwnershipModel model, bool trackAll, IArgumentOperation argument)
+    private static (Verdict Verdict, string Destination) JudgeArgument(OwnershipModel model, DisposableTracking tracking, IArgumentOperation argument)
     {
         if (argument.Parameter is not { } parameter || argument.Parent is null)
         {
@@ -142,7 +142,7 @@ internal static class ProducerRules
             return (Verdict.Escapes, "a collection");
         }
 
-        var ownership = model.GetMethodOwnership(method, trackAll);
+        var ownership = model.GetMethodOwnership(method, tracking);
         switch (ownership.GetParameter(parameter.Ordinal).Kind)
         {
             case ParameterOwnershipKind.Borrows:

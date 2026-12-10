@@ -98,6 +98,19 @@ internal sealed class MethodOwnership
         => ordinal >= 0 && ordinal < Parameters.Length ? Parameters[ordinal] : ParameterOwnership.Borrows;
 }
 
+/// <summary>Which <c>IDisposable</c> types are tracked beyond <c>[Owned]</c> and manifest types.</summary>
+internal enum DisposableTracking : byte
+{
+    /// <summary>Only <c>[Owned]</c> and manifest types.</summary>
+    OptIn,
+
+    /// <summary>Also every disposable type declared in the current compilation (the default).</summary>
+    Source,
+
+    /// <summary>Every <c>IDisposable</c>/<c>IAsyncDisposable</c> (<c>patina.track_all_disposables = true</c>).</summary>
+    All,
+}
+
 /// <summary>The explicit ownership operations on <c>Patina.Own</c>.</summary>
 internal enum OwnHelper : byte
 {

@@ -303,12 +303,24 @@ public static class Own
 
 ## What is tracked
 
-Patina tracks **opted-in types only**, so adding it to an existing codebase doesn't flag every `IDisposable`:
+Patina doesn't track every `IDisposable`, so adding it to an existing codebase doesn't flag every library type. It tracks:
 
-1. Types marked `[Owned]`, including their subtypes and implementations.
-2. Types listed in the ownership manifest. The built-in manifest covers `Stream`, `TextReader`/`TextWriter`, `BinaryReader`/`BinaryWriter`, `Process`, `Socket`, `TcpClient`, `HttpResponseMessage`, `HttpRequestMessage`, `CancellationTokenSource`, timers, `SemaphoreSlim`, `WaitHandle`, `SafeHandle`, `IMemoryOwner<T>`, crypto algorithms, `X509Certificate`, `ZipArchive`, `WebSocket`, and ADO.NET connections, commands, readers, and transactions.
-3. Arrays from `ArrayPool<T>.Rent`, and pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal`/`AllocCoTaskMem`/`StringTo*`.
-4. Optionally, every `IDisposable` (`patina.track_all_disposables = true`).
+1. **Disposable types declared in your own project** (and their subclasses). You wrote the type and you `new` it, so it's owned:
+
+   ```csharp
+   public class Foo : IDisposable { public void Dispose() { } }
+
+   var x = new Foo();   // PAT001: no attribute needed
+   return;
+   ```
+
+2. Types marked `[Owned]`, including their subtypes and implementations.
+3. Types listed in the ownership manifest. The built-in manifest covers `Stream`, `TextReader`/`TextWriter`, `BinaryReader`/`BinaryWriter`, `Process`, `Socket`, `TcpClient`, `HttpResponseMessage`, `HttpRequestMessage`, `CancellationTokenSource`, timers, `SemaphoreSlim`, `WaitHandle`, `SafeHandle`, `IMemoryOwner<T>`, crypto algorithms, `X509Certificate`, `ZipArchive`, `WebSocket`, and ADO.NET connections, commands, readers, and transactions.
+4. Arrays from `ArrayPool<T>.Rent`, and pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal`/`AllocCoTaskMem`/`StringTo*`.
+5. Optionally, every `IDisposable`, including library types (`patina.track_all_disposables = true`).
+
+An explicit fact always wins: a manifest line `T:MyApp.Foo tracked=false` opts one of your types out, and
+`patina.track_source_disposables = false` turns item 1 off for teams that want strict opt-in.
 
 Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `StringWriter`, `HttpClient`, `HttpContent`, `HttpMessageHandler`, and `Task`.
 
@@ -363,7 +375,10 @@ Every fix supports Fix All (document, project, solution) and adds `using Patina;
 ```ini
 # .editorconfig
 [*.cs]
-# Track every IDisposable, not just opted-in types.
+# Disposable types declared in this project are tracked by default; set false for strict opt-in.
+patina.track_source_disposables = false
+
+# Track every IDisposable, including library types.
 patina.track_all_disposables = true
 
 # Tune any rule.

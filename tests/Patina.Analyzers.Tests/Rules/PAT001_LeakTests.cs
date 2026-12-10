@@ -800,18 +800,36 @@ public class PAT001_LeakTests
             void M()
             {
                 var [|p|] = new Plain();
+                var activity = new System.Diagnostics.Activity("library type");
             }
         }
         """;
 
     [Fact]
-    public Task Plain_Disposables_Are_Not_Tracked_By_Default()
-        => VerifyAnalyzerAsync(PlainDisposable.Replace("[|p|]", "p"));
+    public Task Disposables_Declared_In_Source_Are_Tracked_By_Default()
+        => VerifyAnalyzerAsync(PlainDisposable.Replace("[|p|]", "{|PAT001:p|}"));
+
+    [Fact]
+    public Task TrackSourceDisposables_False_Restores_Strict_Opt_In()
+        => VerifyAnalyzerAsync(
+            PlainDisposable.Replace("[|p|]", "p"),
+            test => test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
+                root = true
+
+                [*.cs]
+                patina.track_source_disposables = false
+                """)));
+
+    [Fact]
+    public Task Manifest_Opt_Out_Wins_Over_Source_Tracking()
+        => VerifyAnalyzerAsync(
+            PlainDisposable.Replace("[|p|]", "p"),
+            test => test.TestState.AdditionalFiles.Add(("opt-out.patina.txt", "T:Plain tracked=false")));
 
     [Fact]
     public Task TrackAllDisposables_Tracks_Plain_Disposables()
         => VerifyAnalyzerAsync(
-            PlainDisposable.Replace("[|p|]", "{|PAT001:p|}"),
+            PlainDisposable.Replace("[|p|]", "{|PAT001:p|}").Replace("var activity", "var {|PAT001:activity|}"),
             test => test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
                 root = true
 

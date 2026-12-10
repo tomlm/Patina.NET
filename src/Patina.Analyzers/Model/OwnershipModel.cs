@@ -16,10 +16,16 @@ internal sealed class OwnershipModel
 {
     private static readonly string[] s_ownedFactoryPrefixes = { "Create", "Open", "Rent", "Build", "Clone" };
 
-    private readonly ConcurrentDictionary<ITypeSymbol, bool> _trackedCache = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<ITypeSymbol, bool> _trackedAllCache = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodCache = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodAllCache = new(SymbolEqualityComparer.Default);
+    // One cache per DisposableTracking level.
+    private readonly ConcurrentDictionary<ITypeSymbol, bool>[] _trackedCaches =
+    {
+        new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default),
+    };
+
+    private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership>[] _methodCaches =
+    {
+        new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default),
+    };
     private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _awareCache = new(SymbolEqualityComparer.Default);
 
     private readonly INamedTypeSymbol? _disposable;
@@ -83,35 +89,35 @@ internal sealed class OwnershipModel
 
     /// <summary>
     /// Whether values of <paramref name="type"/> are tracked: <c>[Owned]</c> types (and their subtypes and
-    /// implementations), manifest types with <c>tracked=true</c>, and, when <paramref name="trackAllDisposables"/>
-    /// is set, every <c>IDisposable</c>/<c>IAsyncDisposable</c>. The nearest explicit fact on the base-type
+    /// implementations), manifest types with <c>tracked=true</c>, and, depending on <paramref name="tracking"/>,
+    /// disposable types declared in source or every <c>IDisposable</c>/<c>IAsyncDisposable</c>. The nearest explicit fact on the base-type
     /// chain wins, so <c>MemoryStream</c> can opt out even though <c>Stream</c> is tracked.
     /// </summary>
-    public bool IsTracked(ITypeSymbol? type, bool trackAllDisposables = false)
+    public bool IsTracked(ITypeSymbol? type, DisposableTracking tracking = DisposableTracking.OptIn)
     {
         if (type is null)
         {
             return false;
         }
 
-        var cache = trackAllDisposables ? _trackedAllCache : _trackedCache;
+        var cache = _trackedCaches[(int)tracking];
         if (cache.TryGetValue(type, out var tracked))
         {
             return tracked;
         }
 
-        tracked = ComputeTracked(type, trackAllDisposables);
+        tracked = ComputeTracked(type, tracking);
         cache.TryAdd(type, tracked);
         return tracked;
     }
 
-    private bool ComputeTracked(ITypeSymbol type, bool trackAll)
+    private bool ComputeTracked(ITypeSymbol type, DisposableTracking tracking)
     {
         if (type is ITypeParameterSymbol typeParameter)
         {
             foreach (var constraint in typeParameter.ConstraintTypes)
             {
-                if (IsTracked(constraint, trackAll))
+                if (IsTracked(constraint, tracking))
                 {
                     return true;
                 }
@@ -141,7 +147,12 @@ internal sealed class OwnershipModel
             }
         }
 
-        return trackAll && IsDisposable(named);
+        return tracking switch
+        {
+            DisposableTracking.All => IsDisposable(named),
+            DisposableTracking.Source => IsDisposable(named) && IsDeclaredInSource(named),
+            _ => false,
+        };
     }
 
     private bool TryGetExplicitTracked(INamedTypeSymbol type, out bool tracked)
@@ -161,6 +172,26 @@ internal sealed class OwnershipModel
         }
 
         tracked = false;
+        return false;
+    }
+
+    /// <summary>
+    /// Declared in the current compilation (or derived from a type that is). You wrote it, so a <c>new</c> of it in
+    /// your code is an ownership signal; library types still need <c>[Owned]</c> or the manifest.
+    /// </summary>
+    private static bool IsDeclaredInSource(INamedTypeSymbol type)
+    {
+        for (var current = type.OriginalDefinition; current is not null; current = current.BaseType?.OriginalDefinition)
+        {
+            foreach (var location in current.Locations)
+            {
+                if (location.IsInSource)
+                {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 
@@ -192,26 +223,26 @@ internal sealed class OwnershipModel
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>Resolves how <paramref name="method"/> treats ownership of its return value, receiver, and arguments.</summary>
-    public MethodOwnership GetMethodOwnership(IMethodSymbol method, bool trackAllDisposables = false)
+    public MethodOwnership GetMethodOwnership(IMethodSymbol method, DisposableTracking tracking = DisposableTracking.OptIn)
     {
         var definition = (method.ReducedFrom ?? method).OriginalDefinition;
-        var cache = trackAllDisposables ? _methodAllCache : _methodCache;
+        var cache = _methodCaches[(int)tracking];
         if (cache.TryGetValue(definition, out var ownership))
         {
             return ownership;
         }
 
-        ownership = ComputeMethodOwnership(definition, trackAllDisposables);
+        ownership = ComputeMethodOwnership(definition, tracking);
         cache.TryAdd(definition, ownership);
         return ownership;
     }
 
-    private MethodOwnership ComputeMethodOwnership(IMethodSymbol method, bool trackAll)
+    private MethodOwnership ComputeMethodOwnership(IMethodSymbol method, DisposableTracking tracking)
     {
         var manifestEntries = GetManifestEntries(method);
         var effectiveReturnType = GetEffectiveReturnType(method, out var awaited);
 
-        var returns = ComputeReturnOwnership(method, manifestEntries, effectiveReturnType, trackAll);
+        var returns = ComputeReturnOwnership(method, manifestEntries, effectiveReturnType, tracking);
         var releasesReceiver = ComputeReleasesReceiver(method, manifestEntries);
 
         var parameters = ImmutableArray.CreateBuilder<ParameterOwnership>(method.Parameters.Length);
@@ -223,11 +254,11 @@ internal sealed class OwnershipModel
         return new MethodOwnership(returns, awaited && returns != ReturnOwnership.Borrowed, releasesReceiver, parameters.MoveToImmutable());
     }
 
-    private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, bool trackAll)
+    private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, DisposableTracking tracking)
     {
         if (method.MethodKind == MethodKind.Constructor)
         {
-            return IsTracked(method.ContainingType, trackAll) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
+            return IsTracked(method.ContainingType, tracking) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
         }
 
         // An owned bool or void is meaningless (for example Socket.AcceptAsync(SocketAsyncEventArgs)).
@@ -266,7 +297,7 @@ internal sealed class OwnershipModel
         }
 
         // 3. Default conventions, only for tracked return types.
-        if (!IsTracked(effectiveReturnType, trackAll))
+        if (!IsTracked(effectiveReturnType, tracking))
         {
             return ReturnOwnership.Borrowed;
         }
