@@ -564,6 +564,7 @@ internal sealed class OwnershipModel
             "Move" => OwnHelper.Move,
             "Take" => OwnHelper.Take,
             "Escape" => OwnHelper.Escape,
+            "Claim" => OwnHelper.Claim,
             "Forget" => OwnHelper.Forget,
             _ => OwnHelper.None,
         };

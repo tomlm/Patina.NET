@@ -108,8 +108,7 @@ internal sealed class Cache : IDisposable
     public void Add(string path)
     {
         var stream = File.OpenRead(path);
-        Own.Escape(stream); // Patina: added; Dispose releases the list's streams (PAT005)
-        _streams.Add(stream);
+        _streams.Add(Own.Escape(stream)); // Patina: Own.Escape added; Dispose releases the list's streams (PAT005)
     }
 
     public void Restart()

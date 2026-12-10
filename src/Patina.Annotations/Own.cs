@@ -25,16 +25,29 @@ public static class Own
     }
 
     /// <summary>
-    /// Ownership deliberately handed to something Patina cannot see (GC and finalizer, a framework
-    /// container, a native callback). The analyzer stops tracking the value.
+    /// Move to an owner Patina cannot see (a background handler, a framework container, a native callback) that
+    /// will release the value. Returns <paramref name="value"/> so it can be passed inline; the source is dead
+    /// afterwards, so using it again is reported.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="value">The value whose ownership escapes.</param>
-    public static void Escape<T>(T value)
-    {
-    }
+    /// <param name="value">The value whose ownership leaves.</param>
+    /// <returns><paramref name="value"/>, now owned elsewhere.</returns>
+    public static T Escape<T>(T value) => value;
 
-    /// <summary>Deliberate leak, for example a process-lifetime singleton. The analyzer stops tracking the value.</summary>
+    /// <summary>
+    /// Take ownership of a value from an API that does not declare it (no <c>[return: Owned]</c>, no manifest
+    /// entry). Patina tracks the result as owned. Prefer declaring ownership on the API when you can: one
+    /// declaration covers every caller.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="value">The value whose ownership the caller takes.</param>
+    /// <returns><paramref name="value"/>, now owned by the caller.</returns>
+    public static T Claim<T>(T value) => value;
+
+    /// <summary>
+    /// Deliberate leak: nobody will release the value (a process-lifetime singleton, a handle the OS reclaims at
+    /// exit). The value stays usable; releasing it later contradicts the intent and is reported.
+    /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value to leak.</param>
     public static void Forget<T>(T value)

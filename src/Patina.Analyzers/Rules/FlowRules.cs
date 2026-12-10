@@ -45,7 +45,7 @@ internal static class FlowRules
                             properties = properties.Add(Descriptors.ExitProperty, "true");
                         }
 
-                        if ((state & (OwnState.Moved | OwnState.Escaped)) != 0)
+                        if ((state & (OwnState.Moved | OwnState.Escaped | OwnState.Forgotten)) != 0)
                         {
                             properties = properties.Add(Descriptors.MovedProperty, "true");
                         }
@@ -104,6 +104,10 @@ internal static class FlowRules
                         Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name);
                     }
 
+                    break;
+
+                case FlowEventKind.ForgottenRelease:
+                    Add(Descriptors.PAT017_ForgottenReleased, flowEvent.Location, name);
                     break;
 
                 case FlowEventKind.PoolMismatch:

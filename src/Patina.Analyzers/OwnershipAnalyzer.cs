@@ -38,6 +38,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT014_CannotGenerateDispose,
         Descriptors.PAT015_InvalidReleaseMember,
         Descriptors.PAT016_NoReleaseMethod,
+        Descriptors.PAT017_ForgottenReleased,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)

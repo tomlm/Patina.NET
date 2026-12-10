@@ -99,6 +99,13 @@ internal static class ProducerRules
                 return (Verdict.Fine, string.Empty);
 
             case IArgumentOperation argument:
+                // Own.Move(...) as an argument is the caller saying "the callee takes it", even if the callee
+                // does not declare [Owns] (an unannotated library). Trust it, like Own.Escape.
+                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Move)
+                {
+                    return (Verdict.Fine, string.Empty);
+                }
+
                 return JudgeArgument(model, tracking, argument);
 
             case IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: false } }:

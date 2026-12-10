@@ -305,7 +305,7 @@ internal static class OwnershipDataflow
                 var acted = false;
                 for (var i = 0; i < _context.VariableCount && !acted; i++)
                 {
-                    acted = _context.IsMember(i) && (edge[i] & (OwnState.Released | OwnState.Moved | OwnState.Escaped)) != 0;
+                    acted = _context.IsMember(i) && (edge[i] & (OwnState.Released | OwnState.Moved | OwnState.Escaped | OwnState.Forgotten)) != 0;
                 }
 
                 var guard = !acted && (edge[_context.GuardSlot] & OwnState.Live) != 0;

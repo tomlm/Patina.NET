@@ -18,4 +18,5 @@
 | [PAT014](PAT014.md) | Generated Dispose cannot be produced | Error |  |
 | [PAT015](PAT015.md) | Invalid release member | Error |  |
 | [PAT016](PAT016.md) | Owned field has no known release method | Warning |  |
+| [PAT017](PAT017.md) | Forgotten value released | Warning |  |
 | [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |

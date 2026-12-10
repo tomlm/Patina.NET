@@ -309,12 +309,27 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 ```csharp
 public static class Own
 {
-    public static T Move<T>(T value);                 // explicit move; the source is dead afterward
+    public static T Move<T>(T value);                 // move to a new owner; the source is dead afterward
     public static T Take<T>(ref T? location);         // move that also clears the source (fields, finally blocks)
-    public static void Escape<T>(T value);            // handed to something Patina can't see
-    public static void Forget<T>(T value);            // deliberate leak (process-lifetime singleton)
+    public static T Escape<T>(T value);               // move to an owner Patina can't see; the source is dead afterward
+    public static T Claim<T>(T value);                // take ownership from an API that doesn't declare it
+    public static void Forget<T>(T value);            // deliberate leak: still usable, never released
 }
 ```
+
+For code Patina can't see into, such as an unannotated library or a background handler, ownership crosses the
+boundary explicitly:
+
+| You write | Meaning | Afterwards |
+| --- | --- | --- |
+| `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
+| `foo(Own.Move(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
+| `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
+| `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
+
+`Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
+yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
+caller.
 
 ## What is tracked
 
@@ -369,6 +384,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT014 | Error | Generated disposal was requested but can't be produced (not partial, no `[Owns]` fields, no base `Dispose(bool)` to chain to) |
 | PAT015 | Error | `[Owns(Pool = …)]` or `[Owns(Release = …)]` names a missing or wrongly shaped member |
 | PAT016 | Warning | An `[Owns]` field's type has no known release method |
+| PAT017 | Warning | A value marked with `Own.Forget` is released |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes

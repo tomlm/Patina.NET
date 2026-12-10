@@ -130,11 +130,16 @@ public static class Own
     public static T Take<T>(ref T? location) where T : class
     { var v = location!; location = null; return v; }
 
-    // Ownership deliberately handed to something Patina can't see
-    // (GC + finalizer, a framework container, a native callback).
-    public static void Escape<T>(T value) { }
+    // Move to an owner Patina can't see (a background handler, a framework container, a native
+    // callback). The source is dead afterwards, like Move; the result is not owned by the caller.
+    public static T Escape<T>(T value) => value;
 
-    // Deliberate leak, e.g. process-lifetime singletons.
+    // Take ownership from an API that doesn't declare it (the source-side counterpart of Escape,
+    // like Rust's Box::from_raw). The result is tracked as owned.
+    public static T Claim<T>(T value) => value;
+
+    // Deliberate leak, e.g. process-lifetime singletons. The value stays usable; releasing it
+    // afterwards contradicts the intent (PAT017).
     public static void Forget<T>(T value) { }
 }
 ```

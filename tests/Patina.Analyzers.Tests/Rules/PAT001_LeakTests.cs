@@ -343,8 +343,7 @@ public class PAT001_LeakTests
             _field = e;
 
             var f = File.OpenRead(p);
-            Own.Escape(f);
-            var list = new List<Stream> { f };
+            var list = new List<Stream> { Own.Escape(f) };
 
             var g = File.OpenRead(p);
             var moved = Own.Move(g);

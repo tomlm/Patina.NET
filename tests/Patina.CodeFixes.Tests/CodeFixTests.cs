@@ -351,8 +351,7 @@ public class EscapeFixerTests
             void M(string path, List<Stream> list)
             {
                 var s = File.OpenRead(path);
-                Own.Escape(s);
-                list.Add(s);
+                list.Add(Own.Escape(s));
 
                 var t = File.OpenRead(path);
                 Own.Escape(t);

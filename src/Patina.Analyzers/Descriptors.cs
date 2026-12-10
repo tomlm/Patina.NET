@@ -133,6 +133,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "The [Owns] field's type is not IDisposable, IAsyncDisposable, a pooled array, or native memory, and no [Owns(Release = ...)] method is named, so generated disposal skips it.");
 
+    public static readonly DiagnosticDescriptor PAT017_ForgottenReleased = Create(
+        "PAT017",
+        "Forgotten value released",
+        "'{0}' was marked with Own.Forget (never released), but it is released here; remove the release or the Own.Forget",
+        DiagnosticSeverity.Warning,
+        "Own.Forget declares a deliberate leak: the value stays usable and nobody releases it. Releasing it afterwards contradicts that.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

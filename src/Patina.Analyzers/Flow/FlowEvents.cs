@@ -39,6 +39,9 @@ internal enum FlowEventKind : byte
 
     /// <summary>A rental is returned to a different pool than it came from; the detail is "rented|returned".</summary>
     PoolMismatch,
+
+    /// <summary>A value marked with <c>Own.Forget</c> is released.</summary>
+    ForgottenRelease,
 }
 
 [Flags]

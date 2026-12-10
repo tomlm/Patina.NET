@@ -125,8 +125,7 @@ public class PAT005_EscapeTests
         void M(string p, List<Stream> list)
         {
             var s = File.OpenRead(p);
-            Own.Escape(s);
-            list.Add(s);
+            list.Add(Own.Escape(s));
 
             var t = File.OpenRead(p);
             t.Dispose();
@@ -323,7 +322,7 @@ public class PAT010_ImplicitCopyTests
             copy.ReadByte();
 
             var s = File.OpenRead(p);
-            Own.Escape(s);
+            Own.Forget(s);
             var alias = s;
         }
         """));

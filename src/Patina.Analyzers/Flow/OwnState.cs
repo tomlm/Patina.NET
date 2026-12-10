@@ -26,6 +26,9 @@ internal enum OwnState : byte
     /// <summary>Stored somewhere Patina cannot follow; nothing is reported and ownership is assumed transferred.</summary>
     Escaped = 16,
 
+    /// <summary>Deliberately leaked with <c>Own.Forget</c>: still usable, never released.</summary>
+    Forgotten = 32,
+
     /// <summary>The states that make any further use an error.</summary>
     Dead = Moved | Released,
 }

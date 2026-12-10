@@ -41,8 +41,10 @@ internal sealed class OwnershipTransfer
         Release,
         Move,
         ImplicitMove,
+        HandOff,
         Take,
         Escape,
+        Forget,
         StoreEscape,
         OutWrite,
     }
@@ -211,6 +213,10 @@ internal sealed class OwnershipTransfer
                 {
                     _events!.Add(FlowEventKind.Release, symbol, location, before);
                     CheckPool(variable, symbol, location, consumer);
+                    if ((before & OwnState.Forgotten) != 0)
+                    {
+                        _events.Add(FlowEventKind.ForgottenRelease, symbol, location, before);
+                    }
                 }
 
                 _state[variable] = OwnState.Released;
@@ -218,6 +224,7 @@ internal sealed class OwnershipTransfer
 
             case Action.Move:
             case Action.ImplicitMove:
+            case Action.HandOff:
                 var outOfUsing = (before & OwnState.Live) != 0
                                  && _context.IsUsingVariable(variable)
                                  && !MoveStaysInUsingScope(consumer, child);
@@ -226,7 +233,7 @@ internal sealed class OwnershipTransfer
                     var flags = (before & OwnState.Dead) != 0 && OwnershipSyntax.IsInLoopWithoutAssignment(reference.Syntax, symbol.Name)
                         ? FlowEventFlags.InLoop
                         : FlowEventFlags.None;
-                    _events!.Add(action == Action.Move ? FlowEventKind.Move : FlowEventKind.ImplicitMove, symbol, location, before, flags: flags);
+                    _events!.Add(action == Action.ImplicitMove ? FlowEventKind.ImplicitMove : FlowEventKind.Move, symbol, location, before, flags: flags);
                     if (outOfUsing)
                     {
                         _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
@@ -234,7 +241,8 @@ internal sealed class OwnershipTransfer
                 }
 
                 // Moving out of a 'using' hands over a value that will be disposed anyway: the receiver gets nothing.
-                if ((before & OwnState.Live) != 0 && !outOfUsing)
+                // Own.Escape hands it to an owner Patina cannot see: the result is not owned here either.
+                if ((before & OwnState.Live) != 0 && !outOfUsing && action != Action.HandOff)
                 {
                     MarkOwnedTemporary(consumer, reference, variable);
                 }
@@ -258,6 +266,15 @@ internal sealed class OwnershipTransfer
                 }
 
                 _state[variable] = OwnState.Escaped;
+                break;
+
+            case Action.Forget:
+                if (report)
+                {
+                    _events!.Add(FlowEventKind.Use, symbol, location, before);
+                }
+
+                _state[variable] = OwnState.Forgotten;
                 break;
 
             case Action.StoreEscape:
@@ -507,12 +524,14 @@ internal sealed class OwnershipTransfer
             switch (OwnershipModel.GetOwnHelper(helperCall.TargetMethod))
             {
                 case OwnHelper.Move:
-                    return Action.Move;
+                case OwnHelper.Claim:
+                    return Action.Move; // claiming a value you already own is a plain move
                 case OwnHelper.Take:
                     return Action.Take;
                 case OwnHelper.Escape:
+                    return Action.HandOff;
                 case OwnHelper.Forget:
-                    return Action.Escape;
+                    return Action.Forget;
             }
         }
 

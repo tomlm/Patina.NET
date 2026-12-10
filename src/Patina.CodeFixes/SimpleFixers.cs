@@ -81,17 +81,29 @@ public sealed class EscapeFixer : PatinaFixer
                 }
             }
 
-            var statement = anchor.AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault(s => s.Parent is BlockSyntax);
-            if (statement?.Parent is BlockSyntax block)
+            if (anchor == identifier)
             {
+                // Inline: list.Add(Own.Escape(s)).
                 fixes.Add(new PatinaFix(
                     $"Hand '{local.Name}' off with Own.Escape",
                     EquivalenceKeys.Escape,
-                    c =>
-                    {
-                        var escape = ExpressionStatement(FixHelpers.OwnCall("Escape", IdentifierName(local.Name))).WithAdditionalAnnotations(Formatter.Annotation);
-                        return FixHelpers.ReplaceAsync(document, block, block.WithStatements(block.Statements.Insert(block.Statements.IndexOf(statement), escape)), c, "Patina");
-                    }));
+                    c => FixHelpers.ReplaceAsync(document, identifier, FixHelpers.OwnCall("Escape", identifier.WithoutTrivia()).WithTriviaFrom(identifier), c, "Patina")));
+            }
+            else
+            {
+                // A lambda keeps it: escape before the statement that creates the lambda.
+                var statement = anchor.AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault(s => s.Parent is BlockSyntax);
+                if (statement?.Parent is BlockSyntax block)
+                {
+                    fixes.Add(new PatinaFix(
+                        $"Hand '{local.Name}' off with Own.Escape",
+                        EquivalenceKeys.Escape,
+                        c =>
+                        {
+                            var escape = ExpressionStatement(FixHelpers.OwnCall("Escape", IdentifierName(local.Name))).WithAdditionalAnnotations(Formatter.Annotation);
+                            return FixHelpers.ReplaceAsync(document, block, block.WithStatements(block.Statements.Insert(block.Statements.IndexOf(statement), escape)), c, "Patina");
+                        }));
+                }
             }
         }
 

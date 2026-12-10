@@ -218,7 +218,7 @@ public sealed class LeakFixer : PatinaFixer
                     return own switch
                     {
                         OwnHelper.Move => Use.MoveCall,
-                        OwnHelper.Escape or OwnHelper.Forget => Use.Transfer,
+                        OwnHelper.Escape or OwnHelper.Forget or OwnHelper.Claim => Use.Transfer,
                         _ => Use.Unsupported,
                     };
                 }

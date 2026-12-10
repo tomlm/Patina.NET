@@ -118,5 +118,6 @@ internal enum OwnHelper : byte
     Move,
     Take,
     Escape,
+    Claim,
     Forget,
 }
