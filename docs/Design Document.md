@@ -486,7 +486,7 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 4. **Escapes and copies: PAT005, PAT009, PAT010, PAT012.** *Done when:* lambda capture, collection add, static store, and `using`-move cases pass.
 5. **Types and parameters: PAT006, PAT007, PAT008.** `[Owns]` field analysis over `Dispose`/`DisposeAsync`. *Done when:* types with 0, 1, and many owned fields, inheritance from a disposable base, and conditional disposal all behave correctly.
 6. **Pools: PAT011 and rental tracking.** *Done when:* `ArrayPool`, `MemoryPool`, and a custom pool marked with `[Releases]` pass.
-7. **Code fixes, docs, release.** All seven fixes with Fix All, one `docs/rules/PATnnn.md` per rule, README with a quick start, version 0.1.0 published to NuGet.
+7. **Code fixes, docs, release.** All seven fixes with Fix All, one `docs/rules/PATnnn.md` per rule, README with a quick start, version 1.0.0 published to NuGet.
 8. **`patina` CLI: manifest bootstrapper.** A `dotnet tool` (`patina manifest MyLib.dll -o mylib.patina.txt`) that drafts an ownership manifest for a third-party library from its IL. Roslyn supplies symbols and documentation IDs (so IDs match the analyzer); `System.Reflection.Metadata` supplies method bodies through each symbol's metadata token. It infers: constructors that store a disposable argument in a field their `Dispose` releases (`argN=owns`, or `owns-unless:<param>` when guarded by a flag set from a bool parameter); `returns=owned` for fresh `newobj` results and `returns=borrowed` for field loads; `argN=releases` / `releases-rental` and `this=releases` from release calls; and `tracked=true|false` from `SafeHandle`/native fields and finalizers versus flag-only `Dispose` bodies. Output is a draft for review, never fed to the analyzer automatically, with an evidence comment per line. Abstract, interface, and virtual members are skipped; implementation assemblies are required, since reference assemblies have no IL. *Done when:* precision and recall against `bcl.patina.txt` are measured and reported, and the tool drafts a usable manifest for at least one popular third-party package.
 
 ### Guidance for the implementer
@@ -499,10 +499,10 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 
 ## Open questions
 
-- [ ] Package name: is `Patina` free on NuGet, or do we ship as `Iciclecreek.Patina`?
+- [x] Package name: shipped as `Patina.NET` (analyzers, generator, code fixes) plus `Patina.Annotations` (the attributes alone, so libraries can declare contracts without making consumers run the analyzer).
 - [ ] Should PAT001 default to Warning or Info for `track_all_disposables` mode, where noise is likelier?
 - [ ] Do we infer `[Owns]` for constructor parameters stored directly into `[Owns]` fields, or require the annotation?
-- [ ] How should ownership flow through `out` parameters and try-patterns beyond `[OwnsWhen]`?
-- [ ] Should the manifest also be loadable from attributes in referenced assemblies, so library authors can ship ownership metadata with their packages?
+- [ ] How should ownership flow through `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` on the parameter.
+- [x] Manifest from attributes in referenced assemblies: the analyzer matches Patina attributes by name on any symbol, so a library that references `Patina.Annotations` and annotates its API ships its ownership contract with no manifest.
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression) once Patina has real-world usage data?
 - [ ] Phase 2: is `Shared<T>` needed in the first runtime release, or only `Own<T>`, `OwnArray<T>`, and `Gc<T>`?

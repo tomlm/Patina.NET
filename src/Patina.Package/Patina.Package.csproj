@@ -1,4 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<!-- IncludeSymbols is local: Patina.NET has no assembly of its own, so the pack option that includes symbols
+     must not produce a legacy symbols package for it. Patina.Annotations still ships its .snupkg. -->
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="IncludeSymbols">
 
   <!--
     Packs the analyzers, generator, and code fixes into analyzers/dotnet/cs/. The attributes come from a

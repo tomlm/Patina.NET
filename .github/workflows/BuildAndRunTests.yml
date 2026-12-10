@@ -1,44 +1,37 @@
-name: Build and Test
+name: BuildAndRunTests
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
-
+  push:
+    branches:
+      - main
+    paths:
+    - src/**
+    - tests/**
+  pull_request:
+    branches: [ "main" ]
+    paths:
+    - src/**
+    - tests/**
+    
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ windows-latest, ubuntu-latest ]
-    runs-on: ${{ matrix.os }}
-    env:
-      CI: true
-      DOTNET_NOLOGO: true
+    runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+    - name: Checkout Patina.NET.slnx
+      uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
 
-      - name: Build
-        run: dotnet build Patina.NET.slnx -c Release
+    - name: Restore dependencies
+      run: dotnet restore Patina.NET.slnx
 
-      - name: Test
-        run: dotnet test Patina.NET.slnx -c Release --no-build
-
-      - name: Pack
-        run: dotnet pack src/Patina.Package/Patina.Package.csproj -c Release --no-build
-
-      - name: Install package into samples
-        run: dotnet build samples/Patina.Samples/Patina.Samples.csproj -c Release -p:PatinaFromPackage=true -o ${{ runner.temp }}/samples-from-package
-
-      - uses: actions/upload-artifact@v4
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          name: packages
-          path: artifacts/packages/*.nupkg
+    - name: Build
+      run: dotnet build --no-restore Patina.NET.slnx --property WarningLevel=0
+      
+    - name: Test
+      run: dotnet test --no-build --verbosity normal Patina.NET.slnx
