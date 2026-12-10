@@ -15,6 +15,7 @@
   <ItemGroup Condition="'$(PatinaFromPackage)' != 'true'">
     <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
     <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(PatinaFromPackage)' == 'true'">

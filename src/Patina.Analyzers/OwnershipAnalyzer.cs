@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.Text;
 using Patina.Analyzers.Flow;
 using Patina.Analyzers.Model;
 using Patina.Analyzers.Rules;
+using Patina.Generation;
 
 namespace Patina.Analyzers;
 
@@ -29,6 +30,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT009_MoveOutOfUsing,
         Descriptors.PAT010_ImplicitCopy,
         Descriptors.PAT012_MoveInLoop,
+        Descriptors.PAT013_AsyncReleasedSynchronously,
+        Descriptors.PAT014_CannotGenerateDispose,
+        Descriptors.PAT015_InvalidReleaseMember,
+        Descriptors.PAT016_NoReleaseMethod,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -65,7 +70,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
     private static void OnTypeStart(SymbolStartAnalysisContext context, OwnershipModel model)
     {
         var type = (INamedTypeSymbol)context.Symbol;
-        var tracker = DisposeTracker.Create(model, type);
+        GenerationRules.Analyze(context, type);
+
+        // A generated Dispose releases every [Owns] member by construction, so PAT006 does not apply.
+        var tracker = DisposeModelBuilder.IsGenerationTarget(type) ? null : DisposeTracker.Create(model, type);
         context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model, type, tracker));
         if (tracker is not null)
         {

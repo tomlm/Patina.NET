@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The generator's model builder, so PAT013-PAT016 agree exactly with what gets generated. -->
+    <Compile Include="..\Patina.Generators\Model\*.cs" LinkBase="Generation" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Patina.Analyzers.Tests" />
   </ItemGroup>
 

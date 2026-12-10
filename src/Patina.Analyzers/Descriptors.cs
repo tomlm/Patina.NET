@@ -86,6 +86,34 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A move in a loop body of a variable assigned outside the loop runs again on the next iteration, after ownership has already left.");
 
+    public static readonly DiagnosticDescriptor PAT013_AsyncReleasedSynchronously = Create(
+        "PAT013",
+        "Async-disposable owned field released synchronously",
+        "'{0}' is async-disposable but the generated Dispose releases it synchronously; declare 'public partial ValueTask DisposeAsync();' to release it asynchronously",
+        DiagnosticSeverity.Info,
+        "Only Dispose is generated for this type, so an [Owns] field that supports DisposeAsync is disposed synchronously.");
+
+    public static readonly DiagnosticDescriptor PAT014_CannotGenerateDispose = Create(
+        "PAT014",
+        "Generated Dispose cannot be produced",
+        "Patina cannot generate {0} for '{1}': {2}",
+        DiagnosticSeverity.Error,
+        "A type asked for generated disposal (a partial Dispose/DisposeAsync declaration or [Owned(GenerateDispose = true)]) but is not partial, has no [Owns] fields, or cannot chain to its base type.");
+
+    public static readonly DiagnosticDescriptor PAT015_InvalidReleaseMember = Create(
+        "PAT015",
+        "Invalid release member",
+        "[Owns({1} = \"{2}\")] on '{0}' must name {3}",
+        DiagnosticSeverity.Error,
+        "The Pool or Release named on an [Owns] field does not exist or has the wrong shape, so the generated Dispose cannot release the field.");
+
+    public static readonly DiagnosticDescriptor PAT016_NoReleaseMethod = Create(
+        "PAT016",
+        "Owned field has no known release method",
+        "Generated Dispose cannot release '{0}' of type '{1}': {2}",
+        DiagnosticSeverity.Warning,
+        "The [Owns] field's type is not IDisposable, IAsyncDisposable, a pooled array, or native memory, and no [Owns(Release = ...)] method is named, so generated disposal skips it.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

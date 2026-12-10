@@ -12,4 +12,11 @@ namespace Patina;
     AllowMultiple = false)]
 public sealed class OwnedAttribute : Attribute
 {
+    /// <summary>
+    /// On a <c>partial</c> type with <see cref="OwnsAttribute"/> fields: generate <c>Dispose</c> (and
+    /// <c>DisposeAsync</c> when an owned field is async-disposable) and add the matching interfaces. Owned
+    /// fields are released in reverse declaration order. Use this instead of declaring
+    /// <c>public partial void Dispose();</c>, for example on a type derived from a disposable base.
+    /// </summary>
+    public bool GenerateDispose { get; set; }
 }

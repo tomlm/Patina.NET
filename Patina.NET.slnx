@@ -2,11 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/Patina.Annotations/Patina.Annotations.csproj" />
     <Project Path="src/Patina.Analyzers/Patina.Analyzers.csproj" />
+    <Project Path="src/Patina.Generators/Patina.Generators.csproj" />
     <Project Path="src/Patina.Package/Patina.Package.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Patina.Analyzers.Tests/Patina.Analyzers.Tests.csproj" />
     <Project Path="tests/Patina.Corpus.Tests/Patina.Corpus.Tests.csproj" />
+    <Project Path="tests/Patina.Generators.Tests/Patina.Generators.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Patina.Samples/Patina.Samples.csproj" />

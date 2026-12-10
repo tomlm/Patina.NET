@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Patina.Annotations\Patina.Annotations.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.Analyzers\Patina.Analyzers.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Patina.Generators\Patina.Generators.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -34,6 +35,7 @@
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Annotations.dll" PackagePath="lib/netstandard2.0" />
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Annotations.xml" PackagePath="lib/netstandard2.0" />
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Analyzers.dll" PackagePath="analyzers/dotnet/cs" />
+      <TfmSpecificPackageFile Include="$(OutputPath)Patina.Generators.dll" PackagePath="analyzers/dotnet/cs" />
     </ItemGroup>
   </Target>
 

@@ -1,0 +1,3 @@
+# Verify snapshots: fixed line endings so Windows and Linux CI compare identically.
+*.verified.txt text eol=lf working-tree-encoding=UTF-8
+*.verified.cs text eol=lf working-tree-encoding=UTF-8
