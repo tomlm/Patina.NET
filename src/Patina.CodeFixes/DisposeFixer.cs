@@ -222,14 +222,7 @@ public sealed class DisposeFixer : PatinaFixer
             return null;
         }
 
-        var updated = declaration;
-        if (!updated.Modifiers.Any(SyntaxKind.PartialKeyword))
-        {
-            updated = updated.Modifiers.Count == 0
-                ? updated.WithModifiers(TokenList(Token(SyntaxKind.PartialKeyword).WithLeadingTrivia(updated.Keyword.LeadingTrivia).WithTrailingTrivia(Space)))
-                    .WithKeyword(updated.Keyword.WithLeadingTrivia())
-                : updated.AddModifiers(Token(SyntaxKind.PartialKeyword).WithTrailingTrivia(Space));
-        }
+        var updated = GenerationFixer.WithPartial(declaration);
 
         var autoDispose = Attribute(
             FixHelpers.PatinaName("Owned"),
@@ -310,5 +303,97 @@ public sealed class DisposeFixer : PatinaFixer
         }
 
         return false;
+    }
+}
+
+/// <summary>
+/// PAT013: declare <c>public partial ValueTask DisposeAsync();</c> next to the partial Dispose, so async-disposable
+/// fields are awaited. PAT014: when the type (or a containing type) is not partial, make it partial.
+/// </summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(GenerationFixer)), Shared]
+public sealed class GenerationFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(
+        Descriptors.PAT013_AsyncReleasedSynchronously.Id,
+        Descriptors.PAT014_CannotGenerateDispose.Id);
+
+    internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        if (semanticModel is null)
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        var fix = diagnostic.Id == Descriptors.PAT013_AsyncReleasedSynchronously.Id
+            ? DeclareDisposeAsync(document, node, semanticModel, cancellationToken)
+            : MakePartial(document, node, diagnostic);
+        return fix is null ? ImmutableArray<PatinaFix>.Empty : ImmutableArray.Create(fix);
+    }
+
+    /// <summary>Adds the <c>partial</c> modifier, keeping the declaration's leading trivia in front.</summary>
+    internal static TypeDeclarationSyntax WithPartial(TypeDeclarationSyntax declaration)
+    {
+        if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            return declaration;
+        }
+
+        return declaration.Modifiers.Count == 0
+            ? declaration.WithModifiers(TokenList(Token(SyntaxKind.PartialKeyword).WithLeadingTrivia(declaration.Keyword.LeadingTrivia).WithTrailingTrivia(Space)))
+                .WithKeyword(declaration.Keyword.WithLeadingTrivia())
+            : declaration.AddModifiers(Token(SyntaxKind.PartialKeyword).WithTrailingTrivia(Space));
+    }
+
+    private static PatinaFix? DeclareDisposeAsync(Document document, SyntaxNode node, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        var member = node.FirstAncestorOrSelf<SyntaxNode>(n => n is VariableDeclaratorSyntax or PropertyDeclarationSyntax);
+        if (member is null || semanticModel.GetDeclaredSymbol(member, cancellationToken)?.ContainingType is not { } type)
+        {
+            return null;
+        }
+
+        // The partial Dispose declaration (no body), in this document.
+        var dispose = type.DeclaringSyntaxReferences
+            .Select(r => r.GetSyntax(cancellationToken))
+            .Where(d => d.SyntaxTree == node.SyntaxTree)
+            .SelectMany(d => ((TypeDeclarationSyntax)d).Members.OfType<MethodDeclarationSyntax>())
+            .FirstOrDefault(m => m is { Identifier.ValueText: "Dispose", ParameterList.Parameters.Count: 0, Body: null, ExpressionBody: null }
+                                 && m.Modifiers.Any(SyntaxKind.PartialKeyword));
+        if (dispose?.Parent is not TypeDeclarationSyntax container)
+        {
+            return null;
+        }
+
+        var accessibility = string.Join(" ", dispose.Modifiers.Where(m => !m.IsKind(SyntaxKind.PartialKeyword)).Select(m => m.ValueText));
+        var text = (accessibility.Length > 0 ? accessibility + " " : "") + "partial ValueTask DisposeAsync();";
+        var indentation = dispose.GetLeadingTrivia().Reverse().TakeWhile(t => t.IsKind(SyntaxKind.WhitespaceTrivia)).Reverse();
+        var declaration = ParseMemberDeclaration(text)!
+            .WithLeadingTrivia(indentation)
+            .WithTrailingTrivia(EndOfLine(FixHelpers.NewLine(node.SyntaxTree)));
+
+        return new PatinaFix(
+            "Declare 'partial ValueTask DisposeAsync()'",
+            EquivalenceKeys.DeclareDisposeAsync,
+            c => FixHelpers.ReplaceAsync(document, container, container.InsertNodesAfter(dispose, new[] { declaration }), c, "System.Threading.Tasks"));
+    }
+
+    private static PatinaFix? MakePartial(Document document, SyntaxNode node, Diagnostic diagnostic)
+    {
+        if (!diagnostic.GetMessage().Contains("not partial")
+            || node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration)
+        {
+            return null;
+        }
+
+        // The type and every containing type, outermost replaced once.
+        var types = declaration.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().ToList();
+        var outermost = types[types.Count - 1];
+        return new PatinaFix(
+            $"Make '{declaration.Identifier.ValueText}' partial",
+            EquivalenceKeys.MakePartial,
+            c => FixHelpers.ReplaceAsync(document, outermost, outermost.ReplaceNodes(
+                outermost.DescendantNodesAndSelf().OfType<TypeDeclarationSyntax>().Where(types.Contains),
+                (_, rewritten) => WithPartial(rewritten)), c));
     }
 }

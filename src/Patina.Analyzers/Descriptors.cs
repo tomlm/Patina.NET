@@ -19,6 +19,9 @@ internal static class Descriptors
     /// <summary>PAT006 property: the Dispose entry point that misses the member, or absent when the type has none.</summary>
     public const string EntryProperty = "Patina.Entry";
 
+    /// <summary>On PAT011: the expression of the pool the value was rented from.</summary>
+    public const string PoolProperty = "Patina.Pool";
+
     private const string HelpRoot = "https://github.com/tomlm/Patina.NET/blob/main/docs/rules/";
 
     public static readonly DiagnosticDescriptor PAT001_MayLeak = Create(

@@ -131,7 +131,11 @@ internal static class FlowRules
                     break;
 
                 case FlowEventKind.ForgottenRelease:
-                    Add(Descriptors.PAT017_ForgottenReleased, flowEvent.Location, name);
+                    AddWithProperties(
+                        Descriptors.PAT017_ForgottenReleased,
+                        flowEvent.Location,
+                        (state & ~OwnState.Forgotten) == 0 ? ImmutableDictionary<string, string?>.Empty.Add(Descriptors.DefiniteProperty, "true") : null,
+                        name);
                     break;
 
                 case FlowEventKind.LentGivenAway:
@@ -141,7 +145,7 @@ internal static class FlowRules
 
                 case FlowEventKind.PoolMismatch:
                     var pools = flowEvent.Detail!.Split('|');
-                    Add(Descriptors.PAT011_WrongPool, flowEvent.Location, name, pools[0], pools[1]);
+                    AddWithProperties(Descriptors.PAT011_WrongPool, flowEvent.Location, ImmutableDictionary<string, string?>.Empty.Add(Descriptors.PoolProperty, pools[0]), name, pools[0], pools[1]);
                     break;
 
                 case FlowEventKind.MoveOutOfUsing:

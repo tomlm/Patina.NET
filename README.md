@@ -463,7 +463,13 @@ Every fix supports Fix All (document, project, solution) and adds `using Patina;
 | PAT006 | Release the member in `Dispose` · Implement `Dispose` · Let Patina generate `Dispose` (`[Owned(AutoDispose = true)]`) |
 | PAT007 | Mark the parameter or field `[Owns]` |
 | PAT008 | Keep the value in `using var <name>` |
+| PAT009 | Release in a `finally` block instead of `using`, turning hand-offs into `Own.Take(ref x)` |
 | PAT010 | Write `Own.Move(a)` |
+| PAT011 | Return the rental to the pool it was rented from |
+| PAT013 | Declare `partial ValueTask DisposeAsync()` |
+| PAT014 | Make the type (and its containing types) partial |
+| PAT017 | Remove the release of a value forgotten on every path |
+| PAT018 | `Own.Take(ref _field)` for an `[Owns]` field · Mark the parameter `[Owns]` and write `Own.Move(p)` |
 
 ## Configuration
 

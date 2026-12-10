@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
 using Patina.Analyzers;
+using Patina.Analyzers.Model;
 using Patina.CodeFixes.Infrastructure;
 using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
@@ -38,7 +39,7 @@ public sealed class DoubleReleaseFixer : PatinaFixer
         return Task.FromResult(ImmutableArray.Create(fix));
     }
 
-    private static bool IsReleaseStatement(ExpressionSyntax expression)
+    internal static bool IsReleaseStatement(ExpressionSyntax expression)
         => expression switch
         {
             AwaitExpressionSyntax awaited => IsReleaseStatement(awaited.Expression),
@@ -269,5 +270,129 @@ public sealed class AliasFixer : PatinaFixer
             EquivalenceKeys.InsertMove,
             c => FixHelpers.ReplaceAsync(document, value, FixHelpers.OwnCall("Move", value.WithoutTrivia()).WithTriviaFrom(value), c, "Patina"));
         return Task.FromResult(ImmutableArray.Create(fix));
+    }
+}
+
+/// <summary>PAT011: return the rental to the pool it was rented from.</summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(WrongPoolFixer)), Shared]
+public sealed class WrongPoolFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT011_WrongPool.Id);
+
+    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        // otherPool.Return(buf) -> rentedFrom.Return(buf)
+        if (!diagnostic.Properties.TryGetValue(Descriptors.PoolProperty, out var rented) || string.IsNullOrEmpty(rented)
+            || node.FirstAncestorOrSelf<ArgumentSyntax>()?.Parent?.Parent is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+            || ParseExpression(rented!) is not { ContainsDiagnostics: false } pool)
+        {
+            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
+        }
+
+        var fix = new PatinaFix(
+            $"Return '{node}' to '{rented}'",
+            EquivalenceKeys.ReturnToRentalPool,
+            c => FixHelpers.ReplaceAsync(document, access.Expression, pool.WithTriviaFrom(access.Expression), c));
+        return Task.FromResult(ImmutableArray.Create(fix));
+    }
+}
+
+/// <summary>PAT017: a value forgotten on every path is never released, so remove the release.</summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ForgottenReleaseFixer)), Shared]
+public sealed class ForgottenReleaseFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT017_ForgottenReleased.Id);
+
+    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        // Only when it was forgotten on every path: otherwise the release is what the other paths need.
+        var statement = node.FirstAncestorOrSelf<ExpressionStatementSyntax>();
+        if (!diagnostic.Properties.ContainsKey(Descriptors.DefiniteProperty)
+            || statement?.Parent is not BlockSyntax block || !DoubleReleaseFixer.IsReleaseStatement(statement.Expression))
+        {
+            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
+        }
+
+        var fix = new PatinaFix(
+            $"Remove the release of forgotten '{node}'",
+            EquivalenceKeys.RemoveForgottenRelease,
+            c => FixHelpers.ReplaceAsync(document, block, block.RemoveNode(statement, SyntaxRemoveOptions.KeepNoTrivia)!, c));
+        return Task.FromResult(ImmutableArray.Create(fix));
+    }
+}
+
+/// <summary>
+/// PAT018: say what is really meant. Claiming an [Owns] field takes it out (<c>Own.Take(ref _field)</c>);
+/// claiming a borrowed parameter means the method takes ownership, so mark the parameter [Owns].
+/// </summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ClaimFixer)), Shared]
+public sealed class ClaimFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT018_ContradictoryClaim.Id);
+
+    internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        if (node is not ExpressionSyntax claimed
+            || claimed.Parent is not ArgumentSyntax { Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: InvocationExpressionSyntax claim } }
+            || await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not { } semanticModel)
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        switch (semanticModel.GetSymbolInfo(claimed, cancellationToken).Symbol)
+        {
+            // Own.Claim(_owned) -> Own.Take(ref _owned): the field gives it up, and holds null afterwards.
+            case IFieldSymbol { IsReadOnly: false, IsStatic: false, Type.IsReferenceType: true } field
+                when OwnershipModel.IsOwnsMember(field)
+                     && (field.NullableAnnotation == NullableAnnotation.Annotated || !semanticModel.GetNullableContext(claim.SpanStart).AnnotationsEnabled()):
+                return ImmutableArray.Create(new PatinaFix(
+                    $"Take '{field.Name}' out of the field (Own.Take)",
+                    EquivalenceKeys.TakeField,
+                    c => FixHelpers.ReplaceAsync(document, claim, TakeCall(claim, claimed).WithTriviaFrom(claim), c)));
+
+            // Own.Claim(p) on a borrowed parameter -> [Owns] p, and Own.Move(p) where it was claimed.
+            case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol { MethodKind: not MethodKind.AnonymousFunction } } parameter
+                when !OwnershipModel.IsOwnsParameter(parameter)
+                     && parameter.DeclaringSyntaxReferences.Length == 1
+                     && parameter.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ParameterSyntax declaration
+                     && declaration.SyntaxTree == claim.SyntaxTree
+                     && declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } member
+                     && member.Span.Contains(claim.Span):
+                return ImmutableArray.Create(new PatinaFix(
+                    $"Mark '{parameter.Name}' [Owns] and move it instead of claiming it",
+                    EquivalenceKeys.OwnsParameterInsteadOfClaim,
+                    c =>
+                    {
+                        var updated = member.ReplaceNodes(
+                            new SyntaxNode[] { declaration, claim },
+                            (original, rewritten) => original == declaration
+                                ? FixHelpers.AddAttributeFirst((ParameterSyntax)rewritten, FixHelpers.OwnsAttribute())
+                                : Renamed((InvocationExpressionSyntax)rewritten, "Move"));
+                        return FixHelpers.ReplaceAsync(document, member, updated, c, "Patina");
+                    }));
+
+            default:
+                return ImmutableArray<PatinaFix>.Empty;
+        }
+    }
+
+    /// <summary><c>Own.Claim(x)</c> with another helper name, however <c>Own</c> was written.</summary>
+    private static InvocationExpressionSyntax Renamed(InvocationExpressionSyntax call, string helper)
+        => call.WithExpression(call.Expression switch
+        {
+            MemberAccessExpressionSyntax access => access.WithName(IdentifierName(helper).WithTriviaFrom(access.Name)),
+            var other => IdentifierName(helper).WithTriviaFrom(other),
+        });
+
+    private static InvocationExpressionSyntax TakeCall(InvocationExpressionSyntax claim, ExpressionSyntax field)
+    {
+        var take = claim.Expression switch
+        {
+            MemberAccessExpressionSyntax access => (ExpressionSyntax)access.WithName(IdentifierName("Take")),
+            _ => IdentifierName("Take"),
+        };
+
+        return InvocationExpression(take, ArgumentList(SingletonSeparatedList(
+            Argument(field.WithoutTrivia()).WithRefKindKeyword(Token(SyntaxKind.RefKeyword).WithTrailingTrivia(Space)))));
     }
 }

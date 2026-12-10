@@ -61,4 +61,11 @@ internal static class EquivalenceKeys
     public const string AutoDispose = "Patina.AutoDispose";
     public const string UsingDiscard = "Patina.UsingDiscard";
     public const string InsertMove = "Patina.InsertMove";
+    public const string UsingToFinally = "Patina.UsingToFinally";
+    public const string ReturnToRentalPool = "Patina.ReturnToRentalPool";
+    public const string DeclareDisposeAsync = "Patina.DeclareDisposeAsync";
+    public const string MakePartial = "Patina.MakePartial";
+    public const string RemoveForgottenRelease = "Patina.RemoveForgottenRelease";
+    public const string TakeField = "Patina.TakeField";
+    public const string OwnsParameterInsteadOfClaim = "Patina.OwnsParameterInsteadOfClaim";
 }

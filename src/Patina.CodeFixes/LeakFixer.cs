@@ -126,7 +126,7 @@ public sealed class LeakFixer : PatinaFixer
     /// <c>x</c>, so the finally only releases a value the method still owns. Null when a use cannot be rewritten
     /// safely (writes to x, ref/out arguments, lambda captures, [OwnsWhen] arguments).
     /// </summary>
-    private static BlockSyntax? TryWrapInTryFinally(
+    internal static BlockSyntax? TryWrapInTryFinally(
         BlockSyntax block,
         LocalDeclarationStatementSyntax statement,
         ILocalSymbol local,
@@ -263,5 +263,53 @@ public sealed class LeakFixer : PatinaFixer
             default:
                 return Use.Borrow;
         }
+    }
+}
+
+/// <summary>
+/// PAT009: a <c>using</c> local is moved out (returned, handed to an owner), so the <c>using</c> would dispose a
+/// value someone else now owns. Drop the <c>using</c> and release it in a <c>finally</c> instead, where every
+/// hand-off becomes <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
+/// </summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingMoveFixer)), Shared]
+public sealed class UsingMoveFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_MoveOutOfUsing.Id);
+
+    internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        if (semanticModel?.GetSymbolInfo(node, cancellationToken).Symbol is not ILocalSymbol { Type.IsReferenceType: true } local
+            || local.DeclaringSyntaxReferences.Length != 1
+            || local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
+            {
+                Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax { Parent: BlockSyntax block } statement },
+            }
+            || !statement.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
+            || statement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)
+            || !FixHelpers.IsDisposable(local.Type, semanticModel.Compilation))
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        var model = await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false);
+        var wrapped = LeakFixer.TryWrapInTryFinally(block, statement, local, semanticModel, model, cancellationToken);
+        if (wrapped is null)
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        // The declaration keeps its place in the block; it just stops being a 'using'.
+        var index = block.Statements.IndexOf(statement);
+        var declaration = (LocalDeclarationStatementSyntax)wrapped.Statements[index];
+        var plain = declaration
+            .WithUsingKeyword(default)
+            .WithLeadingTrivia(declaration.GetLeadingTrivia());
+        wrapped = wrapped.WithStatements(wrapped.Statements.Replace(declaration, plain));
+
+        return ImmutableArray.Create(new PatinaFix(
+            $"Release '{local.Name}' in a finally block instead of 'using'",
+            EquivalenceKeys.UsingToFinally,
+            c => FixHelpers.ReplaceAsync(document, block, wrapped, c, "Patina")));
     }
 }

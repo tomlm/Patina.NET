@@ -10,16 +10,16 @@
 | [PAT006](PAT006.md) | Owned field not released | Warning | Yes |
 | [PAT007](PAT007.md) | Borrowed value released | Warning | Yes |
 | [PAT008](PAT008.md) | Ownership discarded | Warning | Yes |
-| [PAT009](PAT009.md) | Move out of a using variable | Error |  |
+| [PAT009](PAT009.md) | Move out of a using variable | Error | Yes |
 | [PAT010](PAT010.md) | Implicit copy of owned value | Warning | Yes |
-| [PAT011](PAT011.md) | Rental returned to a different pool | Error |  |
+| [PAT011](PAT011.md) | Rental returned to a different pool | Error | Yes |
 | [PAT012](PAT012.md) | Owned value moved inside a loop | Error |  |
-| [PAT013](PAT013.md) | Async-disposable owned field released synchronously | Info |  |
-| [PAT014](PAT014.md) | Generated Dispose cannot be produced | Error |  |
+| [PAT013](PAT013.md) | Async-disposable owned field released synchronously | Info | Yes |
+| [PAT014](PAT014.md) | Generated Dispose cannot be produced | Error | Yes |
 | [PAT015](PAT015.md) | Invalid release member | Error |  |
 | [PAT016](PAT016.md) | Owned field has no known release method | Warning |  |
-| [PAT017](PAT017.md) | Forgotten value released | Warning |  |
-| [PAT018](PAT018.md) | Ownership claimed from an owner | Warning |  |
+| [PAT017](PAT017.md) | Forgotten value released | Warning | Yes |
+| [PAT018](PAT018.md) | Ownership claimed from an owner | Warning | Yes |
 | [PAT019](PAT019.md) | Unverified ownership assertion | Info |  |
 | [PAT021](PAT021.md) | Borrowed view outlives its owner | Warning |  |
 | [PAT023](PAT023.md) | Value held by an owner released or moved | Warning |  |
