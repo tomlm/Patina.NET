@@ -269,6 +269,18 @@ A function *takes* a captured value when it releases it, hands it to an `[Owns]`
 that only borrows a value it captured (and outlives the method) is PAT005. A `using` variable stays the `using`
 scope's to dispose.
 
+A lambda that borrows a capture and escapes (returned, stored, subscribed, or run later without being awaited) must
+not outlive it:
+
+```csharp
+var log = File.OpenWrite(path);
+_ = Task.Run(() => log.WriteByte(1));            // runs later, borrowing 'log'
+log.Dispose();                                   // PAT021: the task may still use it
+
+using var s = File.OpenRead(path);
+return () => s.ReadByte();                       // PAT021: 's' is disposed when the method returns
+```
+
 ### Try-patterns
 
 ```csharp
@@ -469,7 +481,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT017 | Warning | A value marked with `Own.Forget` is released |
 | PAT018 | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field |
 | PAT019 | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |
-| PAT021 | Warning | A buffer is released while a view into it (`Span`, `Memory`, `ArraySegment`, pointer) has escaped |
+| PAT021 | Warning | A value is released while something borrowing it has escaped: a view into a buffer (`Span`, `Memory`, `ArraySegment`, pointer), or a lambda that captured it (returned, stored, or run later) |
 | PAT023 | Warning | A value stored in an `[Owns]` member or collection of this object is released, or handed to another owner, while the object still holds it |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 

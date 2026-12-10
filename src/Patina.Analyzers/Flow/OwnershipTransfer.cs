@@ -186,7 +186,7 @@ internal sealed class OwnershipTransfer
         if (operation is IFlowAnonymousFunctionOperation lambda)
         {
             // Analyzed as its own graph; here, creating it uses (or takes) what it captures.
-            OnNestedFunction(lambda.Symbol);
+            OnNestedFunction(lambda.Symbol, lambda, role);
             return;
         }
 
@@ -211,7 +211,7 @@ internal sealed class OwnershipTransfer
                 break;
 
             case IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction } reference:
-                OnNestedFunction(reference.Method);
+                OnNestedFunction(reference.Method, reference, role);
                 break;
 
             case IInvocationOperation invocation when OwnershipModel.IsCollectionRemoval(invocation.TargetMethod):
@@ -229,8 +229,9 @@ internal sealed class OwnershipTransfer
     /// capturing a released or moved value is PAT002/PAT003, reported at the reference inside the function. A
     /// function that takes a captured value takes ownership with it.
     /// </summary>
-    private void OnNestedFunction(ISymbol function)
+    private void OnNestedFunction(ISymbol function, IOperation? delegateValue = null, RootRole role = RootRole.Use)
     {
+        List<int>? borrowed = null;
         foreach (var (variable, location, taken) in _context.CapturesOf(function))
         {
             if (_context.IsView(variable))
@@ -250,7 +251,158 @@ internal sealed class OwnershipTransfer
             {
                 _state[variable] = (before & ~OwnState.Live) | OwnState.Escaped;
             }
+            else if (!taken || _context.IsUsingVariable(variable))
+            {
+                (borrowed ??= new List<int>()).Add(variable);
+            }
         }
+
+        if (borrowed is not null && delegateValue is not null)
+        {
+            // The delegate borrows these: if it escapes, releasing them afterwards is PAT021.
+            var value = delegateValue.Parent is IDelegateCreationOperation creation ? creation : delegateValue;
+            OnDelegate(value, borrowed, role);
+        }
+    }
+
+    /// <summary>Delegate locals and the owners their lambdas borrow.</summary>
+    private readonly Dictionary<ISymbol, HashSet<int>> _delegateLocals = new(SymbolEqualityComparer.Default);
+
+    /// <summary>Where a delegate value goes: escaping marks the owners it borrows; a local is followed.</summary>
+    private void OnDelegate(IOperation value, IEnumerable<int> owners, RootRole role)
+    {
+        switch (DelegateDestination(value, role, out var local))
+        {
+            case DelegateFate.Escapes:
+                foreach (var owner in owners)
+                {
+                    if ((_state[owner] & OwnState.Released) != 0 && _events is not null)
+                    {
+                        // Already released (on some path) when the lambda leaves: it carries a dead value out.
+                        _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), value.Syntax.GetLocation(), _state[owner], "a lambda that captured it");
+                    }
+
+                    if ((_state[owner] & OwnState.Live) != 0)
+                    {
+                        _state[owner] |= OwnState.ViewEscaped;
+                        _escapedViews[owner] = "a lambda that captured it";
+                    }
+                }
+
+                break;
+
+            case DelegateFate.Local:
+                if (!_delegateLocals.TryGetValue(local!, out var held))
+                {
+                    _delegateLocals[local!] = held = new HashSet<int>();
+                }
+
+                held.UnionWith(owners);
+                break;
+        }
+    }
+
+    private enum DelegateFate : byte
+    {
+        Stays,
+        Local,
+        Escapes,
+    }
+
+    /// <summary>
+    /// A delegate escapes when it is returned, stored outside a local, subscribed to an event, added to a collection,
+    /// or handed to something that runs it later (<c>Task.Run</c>, <c>StartNew</c>, <c>ContinueWith</c>, the thread
+    /// pool) without waiting for it. Synchronous callbacks (LINQ, <c>List.ForEach</c>) and awaited work stay.
+    /// </summary>
+    private DelegateFate DelegateDestination(IOperation value, RootRole role, out ISymbol? local)
+    {
+        local = null;
+        var consumer = OperationHelpers.GetConsumer(value, out var child);
+        switch (consumer)
+        {
+            case null:
+                return role == RootRole.Return ? DelegateFate.Escapes : DelegateFate.Stays;
+
+            case IReturnOperation:
+                return DelegateFate.Escapes;
+
+            case ISimpleAssignmentOperation assignment when assignment.Value == child:
+                switch (OperationHelpers.Unwrap(assignment.Target))
+                {
+                    case ILocalReferenceOperation target:
+                        local = target.Local;
+                        return DelegateFate.Local;
+                    case IDiscardOperation:
+                        return DelegateFate.Stays;
+                    default:
+                        return DelegateFate.Escapes; // a field, property, static, or element
+                }
+
+            case IEventAssignmentOperation { Adds: true } subscription when subscription.HandlerValue == child:
+                return DelegateFate.Escapes;
+
+            case IArgumentOperation { Parameter: { } parameter, Parent: IInvocationOperation call }:
+                if (_context.Model.IsCollectionStore(parameter))
+                {
+                    return DelegateFate.Escapes;
+                }
+
+                return RunsLater(call.TargetMethod) && !IsWaitedFor(call, role) ? DelegateFate.Escapes : DelegateFate.Stays;
+
+            default:
+                return DelegateFate.Stays;
+        }
+    }
+
+    private static bool RunsLater(IMethodSymbol method)
+    {
+        var type = method.ContainingType?.OriginalDefinition;
+        if (type is null || type.ContainingNamespace?.ToDisplayString() is not ("System.Threading.Tasks" or "System.Threading"))
+        {
+            return false;
+        }
+
+        return (type.Name, method.Name) switch
+        {
+            ("Task", "Run" or "ContinueWith") => true,
+            ("TaskFactory", "StartNew") => true,
+            ("ThreadPool", "QueueUserWorkItem" or "UnsafeQueueUserWorkItem") => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the work a call starts is waited for right there: awaited (also through <c>ConfigureAwait</c>), or
+    /// kept in a local or passed on (followed no further: silence). Discarded, returned, or stored, it runs on.
+    /// </summary>
+    private static bool IsWaitedFor(IInvocationOperation call, RootRole role)
+    {
+        if (call.Type?.SpecialType == SpecialType.System_Boolean)
+        {
+            return false; // ThreadPool.QueueUserWorkItem
+        }
+
+        IOperation current = call;
+        for (var depth = 0; depth < 4; depth++)
+        {
+            var consumer = OperationHelpers.GetConsumer(current, out var child);
+            switch (consumer)
+            {
+                case null:
+                    return role != RootRole.Return && role != RootRole.Use;
+                case IReturnOperation:
+                    return false;
+                case ISimpleAssignmentOperation assignment when assignment.Value == child:
+                    return OperationHelpers.Unwrap(assignment.Target) is ILocalReferenceOperation;
+                case IInvocationOperation { TargetMethod.Name: "ConfigureAwait" } configure when configure.Instance == child:
+                    current = configure;
+                    continue;
+                default:
+                    return true; // awaited, waited on, or passed on
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -272,6 +424,12 @@ internal sealed class OwnershipTransfer
 
     private void OnReference(IOperation reference, RootRole role)
     {
+        if (reference is ILocalReferenceOperation delegateLocal && _delegateLocals.TryGetValue(delegateLocal.Local, out var borrowedBy)
+            && !(OperationHelpers.GetConsumer(reference, out var written) is ISimpleAssignmentOperation target && target.Target == written))
+        {
+            OnDelegate(reference, borrowedBy, role);
+        }
+
         if (_context.HasMembers && _context.TryGetElementRelease(reference.Syntax, out var collection))
         {
             // foreach (var x in _items) x.Dispose(); releases the elements. The collection itself stays usable
@@ -550,7 +708,7 @@ internal sealed class OwnershipTransfer
             var current = _state[view];
             if (state == OwnState.Released && (current & OwnState.Escaped) != 0 && _events is not null)
             {
-                _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), location, current, _context.GetVariable(view).Name);
+                _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), location, current, $"'{_context.GetVariable(view).Name}', a view into it,");
             }
 
             _state[view] = state;
@@ -655,7 +813,7 @@ internal sealed class OwnershipTransfer
         if (ChainAction(top) is Action.Move or Action.ImplicitMove or Action.HandOff or Action.Escape or Action.StoreEscape)
         {
             _state[owner] |= OwnState.ViewEscaped;
-            _escapedViews[owner] = top.Syntax.ToString();
+            _escapedViews[owner] = $"'{top.Syntax}', a view into it,";
         }
     }
 

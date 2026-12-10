@@ -127,7 +127,7 @@ internal static class FlowRules
                     break;
 
                 case FlowEventKind.ViewOutlivesOwner:
-                    Add(Descriptors.PAT021_ViewOutlivesOwner, flowEvent.Location, name, flowEvent.Detail ?? "a view");
+                    Add(Descriptors.PAT021_ViewOutlivesOwner, flowEvent.Location, name, flowEvent.Detail ?? "a view into it");
                     break;
 
                 case FlowEventKind.ForgottenRelease:

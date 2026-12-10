@@ -138,4 +138,80 @@ public class CaptureTests
             Task.Run(() => Handle(s));
         }
         """));
+
+    [Fact]
+    public Task A_Lambda_That_Escapes_Outlives_What_It_Borrows() => VerifyAnalyzerAsync(Code.Members("""
+        static Action? s_last;
+        event Action? Changed;
+
+        Func<int> Returned(string p)
+        {
+            var s = File.OpenRead(p);
+            Func<int> read = () => s.ReadByte();
+            s.Dispose();
+            return {|PAT021:read|};
+        }
+
+        Func<int> ReturnedFromUsing(string p)
+        {
+            using var {|PAT021:s|} = File.OpenRead(p);
+            return () => s.ReadByte();
+        }
+
+        void FireAndForget(string p)
+        {
+            var s = File.OpenRead(p);
+            _ = Task.Run(() => s.ReadByte());
+            {|PAT021:s|}.Dispose();
+        }
+
+        void Stored(string p)
+        {
+            var s = File.OpenRead(p);
+            s_last = () => s.ReadByte();
+            {|PAT021:s|}.Dispose();
+        }
+
+        void Subscribed(string p)
+        {
+            var s = File.OpenRead(p);
+            Changed += () => s.Flush();
+            {|PAT021:s|}.Dispose();
+        }
+
+        void ThroughALocal(string p, List<Action> pending)
+        {
+            var s = File.OpenRead(p);
+            Action flush = () => s.Flush();
+            var again = flush;
+            pending.Add(again);
+            {|PAT021:s|}.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task Lambdas_That_Finish_First_Are_Fine() => VerifyAnalyzerAsync(Code.Members("""
+        async Task<int> Awaited(string p)
+        {
+            using var s = File.OpenRead(p);
+            return await Task.Run(() => s.ReadByte()).ConfigureAwait(false);
+        }
+
+        async Task KeptAndAwaited(string p)
+        {
+            var s = File.OpenRead(p);
+            var work = Task.Run(() => s.ReadByte());
+            await work;
+            s.Dispose();
+        }
+
+        int Synchronous(string p, List<int> xs)
+        {
+            using var s = File.OpenRead(p);
+            var total = 0;
+            xs.ForEach(x => total += s.ReadByte());
+            Func<int> read = () => s.ReadByte();
+            return total + read();
+        }
+        """));
 }

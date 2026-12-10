@@ -159,10 +159,10 @@ internal static class Descriptors
 
     public static readonly DiagnosticDescriptor PAT021_ViewOutlivesOwner = Create(
         "PAT021",
-        "Borrowed view outlives its owner",
-        "'{0}' is released while '{1}', a view into it, has escaped (returned, stored, or captured) and may still be used",
+        "Borrow outlives its owner",
+        "'{0}' is released while {1} has escaped (returned, stored, or run later) and may still use it",
         DiagnosticSeverity.Warning,
-        "A Span, Memory, ArraySegment, or pointer into an owned buffer was handed somewhere that can outlive this method, and then the buffer was released or returned to its pool. Whoever holds the view now reads or writes memory that may belong to someone else.");
+        "A Span, Memory, ArraySegment, or pointer into an owned buffer, or a lambda that captured an owned value, was handed somewhere that can outlive this method (returned, stored, subscribed, or run later without being awaited), and then the owner was released or returned to its pool. Whoever holds the view or runs the lambda now uses something that is gone.");
 
     public static readonly DiagnosticDescriptor PAT023_StoredValueGivenAway = Create(
         "PAT023",
