@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Patina.Annotations/Patina.Annotations.csproj" />
+    <Project Path="src/Patina.Analyzers/Patina.Analyzers.csproj" />
+    <Project Path="src/Patina.Package/Patina.Package.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Patina.Analyzers.Tests/Patina.Analyzers.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Patina.Samples/Patina.Samples.csproj" />
+  </Folder>
+</Solution>

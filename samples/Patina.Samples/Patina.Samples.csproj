@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Real-world-shaped code exercising Patina. By default it uses the analyzer straight from the
+    source projects. Build with -p:PatinaFromPackage=true to consume the packed Patina.NET package
+    from artifacts/packages instead (see samples/nuget.config);
+    CI does this to prove the package installs cleanly.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PatinaFromPackage)' != 'true'">
+    <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PatinaFromPackage)' == 'true'">
+    <PackageReference Include="Patina.NET" />
+  </ItemGroup>
+
+</Project>

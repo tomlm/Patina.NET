@@ -1,0 +1,11 @@
+; Unshipped analyzer release
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+PAT001 | Ownership | Warning | OwnershipAnalyzer
+PAT002 | Ownership | Error | OwnershipAnalyzer
+PAT003 | Ownership | Warning | OwnershipAnalyzer
+PAT004 | Ownership | Error | OwnershipAnalyzer
