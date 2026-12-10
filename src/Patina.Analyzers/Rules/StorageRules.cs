@@ -47,12 +47,12 @@ internal static class StorageRules
         switch (parent)
         {
             case ISimpleAssignmentOperation assignment when assignment.Value == child:
-                return Storage.Classify(assignment.Target, out description) == StoreKind.Unowned ? description : null;
+                return Storage.Classify(assignment.Target, model, out description) == StoreKind.Unowned ? description : null;
 
             case IFieldInitializerOperation initializer:
                 foreach (var field in initializer.InitializedFields)
                 {
-                    if (Storage.ClassifyField(field, out description) == StoreKind.Unowned)
+                    if (Storage.ClassifyField(field, model, out description) == StoreKind.Unowned)
                     {
                         return description;
                     }
@@ -63,7 +63,7 @@ internal static class StorageRules
             case IPropertyInitializerOperation initializer:
                 foreach (var property in initializer.InitializedProperties)
                 {
-                    if (Storage.ClassifyProperty(property, out description) == StoreKind.Unowned)
+                    if (Storage.ClassifyProperty(property, model, out description) == StoreKind.Unowned)
                     {
                         return description;
                     }

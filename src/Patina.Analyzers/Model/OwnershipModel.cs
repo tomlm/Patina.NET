@@ -20,6 +20,7 @@ internal sealed class OwnershipModel
     private readonly ConcurrentDictionary<ITypeSymbol, bool> _trackedAllCache = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodCache = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<IMethodSymbol, MethodOwnership> _methodAllCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _awareCache = new(SymbolEqualityComparer.Default);
 
     private readonly INamedTypeSymbol? _disposable;
     private readonly INamedTypeSymbol? _asyncDisposable;
@@ -466,6 +467,45 @@ internal sealed class OwnershipModel
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Whether a type has opted into ownership modeling: it (or a base type) is <c>[Owned]</c>, or it declares an
+    /// <c>[Owns]</c> field or property. Field-level rules (PAT005 on fields, PAT007 on fields) apply only to these.
+    /// </summary>
+    public bool IsOwnershipAware(INamedTypeSymbol? type)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        type = type.OriginalDefinition;
+        if (_awareCache.TryGetValue(type, out var aware))
+        {
+            return aware;
+        }
+
+        aware = false;
+        for (var current = type; current is not null && !aware; current = current.BaseType)
+        {
+            aware = HasPatinaAttribute(current.GetAttributes(), PatinaNames.Owned);
+        }
+
+        if (!aware)
+        {
+            foreach (var member in type.GetMembers())
+            {
+                if (member is IFieldSymbol or IPropertySymbol && IsOwnsMember(member))
+                {
+                    aware = true;
+                    break;
+                }
+            }
+        }
+
+        _awareCache.TryAdd(type, aware);
+        return aware;
     }
 
     // ---------------------------------------------------------------------------------------------

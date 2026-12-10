@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Patina;
 
 namespace Corpus.AspNetCore;
 
@@ -78,7 +77,7 @@ internal sealed class ApiClient
     public async Task UploadAsync(string url, string path)
     {
         await using var file = File.OpenRead(path);
-        using var content = new StreamContent(Own.Move(file), 81920); // Patina: Own.Move added (PAT010)
+        using var content = new StreamContent(file, 81920);
         using var response = await _http.PostAsync(url, content).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
     }

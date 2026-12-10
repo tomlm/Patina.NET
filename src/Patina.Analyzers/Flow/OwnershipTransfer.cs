@@ -343,7 +343,7 @@ internal sealed class OwnershipTransfer
                     return Action.None; // a write, handled by OnAssignment
                 }
 
-                switch (Storage.Classify(assignment.Target, out var description))
+                switch (Storage.Classify(assignment.Target, _context.Model, out var description))
                 {
                     case StoreKind.Variable:
                         // 'var b = a;' aliases the owner: a move without Own.Move (PAT010).
@@ -451,7 +451,7 @@ internal sealed class OwnershipTransfer
         switch (parameterOwnership.Kind)
         {
             case ParameterOwnershipKind.Owns:
-                return Action.ImplicitMove;
+                return Action.Move; // the [Owns] or manifest declaration already makes the transfer explicit
 
             case ParameterOwnershipKind.Releases:
             case ParameterOwnershipKind.ReleasesRental:
@@ -466,7 +466,7 @@ internal sealed class OwnershipTransfer
                 }
 
                 var moves = parameterOwnership.Kind == ParameterOwnershipKind.OwnsUnless ? !value : value;
-                return moves ? Action.ImplicitMove : Action.Use;
+                return moves ? Action.Move : Action.Use;
 
             default:
                 if (_context.Model.IsCollectionStore(parameter))

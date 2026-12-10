@@ -33,6 +33,7 @@ public class PAT005_EscapeTests
 
     [Fact]
     public Task Store_To_Unowned_Field_Reports() => VerifyAnalyzerAsync(Code.Members("""
+        [Owns] Stream? _owned; // makes C ownership-aware
         Stream? _borrowed;
         static Stream? s_shared;
 
@@ -45,6 +46,23 @@ public class PAT005_EscapeTests
             s_shared = {|PAT005:t|};
 
             _borrowed = {|PAT005:new FileStream(p, FileMode.Open)|};
+        }
+        """));
+
+    [Fact]
+    public Task Fields_Of_Types_That_Have_Not_Opted_In_Are_Not_Judged() => VerifyAnalyzerAsync(Code.Members("""
+        Stream? _field;
+        System.Threading.CancellationTokenSource _cts = new();
+        static Stream? s_shared;
+
+        void M(string p)
+        {
+            var s = File.OpenRead(p);
+            _field = s;
+            _field = new FileStream(p, FileMode.Open);
+
+            var t = File.OpenRead(p);
+            s_shared = {|PAT005:t|};
         }
         """));
 
@@ -75,7 +93,8 @@ public class PAT005_EscapeTests
 
     [Fact]
     public Task Store_To_Array_Element_And_Property_Reports() => VerifyAnalyzerAsync(Code.Members("""
-        sealed class Holder { public Stream? Stream { get; set; } }
+        [Owned] sealed class Holder : IDisposable { public Stream? Stream { get; set; } public void Dispose() { } }
+        sealed class PlainHolder { public Stream? Stream { get; set; } }
 
         void M(string p, Stream[] slots, Holder holder)
         {
@@ -86,6 +105,9 @@ public class PAT005_EscapeTests
             holder.Stream = {|PAT005:t|};
 
             var h = new Holder { Stream = {|PAT005:File.OpenRead(p)|} };
+            h.Dispose();
+
+            var plain = new PlainHolder { Stream = File.OpenRead(p) };
         }
         """));
 
@@ -239,17 +261,18 @@ public class PAT010_ImplicitCopyTests
         """));
 
     [Fact]
-    public Task Passing_To_Owning_Parameter_Without_Move_Reports() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Passing_To_Owning_Parameter_Moves_Without_Report() => VerifyAnalyzerAsync(Code.Members("""
         string M(string p)
         {
             var s = File.OpenRead(p);
-            Sink({|PAT010:s|});
+            Sink(s);
+            {|PAT002:s|}.ReadByte();
 
             var t = File.OpenRead(p);
-            using var reader = new StreamReader({|PAT010:t|});
+            using var reader = new StreamReader(t);
 
             var u = File.OpenRead(p);
-            using var closing = new StreamReader({|PAT010:u|}, Encoding.UTF8, true, 1024, leaveOpen: false);
+            using var closing = new StreamReader(u, Encoding.UTF8, true, 1024, leaveOpen: false);
             return reader.ReadToEnd();
         }
         """));
@@ -315,7 +338,7 @@ public class PAT012_MoveInLoopTests
             var {|PAT001:s|} = File.OpenRead(p);
             foreach (var item in items)
             {
-                Sink({|PAT010:{|PAT012:s|}|});
+                Sink({|PAT012:s|});
             }
         }
         """));

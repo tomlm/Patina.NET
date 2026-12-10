@@ -102,8 +102,8 @@ internal static class Sessions
 internal sealed class Cache : IDisposable
 {
     private readonly List<Stream> _streams = new();
-    [Owns] private CancellationTokenSource _cts = new(); // Patina: [Owns] added (PAT005)
-    [Owns] private Timer? _timer;                        // Patina: [Owns] added (PAT005)
+    private CancellationTokenSource _cts = new();
+    private Timer? _timer;
 
     public void Add(string path)
     {

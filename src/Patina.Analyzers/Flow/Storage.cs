@@ -13,7 +13,11 @@ internal enum StoreKind : byte
     /// <summary>An <c>[Owns]</c> field or property: ownership moves to the containing object.</summary>
     OwnsMember,
 
-    /// <summary>A field, property, indexer, or array element that does not own the value (PAT005).</summary>
+    /// <summary>
+    /// A static, indexer, array element, or a field or property of an ownership-aware type, that does not own
+    /// the value (PAT005). Fields of types that have not opted in (no <c>[Owned]</c>, no <c>[Owns]</c> member)
+    /// are not judged, so adding Patina to an existing codebase does not flag every disposable field.
+    /// </summary>
     Unowned,
 
     /// <summary>Somewhere Patina does not judge, such as a static readonly field (a process-lifetime singleton).</summary>
@@ -22,7 +26,7 @@ internal enum StoreKind : byte
 
 internal static class Storage
 {
-    public static StoreKind Classify(IOperation? target, out string description)
+    public static StoreKind Classify(IOperation? target, OwnershipModel model, out string description)
     {
         description = string.Empty;
         switch (OperationHelpers.Unwrap(target))
@@ -31,10 +35,10 @@ internal static class Storage
                 return StoreKind.Variable;
 
             case IFieldReferenceOperation field:
-                return ClassifyField(field.Field, out description);
+                return ClassifyField(field.Field, model, out description);
 
             case IPropertyReferenceOperation property:
-                return ClassifyProperty(property.Property, out description);
+                return ClassifyProperty(property.Property, model, out description);
 
             case IArrayElementReferenceOperation:
                 description = "an array element";
@@ -45,7 +49,7 @@ internal static class Storage
         }
     }
 
-    public static StoreKind ClassifyField(IFieldSymbol field, out string description)
+    public static StoreKind ClassifyField(IFieldSymbol field, OwnershipModel model, out string description)
     {
         description = string.Empty;
         if (OwnershipModel.IsOwnsMember(field))
@@ -53,7 +57,7 @@ internal static class Storage
             return StoreKind.OwnsMember;
         }
 
-        if (field.IsStatic && field.IsReadOnly)
+        if ((field.IsStatic && field.IsReadOnly) || (!field.IsStatic && !model.IsOwnershipAware(field.ContainingType)))
         {
             return StoreKind.Ignored;
         }
@@ -62,7 +66,7 @@ internal static class Storage
         return StoreKind.Unowned;
     }
 
-    public static StoreKind ClassifyProperty(IPropertySymbol property, out string description)
+    public static StoreKind ClassifyProperty(IPropertySymbol property, OwnershipModel model, out string description)
     {
         description = string.Empty;
         if (property.IsIndexer)
@@ -76,7 +80,7 @@ internal static class Storage
             return StoreKind.OwnsMember;
         }
 
-        if (property.IsStatic && property.SetMethod is null)
+        if ((property.IsStatic && property.SetMethod is null) || (!property.IsStatic && !model.IsOwnershipAware(property.ContainingType)))
         {
             return StoreKind.Ignored;
         }
