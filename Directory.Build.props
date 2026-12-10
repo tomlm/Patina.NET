@@ -11,15 +11,20 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Package metadata shared by Patina.Annotations and Patina.NET. -->
   <PropertyGroup>
-    <PatinaVersion>0.1.0</PatinaVersion>
+    <PatinaVersion>1.0.0</PatinaVersion>
     <Version>$(PatinaVersion)</Version>
+    <Company>Iciclecreek</Company>
     <Authors>Tom Laird-McConnell</Authors>
-    <Copyright>Copyright (c) 2026 Tom Laird-McConnell</Copyright>
+    <Copyright>Tom Laird-McConnell All Rights Reserved</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/tomlm/Patina.NET</PackageProjectUrl>
     <RepositoryUrl>https://github.com/tomlm/Patina.NET</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)artifacts\packages</PackageOutputPath>
   </PropertyGroup>
 
 </Project>

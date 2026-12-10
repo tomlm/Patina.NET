@@ -4,17 +4,17 @@
 
 partial class Connection
 {
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     private int _patinaDisposed;
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     public partial void Dispose()
     {
         Dispose(true);
         global::System.GC.SuppressFinalize(this);
     }
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     protected virtual void Dispose(bool disposing)
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
@@ -25,10 +25,10 @@ partial class Connection
 
     partial void OnDisposing();
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     private bool IsDisposed => global::System.Threading.Volatile.Read(ref _patinaDisposed) != 0;
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     private void ThrowIfDisposed()
     {
         if (IsDisposed) throw new global::System.ObjectDisposedException(GetType().FullName);

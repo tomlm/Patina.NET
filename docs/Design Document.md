@@ -426,7 +426,7 @@ patina/
 
 - Analyzer and code-fix projects target `netstandard2.0` and reference `Microsoft.CodeAnalysis.CSharp` 4.8 or later (VS 2022 17.8 / .NET 8 SDK baseline), with `PrivateAssets="all"`.
 - Enable `EnforceExtendedAnalyzerRules` and the `Microsoft.CodeAnalysis.Analyzers` package on analyzer projects.
-- The `Patina` package places analyzers and code fixes in `analyzers/dotnet/cs/` and `Patina.Annotations.dll` in `lib/netstandard2.0/`, so referencing it gives users both the attributes and the rules.
+- Two packages. `Patina.Annotations` (netstandard2.0, no dependencies) carries the attributes and `Own`, so a library can declare its ownership contract without making consumers run the analyzer. `Patina.NET` places analyzers, the generator, and code fixes in `analyzers/dotnet/cs/` and depends on `Patina.Annotations`, so referencing it gives users both the attributes and the rules.
 - Ship `AnalyzerReleases.Shipped.md` / `AnalyzerReleases.Unshipped.md` for rule tracking.
 - GitHub Actions: build, test, and pack on Windows and Linux; publish to NuGet on tags.
 - License MIT.

@@ -1,4 +1,10 @@
+[![Build and Test](https://github.com/tomlm/Patina.NET/actions/workflows/BuildAndRunTests.yml/badge.svg)](https://github.com/tomlm/Patina.NET/actions/workflows/BuildAndRunTests.yml)[![NuGet](https://img.shields.io/nuget/v/Patina.NET.svg)](https://www.nuget.org/packages/Patina.NET)
+
+![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png)
+
 # Patina.NET
+
+![Screenshot](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/screenshot.gif)
 
 **Compile-time ownership checking for .NET.** Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
 
@@ -33,11 +39,20 @@ Under the hood, Patina runs a flow-sensitive dataflow analysis over Roslyn's con
 dotnet add package Patina.NET
 ```
 
-One package gives you everything:
+Patina ships as two packages:
+
+| Package | Contents | Use it when |
+| --- | --- | --- |
+| **`Patina.NET`** | The analyzers, the `Dispose` generator, and code fixes; depends on `Patina.Annotations` | You want ownership checked in your code |
+| **`Patina.Annotations`** | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. | You publish a library and want to declare its ownership contract without making your consumers run the analyzer |
+
+Library authors can annotate a public API with just `Patina.Annotations`. Consumers who use `Patina.NET` get those
+contracts checked automatically, because the analyzer reads the attributes from referenced assemblies.
+
+`Patina.NET` contains:
 
 | Part | Where it goes | What it does |
 | --- | --- | --- |
-| `Patina.Annotations.dll` | `lib/netstandard2.0` | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. |
 | `Patina.Analyzers.dll` | `analyzers/dotnet/cs` | The ownership analysis and all rules |
 | `Patina.Generators.dll` | `analyzers/dotnet/cs` | Generates `Dispose`/`DisposeAsync` from `[Owns]` fields |
 | `Patina.CodeFixes.dll` | `analyzers/dotnet/cs` | IDE code fixes, with Fix All |
@@ -427,7 +442,7 @@ A false-positive corpus of idiomatic code (BCL-style pooled buffers, `System.IO.
 ```shell
 dotnet build Patina.NET.slnx
 dotnet test Patina.NET.slnx
-dotnet pack src/Patina.Package -c Release        # -> artifacts/packages/Patina.NET.<version>.nupkg
+dotnet pack src/Patina.Package -c Release        # -> artifacts/packages/Patina.NET.<version>.nupkg and Patina.Annotations.<version>.nupkg
 
 # Prove the packed package works end to end:
 dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
@@ -435,12 +450,12 @@ dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
 
 ```text
 src/
-  Patina.Annotations/     netstandard2.0: attributes and the Own helper
+  Patina.Annotations/     netstandard2.0: attributes and the Own helper (the Patina.Annotations package)
   Patina.Analyzers/       ownership model, manifest, dataflow, rules
     Manifest/bcl.patina.txt
   Patina.Generators/      incremental generator for Dispose/DisposeAsync
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
-  Patina.Package/         packs everything into Patina.NET.nupkg
+  Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
   Patina.Corpus.Tests/        false-positive corpus: must stay at zero diagnostics

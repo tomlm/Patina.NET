@@ -1,9 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    The ownership contract on its own: attributes and the Own helper, no dependencies. A library can declare
+    [Owns]/[OwnsWhen]/[return: Owned] on its public API with just this package; anyone using Patina.NET gets
+    those contracts checked.
+  -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>Patina</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <PackageId>Patina.Annotations</PackageId>
+    <Title>Patina.Annotations</Title>
+    <Description>Ownership annotations for .NET ([Owned], [Owns], [Borrowed], [Releases], [OwnsWhen]) and the Own helper. Declare who owns disposables, pooled buffers, and native memory in your API. No dependencies; add Patina.NET to check them at compile time.</Description>
+    <PackageTags>ownership;idisposable;dispose;annotations;contracts;borrow-checker</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 
 </Project>

@@ -1,40 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Packs Patina.Annotations (lib/) and the analyzers (analyzers/dotnet/cs/) into one package,
-    so referencing Patina.NET gives users both the attributes and the rules.
+    Packs the analyzers, generator, and code fixes into analyzers/dotnet/cs/. The attributes come from a
+    package dependency on Patina.Annotations, so referencing Patina.NET gives users both.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageId>Patina.NET</PackageId>
     <Title>Patina</Title>
     <Description>Compile-time ownership checking for .NET: Rust-style move and borrow rules for disposables, pooled buffers, and native memory, delivered as a Roslyn analyzer.</Description>
     <PackageTags>analyzer;roslyn;ownership;idisposable;dispose;arraypool;borrow-checker</PackageTags>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeSymbols>false</IncludeSymbols>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NoPackageAnalysis>true</NoPackageAnalysis>
-    <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\artifacts\packages</PackageOutputPath>
+    <!-- No lib/ folder by design: the only dependency is Patina.Annotations. -->
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PatinaPackageFiles</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
-
   <ItemGroup>
-    <ProjectReference Include="..\Patina.Annotations\Patina.Annotations.csproj" PrivateAssets="all" />
+    <!-- Becomes the package dependency on Patina.Annotations. -->
+    <ProjectReference Include="..\Patina.Annotations\Patina.Annotations.csproj" />
     <ProjectReference Include="..\Patina.Analyzers\Patina.Analyzers.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.Generators\Patina.Generators.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.CodeFixes\Patina.CodeFixes.csproj" PrivateAssets="all" />
   </ItemGroup>
 
-  <ItemGroup>
-    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-  </ItemGroup>
-
   <Target Name="_PatinaPackageFiles">
     <ItemGroup>
-      <TfmSpecificPackageFile Include="$(OutputPath)Patina.Annotations.dll" PackagePath="lib/netstandard2.0" />
-      <TfmSpecificPackageFile Include="$(OutputPath)Patina.Annotations.xml" PackagePath="lib/netstandard2.0" />
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Analyzers.dll" PackagePath="analyzers/dotnet/cs" />
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Generators.dll" PackagePath="analyzers/dotnet/cs" />
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.CodeFixes.dll" PackagePath="analyzers/dotnet/cs" />

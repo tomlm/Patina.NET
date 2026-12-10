@@ -4,7 +4,7 @@
 
 partial struct Lease
 {
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "0.1.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.0.0.0")]
     public partial void Dispose()
     {
         OnDisposing();
