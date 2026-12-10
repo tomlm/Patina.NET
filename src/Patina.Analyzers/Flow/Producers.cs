@@ -22,6 +22,10 @@ internal static class Producers
             case IObjectCreationOperation creation:
                 return model.IsTracked(creation.Type, tracking) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
 
+            // ': base(...)' / ': this(...)' runs a constructor on the object being built; only 'new' creates one.
+            case IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor }:
+                return ReturnOwnership.Borrowed;
+
             case IInvocationOperation invocation:
                 switch (OwnershipModel.GetOwnHelper(invocation.TargetMethod))
                 {

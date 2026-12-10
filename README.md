@@ -348,7 +348,7 @@ Patina doesn't track every `IDisposable`, so adding it to an existing codebase d
 
 2. Types marked `[Owned]`, including their subtypes and implementations.
 3. Types listed in the ownership manifest. The built-in manifest covers `Stream`, `TextReader`/`TextWriter`, `BinaryReader`/`BinaryWriter`, `Process`, `Socket`, `TcpClient`, `HttpResponseMessage`, `HttpRequestMessage`, `CancellationTokenSource`, timers, `SemaphoreSlim`, `WaitHandle`, `SafeHandle`, `IMemoryOwner<T>`, crypto algorithms, `X509Certificate`, `ZipArchive`, `WebSocket`, and ADO.NET connections, commands, readers, and transactions.
-4. Arrays from `ArrayPool<T>.Rent`, and pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal`/`AllocCoTaskMem`/`StringTo*`.
+4. Arrays from `ArrayPool<T>.Rent`, pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal`/`AllocCoTaskMem`/`StringTo*`/`StringToBSTR`, pins (`GCHandle.Alloc` until `Free()`, `Memory<T>.Pin()` until disposed), and OS handles: every `SafeHandle` subclass, including ones returned from `[DllImport]`/`[LibraryImport]` methods. A raw `IntPtr` handle is just a number to Patina: return a `SafeHandle`, or declare the pair with `[return: Owned]` and `[Releases(nameof(handle))]`.
 5. Optionally, every `IDisposable`, including library types (`patina.track_all_disposables = true`).
 
 An explicit fact always wins: a manifest line `T:MyApp.Foo tracked=false` opts one of your types out, and

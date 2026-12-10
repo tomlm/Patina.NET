@@ -860,3 +860,146 @@ public class PAT001_LeakTests
                 M:My.Native.Close(System.IntPtr) arg0=releases
                 """)));
 }
+
+public class PinningAndNativeTests
+{
+    [Fact]
+    public Task GCHandle_Must_Be_Freed() => VerifyAnalyzerAsync(Code.Members("""
+        void Leak(object target)
+        {
+            var {|PAT001:handle|} = GCHandle.Alloc(target, GCHandleType.Pinned);
+            Console.WriteLine(handle.AddrOfPinnedObject());
+        }
+
+        void Clean(object target)
+        {
+            var handle = GCHandle.Alloc(target, GCHandleType.Pinned);
+            try
+            {
+                Console.WriteLine(handle.AddrOfPinnedObject());
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+
+        void DoubleFree(object target)
+        {
+            var handle = GCHandle.Alloc(target);
+            handle.Free();
+            {|PAT004:handle|}.Free();
+        }
+        """));
+
+    [Fact]
+    public Task Memory_Pin_Must_Be_Disposed() => VerifyAnalyzerAsync(Code.Members("""
+        unsafe void Leak(Memory<byte> memory)
+        {
+            var {|PAT001:pin|} = memory.Pin();
+            Console.WriteLine((nint)pin.Pointer);
+        }
+
+        unsafe void Clean(Memory<byte> memory)
+        {
+            using var pin = memory.Pin();
+            Console.WriteLine((nint)pin.Pointer);
+        }
+        """));
+
+    [Fact]
+    public Task BSTR_Must_Be_Freed() => VerifyAnalyzerAsync(Code.Members("""
+        void Leak(string text)
+        {
+            var {|PAT001:bstr|} = Marshal.StringToBSTR(text);
+            Console.WriteLine(bstr);
+        }
+
+        void Clean(string text)
+        {
+            var bstr = Marshal.StringToBSTR(text);
+            Marshal.FreeBSTR(bstr);
+        }
+        """));
+}
+
+public class HandleTests
+{
+    [Fact]
+    public Task Safe_Handles_From_Factories_And_PInvoke_Are_Tracked() => VerifyAnalyzerAsync(Code.Members("""
+        [DllImport("kernel32", SetLastError = true)]
+        static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+
+        void Factory(string path)
+        {
+            var {|PAT001:handle|} = File.OpenHandle(path);
+            Console.WriteLine(handle.IsInvalid);
+        }
+
+        void PInvoke(string path)
+        {
+            var {|PAT001:handle|} = CreateFileW(path, 0, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            Console.WriteLine(handle.IsInvalid);
+        }
+
+        void UseAfterClose(string path)
+        {
+            var handle = File.OpenHandle(path);
+            handle.Close();
+            Console.WriteLine({|PAT002:handle|}.IsInvalid);
+        }
+        """));
+
+    [Fact]
+    public Task Custom_Safe_Handles_And_Raw_Handle_Wrappers_Are_Tracked() => VerifyAnalyzerAsync(Code.Members("""
+        sealed class DeviceHandle : SafeHandle
+        {
+            public DeviceHandle() : base(IntPtr.Zero, ownsHandle: true) { }
+            public override bool IsInvalid => handle == IntPtr.Zero;
+            protected override bool ReleaseHandle() => true;
+        }
+
+        sealed class SmartHandle : IDisposable
+        {
+            private IntPtr _handle;
+            public SmartHandle(IntPtr handle) => _handle = handle;
+            public void Dispose() => _handle = IntPtr.Zero;
+        }
+
+        void Leaks()
+        {
+            var {|PAT001:device|} = new DeviceHandle();
+            var {|PAT001:smart|} = new SmartHandle(IntPtr.Zero);
+        }
+
+        void Clean()
+        {
+            using var device = new DeviceHandle();
+            using var smart = new SmartHandle(IntPtr.Zero);
+        }
+        """));
+
+    [Fact]
+    public Task Raw_IntPtr_Handles_Need_A_Declaration() => VerifyAnalyzerAsync(Code.Members("""
+        static IntPtr OpenRaw() => IntPtr.Zero;
+        [return: Owned] static IntPtr OpenDeclared() => IntPtr.Zero;
+        [Releases(nameof(handle))] static void CloseRaw(IntPtr handle) { }
+
+        void Untracked()
+        {
+            var raw = OpenRaw();        // just a number to Patina
+        }
+
+        void Declared()
+        {
+            var {|PAT001:raw|} = OpenDeclared();
+        }
+
+        void DeclaredAndClosed()
+        {
+            var raw = OpenDeclared();
+            CloseRaw(raw);
+            CloseRaw({|PAT004:raw|});
+        }
+        """));
+}

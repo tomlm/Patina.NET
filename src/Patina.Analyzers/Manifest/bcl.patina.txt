@@ -200,3 +200,22 @@ M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemAnsi returns=owned
 M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemUni returns=owned
 M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemAuto returns=owned
 M:System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8 returns=owned
+M:System.Runtime.InteropServices.Marshal.StringToBSTR returns=owned
+M:System.Runtime.InteropServices.Marshal.FreeBSTR arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeGlobalAllocUnicode arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeGlobalAllocAnsi arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeCoTaskMemUnicode arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeCoTaskMemAnsi arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeCoTaskMemUTF8 arg0=releases
+M:System.Runtime.InteropServices.Marshal.ZeroFreeBSTR arg0=releases
+
+# ---------------------------------------------------------------------------
+# Pinning: a GCHandle must be freed, a MemoryHandle disposed (a leaked pin
+# keeps the memory from moving or being collected forever).
+# ---------------------------------------------------------------------------
+M:System.Runtime.InteropServices.GCHandle.Alloc returns=owned
+M:System.Runtime.InteropServices.GCHandle.Free this=releases
+M:System.Runtime.InteropServices.GCHandle.FromIntPtr(System.IntPtr) returns=borrowed
+T:System.Buffers.MemoryHandle tracked=true
+M:System.Memory`1.Pin returns=owned
+M:System.ReadOnlyMemory`1.Pin returns=owned
