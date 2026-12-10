@@ -62,6 +62,9 @@ internal sealed class OwnershipTransfer
     /// <summary>The owner each variable was last lent to (an <c>[Owns]</c> member or collection of this object).</summary>
     private readonly Dictionary<int, ISymbol> _lentTo = new();
 
+    /// <summary>Variables handed off with <c>Own.Escape</c>: a lambda capturing them afterwards is the owner they went to.</summary>
+    private readonly HashSet<int> _handedOff = new();
+
     /// <summary>Set by classification when the consumer stores into an owner: the owning member.</summary>
     private ISymbol? _pendingOwner;
     private FlowState _state = null!;
@@ -95,6 +98,10 @@ internal sealed class OwnershipTransfer
             if (_context.IsMember(i))
             {
                 events.Add(FlowEventKind.MemberExit, variable, DeclarationLocation(variable), (memberState ?? state)[i]);
+            }
+            else if (_context.IsTakenByLambda(i))
+            {
+                continue; // a lambda releases or keeps it
             }
             else if (_context.TryGetLambdaCapture(i, out var capture))
             {
@@ -176,9 +183,10 @@ internal sealed class OwnershipTransfer
 
     private void Visit(IOperation operation, RootRole role)
     {
-        if (operation is IFlowAnonymousFunctionOperation)
+        if (operation is IFlowAnonymousFunctionOperation lambda)
         {
-            // Analyzed as its own graph. A capture is a borrow; see CaptureAnalysis.
+            // Analyzed as its own graph; here, creating it uses (or takes) what it captures.
+            OnNestedFunction(lambda.Symbol);
             return;
         }
 
@@ -198,6 +206,14 @@ internal sealed class OwnershipTransfer
                 OnAssignment(assignment);
                 break;
 
+            case IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } call:
+                OnNestedFunction(call.TargetMethod);
+                break;
+
+            case IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction } reference:
+                OnNestedFunction(reference.Method);
+                break;
+
             case IInvocationOperation invocation when OwnershipModel.IsCollectionRemoval(invocation.TargetMethod):
                 if (Storage.GetOwnedCollection(invocation.Instance, out _) is { } collection)
                 {
@@ -205,6 +221,35 @@ internal sealed class OwnershipTransfer
                 }
 
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Creating a lambda, or calling (or referencing) a local function: each captured variable is used there, so
+    /// capturing a released or moved value is PAT002/PAT003, reported at the reference inside the function. A
+    /// function that takes a captured value takes ownership with it.
+    /// </summary>
+    private void OnNestedFunction(ISymbol function)
+    {
+        foreach (var (variable, location, taken) in _context.CapturesOf(function))
+        {
+            if (_context.IsView(variable))
+            {
+                continue; // views are judged where they are read
+            }
+
+            var before = _state[variable];
+            if (!_handedOff.Contains(variable))
+            {
+                // Own.Escape(x); Task.Run(() => ...x...): the lambda is the invisible owner it was handed to.
+                _events?.Add(FlowEventKind.Use, _context.GetVariable(variable), location, before);
+            }
+
+            // A 'using' variable is still disposed by its scope; the function only borrows it until then.
+            if (taken && (before & OwnState.Live) != 0 && !_context.IsUsingVariable(variable))
+            {
+                _state[variable] = (before & ~OwnState.Live) | OwnState.Escaped;
+            }
         }
     }
 
@@ -348,6 +393,11 @@ internal sealed class OwnershipTransfer
                     {
                         _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
                     }
+                }
+
+                if (action == Action.HandOff)
+                {
+                    _handedOff.Add(variable);
                 }
 
                 // Moving out of a 'using' hands over a value that will be disposed anyway: the receiver gets nothing.

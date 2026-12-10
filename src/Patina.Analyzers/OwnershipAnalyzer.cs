@@ -131,7 +131,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             var graph = context.GetControlFlowGraph(block);
-            var captured = CaptureAnalysis.Analyze(root);
+            var captured = CaptureAnalysis.Analyze(root, model, tracking);
             var events = OwnershipDataflow.Analyze(
                 graph,
                 method,

@@ -179,6 +179,24 @@ internal sealed class FunctionContext
     public bool TryGetLambdaCapture(int variable, out Location location)
         => _captures.TryGetLambdaCapture(_variables[variable], out location);
 
+    /// <summary>Taken by a lambda (released, handed off, or stored there): not this function's to release.</summary>
+    public bool IsTakenByLambda(int variable) => _captures.IsTakenByLambda(_variables[variable]);
+
+    /// <summary>
+    /// The tracked variables a lambda or local function captures, with the first reference inside it and whether
+    /// it takes ownership of each (see <see cref="CaptureAnalysis"/>).
+    /// </summary>
+    public IEnumerable<(int Variable, Location Location, bool Taken)> CapturesOf(ISymbol function)
+    {
+        foreach (var (symbol, location, taken) in _captures.CapturesOf(function))
+        {
+            if (_variableIndex.TryGetValue(symbol, out var index))
+            {
+                yield return (index, location, taken);
+            }
+        }
+    }
+
     /// <summary>Declared by a <c>using</c> declaration or statement.</summary>
     public bool IsUsingVariable(int variable) => _usingVariables[variable];
 
@@ -215,7 +233,7 @@ internal sealed class FunctionContext
         {
             foreach (var parameter in method.Parameters)
             {
-                if (OwnershipModel.IsOwnsParameter(parameter) && !_captures.IsExcluded(parameter))
+                if (OwnershipModel.IsOwnsParameter(parameter))
                 {
                     AddVariable(parameter);
                 }
@@ -433,7 +451,7 @@ internal sealed class FunctionContext
     /// storage the caller owns, so a value assigned to one has left this function; they are not tracked.
     /// </summary>
     private bool IsOwnVariable(ISymbol symbol)
-        => !_captures.IsExcluded(symbol) && symbol switch
+        => symbol switch
         {
             ILocalSymbol { IsRef: false } => SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, Function),
             IParameterSymbol { RefKind: RefKind.None or RefKind.In } => SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, Function),

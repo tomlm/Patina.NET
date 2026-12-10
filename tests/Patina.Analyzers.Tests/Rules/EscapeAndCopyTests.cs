@@ -150,7 +150,13 @@ public class PAT005_EscapeTests
         void M(string p)
         {
             var s = File.OpenRead(p);
-            Task.Run(() => {|PAT005:s|}.Dispose());
+            Task.Run(() => {|PAT005:s|}.ReadByte());
+        }
+
+        void TheLambdaDisposesIt(string p)
+        {
+            var s = File.OpenRead(p);
+            Task.Run(() => s.Dispose());
         }
 
         void Escaped(string p)

@@ -396,7 +396,7 @@ public class EscapeFixerTests
                 list.Add({|PAT005:s|});
 
                 var t = File.OpenRead(path);
-                Task.Run(() => {|PAT005:t|}.Dispose());
+                Task.Run(() => {|PAT005:t|}.ReadByte());
             }
         }
         """,
@@ -415,7 +415,7 @@ public class EscapeFixerTests
 
                 var t = File.OpenRead(path);
                 Own.Escape(t);
-                Task.Run(() => t.Dispose());
+                Task.Run(() => t.ReadByte());
             }
         }
         """,

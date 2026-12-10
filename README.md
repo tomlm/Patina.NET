@@ -239,13 +239,35 @@ using var reader = new StreamReader(fs);         // fine: the wrapper is dispose
 _cache.Add(File.OpenRead(path));                 // PAT005: escapes to a collection (unless _cache is [Owns])
 
 var s = File.OpenRead(path);
-Task.Run(() => s.Dispose());                     // PAT005: the lambda keeps it
+Task.Run(() => Process(s));                      // PAT005: the lambda keeps it, and nothing releases it
 
 var a = File.OpenRead(path);
 var b = a;                                       // PAT010: write Own.Move(a)
 
 File.OpenRead(path).CopyTo(destination);         // PAT008: discarded without being released
 ```
+
+### Lambdas and local functions
+
+Each lambda and local function is checked as its own method. Where it is created (a lambda) or called (a local
+function), it uses everything it captures:
+
+```csharp
+var s = File.OpenRead(path);
+s.Dispose();
+Action read = () => s.ReadByte();                // PAT002: captures a disposed stream
+
+var t = File.OpenRead(path);
+Task.Run(() => t.Dispose());                     // fine: the lambda takes it, so it owns it
+
+var u = File.OpenRead(path);
+Close();                                         // fine: the local function releases it
+void Close() => u.Dispose();
+```
+
+A function *takes* a captured value when it releases it, hands it to an `[Owns]` parameter, or stores it. A lambda
+that only borrows a value it captured (and outlives the method) is PAT005. A `using` variable stays the `using`
+scope's to dispose.
 
 ### Try-patterns
 
