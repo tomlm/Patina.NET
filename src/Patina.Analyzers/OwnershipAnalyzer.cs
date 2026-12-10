@@ -23,6 +23,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
         Descriptors.PAT004_DoubleRelease,
         Descriptors.PAT005_EscapesToUnownedStorage,
+        Descriptors.PAT006_OwnedMemberNotReleased,
+        Descriptors.PAT007_BorrowedValueReleased,
+        Descriptors.PAT008_OwnershipDiscarded,
         Descriptors.PAT009_MoveOutOfUsing,
         Descriptors.PAT010_ImplicitCopy,
         Descriptors.PAT012_MoveInLoop,
@@ -44,17 +47,37 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             context.RegisterAdditionalFileAction(fileContext => ReportManifestErrors(fileContext, model));
         }
 
-        context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model));
+        context.RegisterSymbolStartAction(typeContext => OnTypeStart(typeContext, model), SymbolKind.NamedType);
         context.RegisterOperationAction(
-            operationContext => StorageRules.AnalyzeProducer(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            operationContext => ProducerRules.AnalyzeProducer(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.ObjectCreation,
             OperationKind.Invocation,
             OperationKind.Await);
+        context.RegisterOperationAction(
+            operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, IsTrackAllEnabled(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.Invocation);
     }
 
-    private static void AnalyzeBody(OperationBlockAnalysisContext context, OwnershipModel model)
+    /// <summary>
+    /// Method bodies are analyzed per containing type, so a type with <c>[Owns]</c> members can check its
+    /// Dispose methods (PAT006) once all of its members have been analyzed.
+    /// </summary>
+    private static void OnTypeStart(SymbolStartAnalysisContext context, OwnershipModel model)
     {
-        if (context.OwningSymbol is not IMethodSymbol method)
+        var type = (INamedTypeSymbol)context.Symbol;
+        var tracker = DisposeTracker.Create(model, type);
+        context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model, type, tracker));
+        if (tracker is not null)
+        {
+            context.RegisterSymbolEndAction(tracker.Report);
+        }
+    }
+
+    private static void AnalyzeBody(OperationBlockAnalysisContext context, OwnershipModel model, INamedTypeSymbol type, DisposeTracker? tracker)
+    {
+        // Members of nested types are analyzed under their own type.
+        if (context.OwningSymbol is not IMethodSymbol method
+            || !SymbolEqualityComparer.Default.Equals(method.ContainingType, type))
         {
             return;
         }
@@ -76,17 +99,31 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             analyzedRoot = root;
+            tracker?.RecordFacts(method, root, trackAll);
+            var isEntry = tracker is not null && tracker.IsEntry(method);
 
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
-            if (!HasOwnsParameter(method) && !MayTrackOwnership(root, model, trackAll))
+            if (!isEntry && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, trackAll))
             {
                 continue;
             }
 
             var graph = context.GetControlFlowGraph(block);
             var captured = CaptureAnalysis.Analyze(root);
-            var events = OwnershipDataflow.Analyze(graph, method, model, trackAll, captured, context.CancellationToken);
+            var events = OwnershipDataflow.Analyze(
+                graph,
+                method,
+                model,
+                trackAll,
+                captured,
+                context.CancellationToken,
+                isEntry ? tracker!.Members : null,
+                isEntry ? DisposeTracker.GetDisposingParameter(method) : null);
             FlowRules.Report(events, context.ReportDiagnostic);
+            if (isEntry)
+            {
+                tracker!.RecordUnreleased(method, events);
+            }
         }
     }
 

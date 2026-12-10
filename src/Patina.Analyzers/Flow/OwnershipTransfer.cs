@@ -16,6 +16,9 @@ internal enum RootRole : byte
     /// <summary>A <c>return</c> value: ownership moves to the caller.</summary>
     Return,
 
+    /// <summary>A branch condition: the value is read, and the branch may refine ownership.</summary>
+    Condition,
+
     /// <summary>A thrown value: ownership leaves with the exception.</summary>
     Throw,
 }
@@ -64,12 +67,16 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>Records the exit observation for every tracked variable.</summary>
-    public void ApplyExit(FlowState state, FlowEvents events)
+    public void ApplyExit(FlowState state, FlowEvents events, FlowState? memberState = null)
     {
         for (var i = 0; i < _context.VariableCount; i++)
         {
             var variable = _context.GetVariable(i);
-            if (_context.TryGetLambdaCapture(i, out var capture))
+            if (_context.IsMember(i))
+            {
+                events.Add(FlowEventKind.MemberExit, variable, DeclarationLocation(variable), (memberState ?? state)[i]);
+            }
+            else if (_context.TryGetLambdaCapture(i, out var capture))
             {
                 // Still owned at exit after a lambda captured it: ownership went to the lambda.
                 events.Add(FlowEventKind.CapturedExit, variable, capture, state[i], "a lambda");
@@ -77,6 +84,44 @@ internal sealed class OwnershipTransfer
             else
             {
                 events.Add(FlowEventKind.Exit, variable, DeclarationLocation(variable), state[i]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Along a branch on a <c>[OwnershipTransferredIf(v)]</c> call (<c>if (!queue.TryAdd(s))</c>), the
+    /// <c>[Owns]</c> arguments are moved only on the side where the call returned <c>v</c>.
+    /// </summary>
+    public static void RefineOwnershipTransfer(FunctionContext context, IOperation condition, bool conditionValue, FlowState state)
+    {
+        var operation = OperationHelpers.Unwrap(condition);
+        var value = conditionValue;
+        while (operation is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not)
+        {
+            value = !value;
+            operation = OperationHelpers.Unwrap(not.Operand);
+        }
+
+        if (operation is not IInvocationOperation invocation)
+        {
+            return;
+        }
+
+        var ownership = context.Model.GetMethodOwnership(invocation.TargetMethod, context.TrackAllDisposables);
+        if (ownership.TransferredIf != value)
+        {
+            return;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter is { } parameter && ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Owns)
+            {
+                var variable = context.Resolve(argument.Value);
+                if (variable >= 0)
+                {
+                    state[variable] = OwnState.Moved;
+                }
             }
         }
     }
@@ -112,7 +157,8 @@ internal sealed class OwnershipTransfer
 
         switch (operation)
         {
-            case ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation:
+            case ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation
+                or IFieldReferenceOperation or IPropertyReferenceOperation:
                 OnReference(operation, role);
                 break;
 
@@ -132,7 +178,7 @@ internal sealed class OwnershipTransfer
 
         var consumer = OperationHelpers.GetConsumer(reference, out var child);
         string? detail = null;
-        var action = consumer is null ? RootAction(role) : Classify(consumer, child, out detail);
+        var action = consumer is null ? RootAction(role) : Classify(consumer, child, role, out detail);
         if (action == Action.None)
         {
             return;
@@ -309,9 +355,18 @@ internal sealed class OwnershipTransfer
         }
 
         var before = _state[variable];
-        if ((before & OwnState.Live) != 0 && _events is not null && !_context.TryGetLambdaCapture(variable, out _))
+        if ((before & OwnState.Live) != 0 && _events is not null)
         {
-            _events.Add(FlowEventKind.Overwrite, _context.GetVariable(variable), TargetLocation(assignment), before);
+            var symbol = _context.GetVariable(variable);
+            if (_context.IsMember(variable))
+            {
+                // Overwriting an [Owns] member in Dispose drops its value: it was not released.
+                _events.Add(FlowEventKind.MemberExit, symbol, DeclarationLocation(symbol), before);
+            }
+            else if (!_context.TryGetLambdaCapture(variable, out _))
+            {
+                _events.Add(FlowEventKind.Overwrite, symbol, TargetLocation(assignment), before);
+            }
         }
 
         var value = OperationHelpers.Unwrap(assignment.Value);
@@ -332,7 +387,7 @@ internal sealed class OwnershipTransfer
             _ => Action.Use,
         };
 
-    private Action Classify(IOperation consumer, IOperation child, out string? detail)
+    private Action Classify(IOperation consumer, IOperation child, RootRole role, out string? detail)
     {
         detail = null;
         switch (consumer)
@@ -363,7 +418,7 @@ internal sealed class OwnershipTransfer
                     : Action.Use;
 
             case IArgumentOperation argument:
-                return ClassifyArgument(argument, out detail);
+                return ClassifyArgument(argument, role, out detail);
 
             case IPropertyReferenceOperation property when property.Instance == child:
             case IFieldReferenceOperation field when field.Instance == child:
@@ -404,7 +459,7 @@ internal sealed class OwnershipTransfer
         }
     }
 
-    private Action ClassifyArgument(IArgumentOperation argument, out string? detail)
+    private Action ClassifyArgument(IArgumentOperation argument, RootRole role, out string? detail)
     {
         detail = null;
         var parameter = argument.Parameter;
@@ -443,8 +498,9 @@ internal sealed class OwnershipTransfer
         var ownership = _context.Model.GetMethodOwnership(method, _context.TrackAllDisposables);
         if (ownership.TransferredIf.HasValue && ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Owns)
         {
-            // Ownership depends on the call's result; stay silent rather than guess.
-            return Action.Escape;
+            // Ownership depends on the call's result. Branching directly on it lets the branch decide
+            // (RefineOwnershipTransfer); anything else is too indirect to follow, so stay silent.
+            return role == RootRole.Condition && IsBranchedOn(argument.Parent) ? Action.Use : Action.Escape;
         }
 
         var parameterOwnership = ownership.GetParameter(parameter.Ordinal);
@@ -479,6 +535,25 @@ internal sealed class OwnershipTransfer
                 // Patina can't follow.
                 return parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter ? Action.Escape : Action.Use;
         }
+    }
+
+    /// <summary>Whether the call's result is the branch condition itself, possibly negated.</summary>
+    private static bool IsBranchedOn(IOperation? call)
+    {
+        for (var current = call; current is not null; current = current.Parent)
+        {
+            if (current.Parent is null)
+            {
+                return true;
+            }
+
+            if (current.Parent is not (IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } or IParenthesizedOperation or IConversionOperation))
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static bool? GetConstantBooleanArgument(IArgumentOperation argument, string? parameterName)

@@ -316,7 +316,8 @@ internal sealed class OwnershipModel
             return false;
         }
 
-        if (method.Parameters.IsEmpty && method.Name is "Dispose" or "DisposeAsync")
+        var name = method.ExplicitInterfaceImplementations.IsEmpty ? method.Name : method.ExplicitInterfaceImplementations[0].Name;
+        if (method.Parameters.IsEmpty && name is "Dispose" or "DisposeAsync")
         {
             return true;
         }

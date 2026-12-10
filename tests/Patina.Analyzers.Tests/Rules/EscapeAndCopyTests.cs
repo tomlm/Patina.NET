@@ -35,6 +35,8 @@ public class PAT005_EscapeTests
     public Task Store_To_Unowned_Field_Reports() => VerifyAnalyzerAsync(Code.Members("""
         [Owns] Stream? _owned; // makes C ownership-aware
         Stream? _borrowed;
+
+        public void Dispose() => _owned?.Dispose();
         static Stream? s_shared;
 
         void M(string p)
@@ -71,6 +73,12 @@ public class PAT005_EscapeTests
         [Owns] Stream? _owned;
         [Owns] Stream? Owned { get; set; }
 
+        public void Dispose()
+        {
+            _owned?.Dispose();
+            Owned?.Dispose();
+        }
+
         void M(string p)
         {
             var s = File.OpenRead(p);
@@ -87,6 +95,7 @@ public class PAT005_EscapeTests
         System.Threading.CancellationTokenSource _unowned = {|PAT005:new()|};
         [Owns] System.Threading.CancellationTokenSource _owned = new();
         [Owns] System.Threading.SemaphoreSlim Gate { get; } = new(1);
+        public void Dispose() { _owned.Dispose(); Gate.Dispose(); }
         static readonly System.Threading.SemaphoreSlim s_lock = new(1);
         MemoryStream _untracked = new();
         """));
@@ -188,6 +197,8 @@ public class PAT009_MoveOutOfUsingTests
     public Task Storing_A_Using_Local_Reports() => VerifyAnalyzerAsync(Code.Members("""
         [Owns] Stream? _owned;
 
+        public void Dispose() => _owned?.Dispose();
+
         void M(string p)
         {
             using var s = File.OpenRead(p);
@@ -280,6 +291,8 @@ public class PAT010_ImplicitCopyTests
     [Fact]
     public Task Explicit_Moves_Do_Not_Report() => VerifyAnalyzerAsync(Code.Members("""
         [Owns] Stream? _owned;
+
+        public void Dispose() => _owned?.Dispose();
 
         Stream M(string p, bool c)
         {

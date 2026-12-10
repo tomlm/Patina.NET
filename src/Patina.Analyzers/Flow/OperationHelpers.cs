@@ -42,6 +42,29 @@ internal static class OperationHelpers
         return parent;
     }
 
+    /// <summary>
+    /// In the (non-flow) operation tree, maps the implicit receiver of <c>x?.M()</c> back to <c>x</c>.
+    /// Other operations are returned unwrapped.
+    /// </summary>
+    public static IOperation? ResolveConditionalInstance(IOperation? operation)
+    {
+        operation = Unwrap(operation);
+        if (operation is not IConditionalAccessInstanceOperation instance)
+        {
+            return operation;
+        }
+
+        for (IOperation child = instance, parent = instance.Parent!; parent is not null; child = parent, parent = parent.Parent!)
+        {
+            if (parent is IConditionalAccessOperation access && access.WhenNotNull == child)
+            {
+                return Unwrap(access.Operation);
+            }
+        }
+
+        return operation;
+    }
+
     public static bool IsNullOrDefault(IOperation? operation)
     {
         operation = Unwrap(operation);

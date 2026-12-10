@@ -33,6 +33,9 @@ internal enum FlowEventKind : byte
 
     /// <summary>A lambda-captured variable reached function exit; the location is the capture.</summary>
     CapturedExit,
+
+    /// <summary>An <c>[Owns]</c> member reached the end of a Dispose method (or was overwritten in it).</summary>
+    MemberExit,
 }
 
 [Flags]

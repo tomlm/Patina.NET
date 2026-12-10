@@ -44,6 +44,27 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "An owned value is stored in a field, static, collection, or boxed copy that is not marked [Owns], or is captured by a lambda that keeps it, so nothing is responsible for releasing it.");
 
+    public static readonly DiagnosticDescriptor PAT006_OwnedMemberNotReleased = Create(
+        "PAT006",
+        "Owned field not released",
+        "'{0}' is [Owns], but {1}",
+        DiagnosticSeverity.Warning,
+        "A type that owns a field or property must release it on every path of Dispose/DisposeAsync (directly or through a method of the type that Dispose calls), and must have a Dispose method at all.");
+
+    public static readonly DiagnosticDescriptor PAT007_BorrowedValueReleased = Create(
+        "PAT007",
+        "Borrowed value released",
+        "'{0}' is borrowed, so this method must not release it; mark it [Owns] if it takes ownership",
+        DiagnosticSeverity.Warning,
+        "Unannotated parameters and non-[Owns] fields are borrows: the caller or another object still owns them and will release them again.");
+
+    public static readonly DiagnosticDescriptor PAT008_OwnershipDiscarded = Create(
+        "PAT008",
+        "Ownership discarded",
+        "The owned value from '{0}' is discarded without being released",
+        DiagnosticSeverity.Warning,
+        "The result of an owned-returning call is ignored, used once as a temporary, or passed to a parameter that only borrows it, so nothing releases it. Keep it in a 'using' variable.");
+
     public static readonly DiagnosticDescriptor PAT009_MoveOutOfUsing = Create(
         "PAT009",
         "Move out of a using variable",

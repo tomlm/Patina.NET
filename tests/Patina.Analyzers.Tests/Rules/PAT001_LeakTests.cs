@@ -326,6 +326,8 @@ public class PAT001_LeakTests
 
         [Owns] Stream? _field;
 
+        public void Dispose() => _field?.Dispose();
+
         void Transfers(string p)
         {
             var a = File.OpenRead(p);

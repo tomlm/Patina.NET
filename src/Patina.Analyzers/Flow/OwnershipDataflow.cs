@@ -34,10 +34,12 @@ internal static class OwnershipDataflow
         OwnershipModel model,
         bool trackAllDisposables,
         CaptureAnalysis captured,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<ISymbol>? ownedMembers = null,
+        IParameterSymbol? assumeTrue = null)
     {
         var events = new FlowEvents();
-        AnalyzeGraph(graph, function, model, trackAllDisposables, captured, events, cancellationToken);
+        AnalyzeGraph(graph, function, model, trackAllDisposables, captured, events, cancellationToken, ownedMembers, assumeTrue);
         return events;
     }
 
@@ -48,11 +50,13 @@ internal static class OwnershipDataflow
         bool trackAllDisposables,
         CaptureAnalysis captured,
         FlowEvents events,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<ISymbol>? ownedMembers = null,
+        IParameterSymbol? assumeTrue = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var context = new FunctionContext(model, trackAllDisposables, function, graph, captured);
+        var context = new FunctionContext(model, trackAllDisposables, function, graph, captured, ownedMembers, assumeTrue);
         if (context.VariableCount > 0)
         {
             new Solver(context, cancellationToken).Run(events);
@@ -109,6 +113,7 @@ internal static class OwnershipDataflow
         private readonly Dictionary<FlowKey, FlowState> _inStates = new();
         private readonly Queue<FlowKey> _worklist = new();
         private readonly HashSet<FlowKey> _queued = new();
+        private readonly Dictionary<FlowKey, FlowState> _exitEdges = new();
         private readonly Dictionary<int, List<int>> _handlersByTryStart = new();
 
         public Solver(FunctionContext context, CancellationToken cancellationToken)
@@ -157,7 +162,7 @@ internal static class OwnershipDataflow
             {
                 if (reporting)
                 {
-                    _transfer.ApplyExit(input, events!);
+                    _transfer.ApplyExit(input, events!, MemberExitState());
                 }
 
                 return;
@@ -179,7 +184,7 @@ internal static class OwnershipDataflow
                         ControlFlowBranchSemantics.Throw => RootRole.Throw,
                         _ => RootRole.Use,
                     }
-                    : RootRole.Use;
+                    : RootRole.Condition;
                 _transfer.Apply(branchValue, state, events, role);
             }
 
@@ -192,16 +197,23 @@ internal static class OwnershipDataflow
             {
                 var takenWhen = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
 
-                // A constant condition ('while (true)') has only one real successor.
-                if (condition.ConstantValue is { HasValue: true, Value: bool constant })
+                // A constant condition ('while (true)', or 'disposing' in Dispose(bool)) has one real successor.
+                if (TryGetConstantCondition(condition, out var constant))
                 {
                     Follow(block, constant == takenWhen ? conditional : fallThrough, key.Continuation, state);
                     return;
                 }
 
+                if (_context.HasMembers && MentionsDisposedFlag(condition))
+                {
+                    state[_context.GuardSlot] |= OwnState.Live;
+                }
+
                 var whenConditional = state.Clone();
                 OwnershipTransfer.RefineNullCheck(_context, condition, takenWhen, whenConditional);
                 OwnershipTransfer.RefineNullCheck(_context, condition, !takenWhen, state);
+                OwnershipTransfer.RefineOwnershipTransfer(_context, condition, takenWhen, whenConditional);
+                OwnershipTransfer.RefineOwnershipTransfer(_context, condition, !takenWhen, state);
                 Follow(block, conditional, key.Continuation, whenConditional);
             }
 
@@ -232,7 +244,7 @@ internal static class OwnershipDataflow
                     }
                     else if (continuation.Destination is { } resume)
                     {
-                        Propagate(new FlowKey(resume.Ordinal, continuation.Outer), state);
+                        PropagateEdge(source, continuation, new FlowKey(resume.Ordinal, continuation.Outer), state);
                     }
 
                     return;
@@ -251,8 +263,59 @@ internal static class OwnershipDataflow
             }
             else if (branch.Destination is { } destination)
             {
-                Propagate(new FlowKey(destination.Ordinal, continuation), state);
+                PropagateEdge(source, continuation, new FlowKey(destination.Ordinal, continuation), state);
             }
+        }
+
+        /// <summary>Propagates along an edge, remembering each edge into the exit block separately.</summary>
+        private void PropagateEdge(BasicBlock source, Continuation? sourceContinuation, FlowKey key, FlowState state)
+        {
+            if (_graph.Blocks[key.Ordinal].Kind == BasicBlockKind.Exit && _context.HasMembers)
+            {
+                var edge = new FlowKey(source.Ordinal, sourceContinuation);
+                if (_exitEdges.TryGetValue(edge, out var existing))
+                {
+                    existing.JoinFrom(state);
+                }
+                else
+                {
+                    _exitEdges.Add(edge, state.Clone());
+                }
+            }
+
+            Propagate(key, state);
+        }
+
+        /// <summary>
+        /// The state of the <c>[Owns]</c> members at Dispose exit, ignoring guard paths: a path that branched on
+        /// a "disposed" flag and leaves without releasing or handing off any member (<c>if (_disposed) return;</c>).
+        /// </summary>
+        private FlowState? MemberExitState()
+        {
+            if (!_context.HasMembers || _exitEdges.Count == 0)
+            {
+                return null;
+            }
+
+            FlowState? kept = null;
+            FlowState? all = null;
+            foreach (var edge in _exitEdges.Values)
+            {
+                (all ??= new FlowState(edge.Count)).JoinFrom(edge);
+                var acted = false;
+                for (var i = 0; i < _context.VariableCount && !acted; i++)
+                {
+                    acted = _context.IsMember(i) && (edge[i] & (OwnState.Released | OwnState.Moved | OwnState.Escaped)) != 0;
+                }
+
+                var guard = !acted && (edge[_context.GuardSlot] & OwnState.Live) != 0;
+                if (!guard)
+                {
+                    (kept ??= new FlowState(edge.Count)).JoinFrom(edge);
+                }
+            }
+
+            return kept ?? all;
         }
 
         private void Propagate(FlowKey key, FlowState state)
@@ -273,6 +336,53 @@ internal static class OwnershipDataflow
             {
                 _worklist.Enqueue(key);
             }
+        }
+
+        private static bool MentionsDisposedFlag(IOperation condition)
+        {
+            foreach (var operation in OperationHelpers.DescendantsAndSelf(condition))
+            {
+                var name = operation switch
+                {
+                    IFieldReferenceOperation field => field.Field.Name,
+                    IPropertyReferenceOperation property => property.Property.Name,
+                    _ => null,
+                };
+
+                if (name is not null && name.IndexOf("disposed", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryGetConstantCondition(IOperation condition, out bool value)
+        {
+            var negated = false;
+            var operation = OperationHelpers.Unwrap(condition);
+            while (operation is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not)
+            {
+                negated = !negated;
+                operation = OperationHelpers.Unwrap(not.Operand);
+            }
+
+            if (operation is { ConstantValue: { HasValue: true, Value: bool constant } })
+            {
+                value = constant ^ negated;
+                return true;
+            }
+
+            if (operation is IParameterReferenceOperation parameter
+                && SymbolEqualityComparer.Default.Equals(parameter.Parameter, _context.AssumeTrue))
+            {
+                value = !negated;
+                return true;
+            }
+
+            value = false;
+            return false;
         }
 
         private static bool IsInFinally(BasicBlock block)

@@ -1,0 +1,180 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+using Patina.Analyzers.Flow;
+using Patina.Analyzers.Model;
+
+namespace Patina.Analyzers.Rules;
+
+/// <summary>
+/// Rules for freshly produced owned values that never reach a local (locals are judged by the dataflow):
+/// PAT005 when one is stored straight into unowned storage (<c>_cache.Add(File.OpenRead(path))</c>, a field
+/// initializer), and PAT008 when one is discarded (an expression statement, <c>_ =</c>, a temporary that is
+/// only borrowed).
+/// </summary>
+internal static class ProducerRules
+{
+    public static void AnalyzeProducer(OperationAnalysisContext context, OwnershipModel model, bool trackAll)
+    {
+        var producer = context.Operation;
+        if (Producers.Classify(model, trackAll, producer) == ReturnOwnership.Borrowed)
+        {
+            return;
+        }
+
+        var (verdict, destination) = Judge(model, trackAll, producer);
+        switch (verdict)
+        {
+            case Verdict.Escapes:
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.PAT005_EscapesToUnownedStorage,
+                    producer.Syntax.GetLocation(),
+                    Abbreviate(producer.Syntax.ToString()),
+                    destination));
+                break;
+
+            case Verdict.Discarded:
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.PAT008_OwnershipDiscarded,
+                    producer.Syntax.GetLocation(),
+                    Abbreviate(producer.Syntax.ToString())));
+                break;
+        }
+    }
+
+    private enum Verdict
+    {
+        Fine,
+        Escapes,
+        Discarded,
+    }
+
+    private static (Verdict Verdict, string Destination) Judge(OwnershipModel model, bool trackAll, IOperation producer)
+    {
+        var child = producer;
+        var parent = producer.Parent;
+        while (parent is IConversionOperation { Conversion.IsUserDefined: false } or IParenthesizedOperation or ICoalesceOperation
+               || (parent is IConditionalOperation conditional && conditional.Condition != child))
+        {
+            child = parent;
+            parent = parent.Parent;
+        }
+
+        string description;
+        switch (parent)
+        {
+            case IExpressionStatementOperation:
+                return (Verdict.Discarded, string.Empty);
+
+            case ISimpleAssignmentOperation assignment when assignment.Value == child:
+                if (assignment.Target is IDiscardOperation)
+                {
+                    return (Verdict.Discarded, string.Empty);
+                }
+
+                return Storage.Classify(assignment.Target, model, out description) == StoreKind.Unowned
+                    ? (Verdict.Escapes, description)
+                    : (Verdict.Fine, string.Empty);
+
+            case IFieldInitializerOperation initializer:
+                foreach (var field in initializer.InitializedFields)
+                {
+                    if (Storage.ClassifyField(field, model, out description) == StoreKind.Unowned)
+                    {
+                        return (Verdict.Escapes, description);
+                    }
+                }
+
+                return (Verdict.Fine, string.Empty);
+
+            case IPropertyInitializerOperation initializer:
+                foreach (var property in initializer.InitializedProperties)
+                {
+                    if (Storage.ClassifyProperty(property, model, out description) == StoreKind.Unowned)
+                    {
+                        return (Verdict.Escapes, description);
+                    }
+                }
+
+                return (Verdict.Fine, string.Empty);
+
+            case IArgumentOperation argument:
+                return JudgeArgument(model, trackAll, argument);
+
+            case IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: false } }:
+                return (Verdict.Escapes, "an array element");
+
+            // A temporary used once and dropped: File.OpenRead(p).CopyTo(target), File.OpenRead(p).Length.
+            case IInvocationOperation invocation when invocation.Instance == child:
+                var releases = model.GetMethodOwnership(invocation.TargetMethod, trackAll).ReleasesReceiver;
+                var fluent = invocation.Type is { } returned && child.Type is { } receiver
+                             && (SymbolEqualityComparer.Default.Equals(returned, receiver) || InheritsFrom(receiver, returned));
+                return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);
+
+            case IPropertyReferenceOperation property when property.Instance == child:
+            case IFieldReferenceOperation field when field.Instance == child:
+                return (Verdict.Discarded, string.Empty);
+
+            default:
+                return (Verdict.Fine, string.Empty);
+        }
+    }
+
+    private static (Verdict Verdict, string Destination) JudgeArgument(OwnershipModel model, bool trackAll, IArgumentOperation argument)
+    {
+        if (argument.Parameter is not { } parameter || argument.Parent is null)
+        {
+            return (Verdict.Fine, string.Empty);
+        }
+
+        if (argument.Parent is IInvocationOperation helper && OwnershipModel.GetOwnHelper(helper.TargetMethod) != OwnHelper.None)
+        {
+            return (Verdict.Fine, string.Empty); // Own.Move/Escape/Forget decide
+        }
+
+        if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method)
+        {
+            return (Verdict.Fine, string.Empty);
+        }
+
+        if (model.IsCollectionStore(parameter))
+        {
+            return (Verdict.Escapes, "a collection");
+        }
+
+        var ownership = model.GetMethodOwnership(method, trackAll);
+        switch (ownership.GetParameter(parameter.Ordinal).Kind)
+        {
+            case ParameterOwnershipKind.Borrows:
+                // Generic parameters (Task.FromResult) and params arrays may store the value: stay silent.
+                if (parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter || parameter.IsParams || ownership.TransferredIf.HasValue)
+                {
+                    return (Verdict.Fine, string.Empty);
+                }
+
+                return (Verdict.Discarded, string.Empty);
+
+            default:
+                return (Verdict.Fine, string.Empty);
+        }
+    }
+
+    private static bool InheritsFrom(ITypeSymbol type, ITypeSymbol baseType)
+    {
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string Abbreviate(string text)
+    {
+        text = string.Join(" ", text.Split(new[] { ' ', '\t', '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries));
+        return text.Length <= 48 ? text : text.Substring(0, 45) + "...";
+    }
+}

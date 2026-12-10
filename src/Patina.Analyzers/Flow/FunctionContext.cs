@@ -19,15 +19,38 @@ internal sealed class FunctionContext
     private readonly HashSet<CaptureId> _capturesInProgress = new();
 
     private readonly CaptureAnalysis _captures;
+    private readonly int _memberCount;
     private bool[] _usingVariables = System.Array.Empty<bool>();
 
-    public FunctionContext(OwnershipModel model, bool trackAllDisposables, ISymbol function, ControlFlowGraph graph, CaptureAnalysis captures)
+    /// <param name="ownedMembers">
+    /// <c>[Owns]</c> fields and properties of the containing type to track through this body (a Dispose
+    /// method): they start Live, and any still Live at exit are not released on every path (PAT006).
+    /// </param>
+    /// <param name="assumeTrue">A boolean parameter assumed true, such as <c>disposing</c> in <c>Dispose(bool)</c>.</param>
+    public FunctionContext(
+        OwnershipModel model,
+        bool trackAllDisposables,
+        ISymbol function,
+        ControlFlowGraph graph,
+        CaptureAnalysis captures,
+        IReadOnlyList<ISymbol>? ownedMembers = null,
+        IParameterSymbol? assumeTrue = null)
     {
         Model = model;
         TrackAllDisposables = trackAllDisposables;
         Function = function;
         Graph = graph;
+        AssumeTrue = assumeTrue;
         _captures = captures;
+        if (ownedMembers is not null)
+        {
+            foreach (var member in ownedMembers)
+            {
+                AddVariable(member.OriginalDefinition);
+            }
+        }
+
+        _memberCount = _variables.Count;
         Initialize();
         _usingVariables = new bool[_variables.Count];
         for (var i = 0; i < _variables.Count; i++)
@@ -48,13 +71,29 @@ internal sealed class FunctionContext
 
     public ISymbol GetVariable(int index) => _variables[index];
 
+    /// <summary>A boolean parameter whose tests are treated as constant true.</summary>
+    public IParameterSymbol? AssumeTrue { get; }
+
+    /// <summary>Whether the variable is an <c>[Owns]</c> member of the containing type rather than a local.</summary>
+    public bool IsMember(int index) => index < _memberCount;
+
+    /// <summary>Whether any <c>[Owns]</c> members are tracked through this body.</summary>
+    public bool HasMembers => _memberCount > 0;
+
+    /// <summary>
+    /// The state slot (after the variables) that is Live on paths that branched on a member named like
+    /// <c>_disposed</c>/<c>IsDisposed</c>. Only present when <see cref="HasMembers"/>.
+    /// </summary>
+    public int GuardSlot => _variables.Count;
+
     /// <summary>The initial state at function entry: <c>[Owns]</c> parameters are Live, everything else Unassigned.</summary>
     public FlowState CreateEntryState()
     {
-        var state = new FlowState(_variables.Count);
+        // With members, one extra slot records whether the path branched on a "disposed" flag (see GuardSlot).
+        var state = new FlowState(_variables.Count + (HasMembers ? 1 : 0));
         for (var i = 0; i < _variables.Count; i++)
         {
-            state[i] = _variables[i] is IParameterSymbol parameter && OwnershipModel.IsOwnsParameter(parameter)
+            state[i] = IsMember(i) || (_variables[i] is IParameterSymbol parameter && OwnershipModel.IsOwnsParameter(parameter))
                 ? OwnState.Live
                 : OwnState.Unassigned;
         }
@@ -74,6 +113,9 @@ internal sealed class FunctionContext
                 return _variableIndex.TryGetValue(parameter.Parameter, out var parameterIndex) ? parameterIndex : -1;
             case IFlowCaptureReferenceOperation capture:
                 return GetCaptureInfo(capture.Id).Variable;
+            case IFieldReferenceOperation or IPropertyReferenceOperation when _memberCount > 0:
+                var member = GetThisMember(operation);
+                return member is not null && _variableIndex.TryGetValue(member, out var memberIndex) ? memberIndex : -1;
             default:
                 return -1;
         }
@@ -262,6 +304,15 @@ internal sealed class FunctionContext
             _ => false,
         };
 
+    /// <summary>A field or (non-indexer) property of <c>this</c>, as its original definition.</summary>
+    public static ISymbol? GetThisMember(IOperation? operation)
+        => OperationHelpers.Unwrap(operation) switch
+        {
+            IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field => field.Field.OriginalDefinition,
+            IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Arguments.Length: 0 } property => property.Property.OriginalDefinition,
+            _ => null,
+        };
+
     private static ISymbol? GetAssignableSymbol(IOperation target)
         => target switch
         {
@@ -282,7 +333,7 @@ internal sealed class FunctionContext
     /// <summary>The symbol written by an assignment target, if it is a tracked variable of this function.</summary>
     public int ResolveAssignmentTarget(IOperation target)
     {
-        var symbol = GetAssignableSymbol(target);
+        var symbol = GetAssignableSymbol(target) ?? (_memberCount > 0 ? GetThisMember(target) : null);
         return symbol is not null && _variableIndex.TryGetValue(symbol, out var index) ? index : -1;
     }
 
