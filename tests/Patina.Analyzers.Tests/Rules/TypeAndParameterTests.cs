@@ -336,17 +336,14 @@ public class PAT008_OwnershipDiscardedTests
         """));
 }
 
-public class OwnershipTransferredIfTests
+public class OwnsWhenTests
 {
     private const string Registry = """
         sealed class Registry
         {
-            [OwnershipTransferredIf(true)]
-            public bool TryAdd([Owns] Stream s)
-            {
-                Own.Escape(s);
-                return true;
-            }
+            public bool TryAdd([OwnsWhen(true)] Stream s) => true;
+            public bool TryReject([OwnsWhen(false)] Stream s) => false;
+            public bool TryOwnBoth([OwnsWhen(true)] Stream a, [OwnsWhen(true)] Stream b) => true;
         }
 
         """;
@@ -388,6 +385,31 @@ public class OwnershipTransferredIfTests
         {
             var s = File.OpenRead(p);
             var added = r.TryAdd(s);
+        }
+
+        void FalseMeansOwned(Registry r, string p)
+        {
+            var s = File.OpenRead(p);
+            if (r.TryReject(s))
+            {
+                s.Dispose(); // returned true: still ours
+            }
+        }
+
+        void EveryOwnsWhenArgumentMoves(Registry r, string p)
+        {
+            var a = File.OpenRead(p);
+            var b = File.OpenRead(p);
+            if (!r.TryOwnBoth(a, b))
+            {
+                a.Dispose();
+                b.Dispose();
+            }
+        }
+
+        void Releasing_An_OwnsWhen_Parameter_Is_Not_A_Borrow_Violation([OwnsWhen(true)] Stream s)
+        {
+            s.Dispose();
         }
         """));
 }

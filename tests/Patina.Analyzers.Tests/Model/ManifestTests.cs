@@ -75,12 +75,16 @@ public class ManifestTests
             M:My.Wrapper.#ctor(System.IO.Stream,System.Int32,System.Boolean) arg0=owns-if:owns arg1=borrows
             M:My.Conn.Shutdown this=releases
             M:My.Factory.Make returns=owned
+            M:My.Queue.TryEnqueue(System.IO.Stream) arg0=owns-when:true
             """);
         var errors = new List<ManifestError>();
         var entries = OwnershipManifest.Parse(text, "test.patina.txt", errors).ToDictionary(e => e.Id);
 
         Assert.Empty(errors);
-        Assert.Equal(7, entries.Count);
+        Assert.Equal(8, entries.Count);
+        var ownsWhen = entries["M:My.Queue.TryEnqueue(System.IO.Stream)"].Arguments[0];
+        Assert.Equal(ParameterOwnershipKind.OwnsWhen, ownsWhen.Kind);
+        Assert.True(ownsWhen.WhenReturns);
         Assert.True(entries["T:My.Handle"].Tracked);
         Assert.Equal(ReturnOwnership.Rental, entries["M:My.Pool.Get(System.Int32)"].Returns);
         Assert.Equal(ParameterOwnershipKind.ReleasesRental, entries["M:My.Pool.Put(System.Byte[])"].Arguments[0].Kind);

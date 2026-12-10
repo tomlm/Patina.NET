@@ -35,6 +35,9 @@ internal enum ParameterOwnershipKind : byte
 
     /// <summary>Ownership moves only if the named boolean argument is <see langword="true"/>.</summary>
     OwnsIf,
+
+    /// <summary>Ownership moves only when the method returns <see cref="ParameterOwnership.WhenReturns"/> (<c>[OwnsWhen(bool)]</c>).</summary>
+    OwnsWhen,
 }
 
 /// <summary>Ownership behavior of one parameter.</summary>
@@ -42,10 +45,11 @@ internal readonly struct ParameterOwnership
 {
     public static readonly ParameterOwnership Borrows = new(ParameterOwnershipKind.Borrows);
 
-    public ParameterOwnership(ParameterOwnershipKind kind, string? conditionParameter = null)
+    public ParameterOwnership(ParameterOwnershipKind kind, string? conditionParameter = null, bool whenReturns = false)
     {
         Kind = kind;
         ConditionParameter = conditionParameter;
+        WhenReturns = whenReturns;
     }
 
     public ParameterOwnershipKind Kind { get; }
@@ -53,7 +57,11 @@ internal readonly struct ParameterOwnership
     /// <summary>For <see cref="ParameterOwnershipKind.OwnsUnless"/> and <see cref="ParameterOwnershipKind.OwnsIf"/>, the controlling parameter.</summary>
     public string? ConditionParameter { get; }
 
-    public override string ToString() => ConditionParameter is null ? Kind.ToString() : $"{Kind}:{ConditionParameter}";
+    /// <summary>For <see cref="ParameterOwnershipKind.OwnsWhen"/>, the return value that means ownership moved.</summary>
+    public bool WhenReturns { get; }
+
+    public override string ToString()
+        => Kind == ParameterOwnershipKind.OwnsWhen ? $"{Kind}:{WhenReturns}" : ConditionParameter is null ? Kind.ToString() : $"{Kind}:{ConditionParameter}";
 }
 
 /// <summary>The resolved ownership behavior of a method, from attributes, the manifest, and default conventions.</summary>
@@ -63,14 +71,12 @@ internal sealed class MethodOwnership
         ReturnOwnership returns,
         bool returnIsAwaited,
         bool releasesReceiver,
-        ImmutableArray<ParameterOwnership> parameters,
-        bool? transferredIf)
+        ImmutableArray<ParameterOwnership> parameters)
     {
         Returns = returns;
         ReturnIsAwaited = returnIsAwaited;
         ReleasesReceiver = releasesReceiver;
         Parameters = parameters;
-        TransferredIf = transferredIf;
     }
 
     /// <summary>Ownership of the returned value.</summary>
@@ -87,9 +93,6 @@ internal sealed class MethodOwnership
 
     /// <summary>Per-parameter ownership, indexed by parameter ordinal.</summary>
     public ImmutableArray<ParameterOwnership> Parameters { get; }
-
-    /// <summary>From <c>[OwnershipTransferredIf(bool)]</c>: the return value that means <c>[Owns]</c> parameters were moved.</summary>
-    public bool? TransferredIf { get; }
 
     public ParameterOwnership GetParameter(int ordinal)
         => ordinal >= 0 && ordinal < Parameters.Length ? Parameters[ordinal] : ParameterOwnership.Borrows;

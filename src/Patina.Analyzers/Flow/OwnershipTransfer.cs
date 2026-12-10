@@ -89,8 +89,8 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
-    /// Along a branch on a <c>[OwnershipTransferredIf(v)]</c> call (<c>if (!queue.TryAdd(s))</c>), the
-    /// <c>[Owns]</c> arguments are moved only on the side where the call returned <c>v</c>.
+    /// Along a branch on a call with <c>[OwnsWhen(v)]</c> parameters (<c>if (!queue.TryAdd(s))</c>), those
+    /// arguments are moved only on the side where the call returned <c>v</c>.
     /// </summary>
     public static void RefineOwnershipTransfer(FunctionContext context, IOperation condition, bool conditionValue, FlowState state)
     {
@@ -108,14 +108,11 @@ internal sealed class OwnershipTransfer
         }
 
         var ownership = context.Model.GetMethodOwnership(invocation.TargetMethod, context.TrackAllDisposables);
-        if (ownership.TransferredIf != value)
-        {
-            return;
-        }
-
         foreach (var argument in invocation.Arguments)
         {
-            if (argument.Parameter is { } parameter && ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Owns)
+            if (argument.Parameter is { } parameter
+                && ownership.GetParameter(parameter.Ordinal) is { Kind: ParameterOwnershipKind.OwnsWhen } conditional
+                && conditional.WhenReturns == value)
             {
                 var variable = context.Resolve(argument.Value);
                 if (variable >= 0)
@@ -496,7 +493,7 @@ internal sealed class OwnershipTransfer
         }
 
         var ownership = _context.Model.GetMethodOwnership(method, _context.TrackAllDisposables);
-        if (ownership.TransferredIf.HasValue && ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Owns)
+        if (ownership.GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.OwnsWhen)
         {
             // Ownership depends on the call's result. Branching directly on it lets the branch decide
             // (RefineOwnershipTransfer); anything else is too indirect to follow, so stay silent.

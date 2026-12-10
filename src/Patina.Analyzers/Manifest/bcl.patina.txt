@@ -4,6 +4,7 @@
 #   T:<type>    tracked=true | false
 #   M:<method>  returns=owned | borrowed | rental
 #               argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
+#                    | owns-when:true|false (ownership moves only when the method returns that value)
 #               this=releases
 # An M: entry without a parameter list applies to every overload of that method.
 # Ownership of a Task<T>/ValueTask<T> return applies to the awaited result.

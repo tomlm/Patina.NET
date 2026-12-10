@@ -67,7 +67,7 @@ public class SnapshotTests
             public partial void Dispose();
         }
 
-        [Owned(GenerateDispose = true)]
+        [Owned(AutoDispose = true)]
         public sealed partial class Derived : Base
         {
             [Owns] readonly Stream _derivedStream = Stream.Null;
@@ -101,7 +101,7 @@ public class SnapshotTests
             public partial ValueTask DisposeAsync();
         }
 
-        [Owned(GenerateDispose = true)]
+        [Owned(AutoDispose = true)]
         public partial class Unsealed
         {
             [Owns] readonly Stream _stream = Stream.Null;

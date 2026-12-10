@@ -113,7 +113,7 @@ The API is a handful of attributes plus one static helper class, all in namespac
 | `[Borrowed]` | parameter, field | Explicit borrow; documents intent and silences inference |
 | `[Releases]` | method | Calling this method releases the receiver (e.g. `Close()`, `Shutdown()`) |
 | `[Releases(nameof(param))]` | method | Calling this method releases the named argument (e.g. a custom pool's `Return`) |
-| `[OwnershipTransferredIf(bool)]` | method | Ownership of an `[Owns]` parameter moves only when the method returns the given bool (try-patterns) |
+| `[OwnsWhen(bool)]` | parameter | Callee takes ownership only when the method returns the given bool (try-patterns), like `[NotNullWhen(true)]` |
 
 ### `Own` helper class
 
@@ -495,7 +495,7 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [ ] Package name: is `Patina` free on NuGet, or do we ship as `Iciclecreek.Patina`?
 - [ ] Should PAT001 default to Warning or Info for `track_all_disposables` mode, where noise is likelier?
 - [ ] Do we infer `[Owns]` for constructor parameters stored directly into `[Owns]` fields, or require the annotation?
-- [ ] How should ownership flow through `out` parameters and try-patterns beyond `[OwnershipTransferredIf]`?
+- [ ] How should ownership flow through `out` parameters and try-patterns beyond `[OwnsWhen]`?
 - [ ] Should the manifest also be loadable from attributes in referenced assemblies, so library authors can ship ownership metadata with their packages?
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression) once Patina has real-world usage data?
 - [ ] Phase 2: is `Shared<T>` needed in the first runtime release, or only `Own<T>`, `OwnArray<T>`, and `Gc<T>`?

@@ -18,5 +18,5 @@ public sealed class OwnedAttribute : Attribute
     /// fields are released in reverse declaration order. Use this instead of declaring
     /// <c>public partial void Dispose();</c>, for example on a type derived from a disposable base.
     /// </summary>
-    public bool GenerateDispose { get; set; }
+    public bool AutoDispose { get; set; }
 }

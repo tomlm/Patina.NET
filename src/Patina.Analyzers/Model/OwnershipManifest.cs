@@ -272,12 +272,14 @@ internal sealed class OwnershipManifest
                     => new ParameterOwnership(ParameterOwnershipKind.OwnsUnless, value.Substring(12)),
                 _ when value.StartsWith("owns-if:", StringComparison.Ordinal) && value.Length > 8
                     => new ParameterOwnership(ParameterOwnershipKind.OwnsIf, value.Substring(8)),
+                "owns-when:true" => new ParameterOwnership(ParameterOwnershipKind.OwnsWhen, whenReturns: true),
+                "owns-when:false" => new ParameterOwnership(ParameterOwnershipKind.OwnsWhen, whenReturns: false),
                 _ => null,
             };
 
             if (ownership is null)
             {
-                return $"Unknown value '{value}' for '{key}'; expected 'owns', 'borrows', 'releases', 'releases-rental', 'owns-unless:<param>', or 'owns-if:<param>'";
+                return $"Unknown value '{value}' for '{key}'; expected 'owns', 'borrows', 'releases', 'releases-rental', 'owns-unless:<param>', 'owns-if:<param>', or 'owns-when:true|false'";
             }
 
             entry.Arguments[ordinal] = ownership.Value;

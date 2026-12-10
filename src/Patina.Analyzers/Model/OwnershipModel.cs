@@ -220,27 +220,7 @@ internal sealed class OwnershipModel
             parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries));
         }
 
-        bool? transferredIf = null;
-        foreach (var candidate in SelfAndOverridden(method))
-        {
-            foreach (var attribute in candidate.GetAttributes())
-            {
-                if (IsPatinaAttribute(attribute, PatinaNames.OwnershipTransferredIf)
-                    && attribute.ConstructorArguments.Length == 1
-                    && attribute.ConstructorArguments[0].Value is bool value)
-                {
-                    transferredIf = value;
-                    break;
-                }
-            }
-
-            if (transferredIf.HasValue)
-            {
-                break;
-            }
-        }
-
-        return new MethodOwnership(returns, awaited && returns != ReturnOwnership.Borrowed, releasesReceiver, parameters.MoveToImmutable(), transferredIf);
+        return new MethodOwnership(returns, awaited && returns != ReturnOwnership.Borrowed, releasesReceiver, parameters.MoveToImmutable());
     }
 
     private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, bool trackAll)
@@ -354,6 +334,16 @@ internal sealed class OwnershipModel
             }
 
             var attributes = candidate.Parameters[parameter.Ordinal].GetAttributes();
+            foreach (var attribute in attributes)
+            {
+                if (IsPatinaAttribute(attribute, PatinaNames.OwnsWhen)
+                    && attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0].Value is bool whenReturns)
+                {
+                    return new ParameterOwnership(ParameterOwnershipKind.OwnsWhen, whenReturns: whenReturns);
+                }
+            }
+
             if (HasPatinaAttribute(attributes, PatinaNames.Owns))
             {
                 return new ParameterOwnership(ParameterOwnershipKind.Owns);
@@ -590,5 +580,5 @@ internal static class PatinaNames
     public const string Borrowed = "BorrowedAttribute";
     public const string Owns = "OwnsAttribute";
     public const string Releases = "ReleasesAttribute";
-    public const string OwnershipTransferredIf = "OwnershipTransferredIfAttribute";
+    public const string OwnsWhen = "OwnsWhenAttribute";
 }

@@ -147,7 +147,7 @@ internal static class ProducerRules
         {
             case ParameterOwnershipKind.Borrows:
                 // Generic parameters (Task.FromResult) and params arrays may store the value: stay silent.
-                if (parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter || parameter.IsParams || ownership.TransferredIf.HasValue)
+                if (parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter || parameter.IsParams)
                 {
                     return (Verdict.Fine, string.Empty);
                 }

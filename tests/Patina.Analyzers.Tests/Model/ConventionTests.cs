@@ -44,7 +44,8 @@ public class ConventionTests
             public void Sink([Owns] Res r, [Borrowed] Res b, Res c) { }
             [Releases] public void Shutdown() { }
             [Releases(nameof(r))] public void Give(Res r) { }
-            [OwnershipTransferredIf(true)] public bool TryAdd([Owns] Res r) => true;
+            public bool TryAdd([OwnsWhen(true)] Res r) => true;
+            public bool TryReject([OwnsWhen(false)] Res r, [Owns] Res always) => false;
         }
 
         public class Holder : IDisposable
@@ -148,12 +149,17 @@ public class ConventionTests
     }
 
     [Fact]
-    public async Task OwnershipTransferredIf()
+    public async Task OwnsWhen()
     {
         var (model, compilation) = await CreateAsync();
-        var tryAdd = model.GetMethodOwnership(Method(compilation, "Factory", "TryAdd"));
-        Assert.True(tryAdd.TransferredIf);
-        Assert.Equal(ParameterOwnershipKind.Owns, tryAdd.GetParameter(0).Kind);
+        var tryAdd = model.GetMethodOwnership(Method(compilation, "Factory", "TryAdd")).GetParameter(0);
+        Assert.Equal(ParameterOwnershipKind.OwnsWhen, tryAdd.Kind);
+        Assert.True(tryAdd.WhenReturns);
+
+        var tryReject = model.GetMethodOwnership(Method(compilation, "Factory", "TryReject"));
+        Assert.Equal(ParameterOwnershipKind.OwnsWhen, tryReject.GetParameter(0).Kind);
+        Assert.False(tryReject.GetParameter(0).WhenReturns);
+        Assert.Equal(ParameterOwnershipKind.Owns, tryReject.GetParameter(1).Kind);
     }
 
     [Fact]

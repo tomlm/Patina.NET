@@ -98,7 +98,7 @@ internal static class Descriptors
         "Generated Dispose cannot be produced",
         "Patina cannot generate {0} for '{1}': {2}",
         DiagnosticSeverity.Error,
-        "A type asked for generated disposal (a partial Dispose/DisposeAsync declaration or [Owned(GenerateDispose = true)]) but is not partial, has no [Owns] fields, or cannot chain to its base type.");
+        "A type asked for generated disposal (a partial Dispose/DisposeAsync declaration or [Owned(AutoDispose = true)]) but is not partial, has no [Owns] fields, or cannot chain to its base type.");
 
     public static readonly DiagnosticDescriptor PAT015_InvalidReleaseMember = Create(
         "PAT015",

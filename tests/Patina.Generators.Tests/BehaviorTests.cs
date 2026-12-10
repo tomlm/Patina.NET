@@ -144,7 +144,7 @@ public class BehaviorTests
                 public partial void Dispose();
             }
 
-            [Owned(GenerateDispose = true)]
+            [Owned(AutoDispose = true)]
             public sealed partial class Derived : Base
             {
                 [Owns] readonly Recorder _d1 = new("d1");

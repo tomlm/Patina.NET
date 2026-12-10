@@ -49,7 +49,7 @@ internal static class DisposeModelBuilder
 
     /// <summary>
     /// Whether the type asks for generated disposal (a bodiless partial Dispose/DisposeAsync, or
-    /// <c>[Owned(GenerateDispose = true)]</c>) and has not written its own Dispose instead.
+    /// <c>[Owned(AutoDispose = true)]</c>) and has not written its own Dispose instead.
     /// </summary>
     public static bool IsGenerationTarget(INamedTypeSymbol type)
     {
@@ -105,7 +105,7 @@ internal static class DisposeModelBuilder
             if (request.PartialDispose is not null)
             {
                 problems?.Add(new GenerationProblem(GenerationProblemKind.CannotGenerate, typeLocation, what, type.Name,
-                    $"base type '{baseType.Name}' is already disposable; use [Owned(GenerateDispose = true)] instead of declaring Dispose"));
+                    $"base type '{baseType.Name}' is already disposable; use [Owned(AutoDispose = true)] instead of declaring Dispose"));
                 return null;
             }
 
@@ -140,10 +140,10 @@ internal static class DisposeModelBuilder
             }
         }
 
-        var generateDispose = request.PartialDispose is not null || request.GenerateAttribute;
+        var generateDispose = request.PartialDispose is not null || request.AutoDispose;
         var generateDisposeAsync = request.PartialDisposeAsync is not null
-                                   || (request.GenerateAttribute && anyAsync && asyncDisposable is not null && (!hasDisposableBase || hasAsyncDisposableBase))
-                                   || (hasAsyncDisposableBase && request.GenerateAttribute);
+                                   || (request.AutoDispose && anyAsync && asyncDisposable is not null && (!hasDisposableBase || hasAsyncDisposableBase))
+                                   || (hasAsyncDisposableBase && request.AutoDispose);
 
         if (generateDisposeAsync && hasDisposableBase && !hasAsyncDisposableBase)
         {
@@ -203,11 +203,11 @@ internal static class DisposeModelBuilder
 
     private readonly struct Request
     {
-        public Request(IMethodSymbol? partialDispose, IMethodSymbol? partialDisposeAsync, bool generateAttribute, bool userWroteDispose)
+        public Request(IMethodSymbol? partialDispose, IMethodSymbol? partialDisposeAsync, bool autoDispose, bool userWroteDispose)
         {
             PartialDispose = partialDispose;
             PartialDisposeAsync = partialDisposeAsync;
-            GenerateAttribute = generateAttribute;
+            AutoDispose = autoDispose;
             UserWroteDispose = userWroteDispose;
         }
 
@@ -215,11 +215,12 @@ internal static class DisposeModelBuilder
 
         public IMethodSymbol? PartialDisposeAsync { get; }
 
-        public bool GenerateAttribute { get; }
+        /// <summary><c>[Owned(AutoDispose = true)]</c>.</summary>
+        public bool AutoDispose { get; }
 
         public bool UserWroteDispose { get; }
 
-        public bool Requested => PartialDispose is not null || PartialDisposeAsync is not null || GenerateAttribute;
+        public bool Requested => PartialDispose is not null || PartialDisposeAsync is not null || AutoDispose;
     }
 
     private static Request GetRequest(INamedTypeSymbol type)
@@ -258,22 +259,22 @@ internal static class DisposeModelBuilder
             }
         }
 
-        var generateAttribute = false;
+        var autoDispose = false;
         foreach (var attribute in type.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "OwnedAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } })
             {
                 foreach (var argument in attribute.NamedArguments)
                 {
-                    if (argument.Key == "GenerateDispose" && argument.Value.Value is true)
+                    if (argument.Key == "AutoDispose" && argument.Value.Value is true)
                     {
-                        generateAttribute = true;
+                        autoDispose = true;
                     }
                 }
             }
         }
 
-        return new Request(partialDispose, partialDisposeAsync, generateAttribute, userWrote);
+        return new Request(partialDispose, partialDisposeAsync, autoDispose, userWrote);
     }
 
     private static bool IsBodilessPartialDefinition(IMethodSymbol method)

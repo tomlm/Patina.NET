@@ -1,42 +1,6 @@
 # Patina.NET
 
-**Compile-time ownership checking for .NET.** Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: disposables, pooled buffers, and native memory. It keeps the garbage collector and the whole NuGet ecosystem. It only adds the checks.
-
-The name is the joke and the pitch: a patina is the protective layer metal grows that is *not* rust.
-
-```csharp
-void Process(string path)
-{
-    var s = File.OpenRead(path);   // PAT001: 's' may leak: the value it owns is not released,
-    if (s.Length == 0) return;     //         moved, or returned on every path
-    s.Dispose();
-}
-```
-
-> **Status: pre-release (0.1.0, not yet on nuget.org).** The ownership analysis, fifteen rules, and generated
-> destruction are implemented and tested. Pool-identity checking (PAT011), code fixes, and per-rule docs are
-> next. See [Roadmap](#roadmap).
-
----
-
-## Contents
-
-- [Why Patina](#why-patina)
-- [How it works](#how-it-works)
-- [Quick start](#quick-start)
-- [Features](#features)
-- [Examples](#examples)
-- [Generated destruction](#generated-destruction)
-- [Annotations](#annotations)
-- [What is tracked](#what-is-tracked)
-- [Diagnostics](#diagnostics)
-- [Configuration](#configuration)
-- [Ownership manifest](#ownership-manifest)
-- [Design principles and limits](#design-principles-and-limits)
-- [Building from source](#building-from-source)
-- [Roadmap](#roadmap)
-- [Prior art](#prior-art)
-- [License](#license)
+**Compile-time ownership checking for .NET.** Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
 
 ---
 
@@ -56,10 +20,10 @@ Every tracked value has **exactly one owner** at a time; everyone else only **bo
 
 | Term | Meaning | C# surface |
 | --- | --- | --- |
-| Owner | The one local, field, or parameter responsible for releasing the value | `using var`, `[Owns]` field, `[Owns]` parameter |
-| Borrow | Temporary use that must not release or keep the value | any unannotated parameter |
-| Move | Transfer of ownership; the source is dead afterward | `Own.Move(x)`, passing to an `[Owns]` parameter, `return x` |
-| Release | Ends the lifetime | `Dispose`, `DisposeAsync`, `ArrayPool.Return`, `NativeMemory.Free`, `[Releases]` methods |
+| **Owner** | The one local, field, or parameter responsible for releasing the value | `using var`, `[Owns]` field, `[Owns]` parameter |
+| **Borrow** | Temporary use that must not release or keep the value | any unannotated parameter |
+| **Move** | Transfer of ownership; the source is dead afterward | `Own.Move(x)`, passing to an `[Owns]` parameter, `return x` |
+| **Release** | Ends the lifetime | `Dispose`, `DisposeAsync`, `ArrayPool.Return`, `NativeMemory.Free`, `[Releases]` methods |
 
 Under the hood, Patina runs a flow-sensitive dataflow analysis over Roslyn's control-flow graph for every method, lambda, and local function. It follows each owned variable through the states *Unassigned, Live, Moved, Released, Escaped*. States combine at control-flow joins, so Patina can tell "definitely used after release" (an error) from "possibly used after release" (a warning). Behavior of library code comes from annotations and an ownership manifest, never from analyzing other assemblies' IL.
 
@@ -73,7 +37,7 @@ One package gives you everything:
 
 | Part | Where it goes | What it does |
 | --- | --- | --- |
-| `Patina.Annotations.dll` | `lib/netstandard2.0` | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnershipTransferredIf]`, and the `Own` helper. No dependencies. |
+| `Patina.Annotations.dll` | `lib/netstandard2.0` | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. |
 | `Patina.Analyzers.dll` | `analyzers/dotnet/cs` | The ownership analysis and all rules |
 | `Patina.Generators.dll` | `analyzers/dotnet/cs` | Generates `Dispose`/`DisposeAsync` from `[Owns]` fields |
 
@@ -91,7 +55,7 @@ Build your project. Common BCL resources (streams, readers and writers, sockets,
 - **Borrow checking**: releasing a value you only borrowed is reported.
 - **Discarded ownership**: `File.OpenRead(p).CopyTo(dest)`, `_ = CreateThing()`, and fire-and-forget timers.
 - **Moves you can see**: implicit aliasing (`var b = a;`), moves out of `using` scopes, and moves repeated inside loops.
-- **Try-patterns**: `[OwnershipTransferredIf(true)] bool TryAdd([Owns] Stream s)` moves ownership only on the success branch.
+- **Try-patterns**: `bool TryAdd([OwnsWhen(true)] Stream s)` moves ownership only on the success branch, like `[NotNullWhen(true)]` for nullability.
 - **Pools and native memory**: `ArrayPool<T>`, `MemoryPool<T>`, `NativeMemory`, and `Marshal` allocation are first-class.
 - **Generated destruction**: write `public partial void Dispose();` and Patina writes the body from your `[Owns]` fields. It releases them in reverse declaration order, is idempotent, and is AOT safe.
 - **Extensible**: teach Patina about any library with a one-line-per-API manifest file.
@@ -206,8 +170,7 @@ File.OpenRead(path).CopyTo(destination);         // PAT008: discarded without be
 ```csharp
 sealed class Registry
 {
-    [OwnershipTransferredIf(true)]
-    public bool TryAdd([Owns] Stream stream) { /* keeps it on success */ }
+    public bool TryAdd([OwnsWhen(true)] Stream stream) { /* keeps it on success */ }
 }
 
 var s = File.OpenRead(path);
@@ -234,7 +197,7 @@ sealed class Connection : IDisposable
 }
 ```
 
-## Generated destruction
+## Generated dispose
 
 Declare the method and let Patina write it, like Rust's generated `Drop`:
 
@@ -279,7 +242,7 @@ partial class PtySession
 | --- | --- |
 | `public partial void Dispose();` | `Dispose` |
 | `public partial ValueTask DisposeAsync();` | `DisposeAsync`. Async-disposable fields are awaited and the rest disposed, then `GC.SuppressFinalize(this)`. |
-| `[Owned(GenerateDispose = true)]` | `Dispose`, plus `DisposeAsync` when a field is async-disposable, and the matching interfaces. Use this on types derived from a disposable base. |
+| `[Owned(AutoDispose = true)]` | `Dispose`, plus `DisposeAsync` when a field is async-disposable, and the matching interfaces. Use this on types derived from a disposable base. |
 | Your own `Dispose` body | Nothing. PAT006 checks your code instead. |
 
 - **Order:** `[Owns]` fields are released in reverse declaration order, after `OnDisposing()`. Across partial files, order is by file path, then position.
@@ -307,7 +270,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | Attribute | Targets | Meaning |
 | --- | --- | --- |
 | `[Owned]` | class, struct, interface | Values of this type are tracked |
-| `[Owned(GenerateDispose = true)]` | partial class or struct | Generate disposal from `[Owns]` fields |
+| `[Owned(AutoDispose = true)]` | partial class or struct | Generate disposal from `[Owns]` fields |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
@@ -316,7 +279,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Borrowed]` | parameter, field | Explicit borrow; documents intent |
 | `[Releases]` | method | Calling it releases the receiver (`Close()`, `Shutdown()`) |
 | `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
-| `[OwnershipTransferredIf(bool)]` | method | `[Owns]` parameters move only when the method returns that value |
+| `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns) |
 
 ```csharp
 public static class Own
@@ -398,7 +361,7 @@ Each line is a documentation comment ID followed by facts:
 
 ```text
 # returns=owned | borrowed | rental
-# argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
+# argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param> | owns-when:true|false
 # this=releases
 # tracked=true | false
 T:MyLib.Handle tracked=true
