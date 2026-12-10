@@ -416,6 +416,10 @@ docs/
 - **Pools (PAT011):** remember which pool each rental came from, and report returns to a different pool.
 - **Code fixes:** add `using`, wrap in `try`/`finally`, add the release to `Dispose`, implement `IDisposable`, mark a field or parameter `[Owns]`, and insert `Own.Move`. All with Fix All support.
 - **Docs:** one page per rule under `docs/rules/`, linked from each diagnostic.
+- **`patina` CLI (manifest bootstrapper):** a `dotnet tool` that reads a compiled library's IL and drafts a `*.patina.txt`
+  manifest for it. It infers owning constructors, `leaveOpen`-style conditions, owned versus borrowed returns, release
+  methods, and which types hold real resources, with an evidence comment on every line for human review. It will be
+  benchmarked against the hand-written BCL manifest.
 - **Phase 2, Patina.Runtime:** GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
 The full design is in the [design document](https://github.com/tomlm/Patina.NET/blob/main/docs/Design%20Document.md).
