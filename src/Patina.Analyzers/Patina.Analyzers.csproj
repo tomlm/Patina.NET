@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Patina.Analyzers.Tests" />
+    <InternalsVisibleTo Include="Patina.CodeFixes" />
   </ItemGroup>
 
 </Project>

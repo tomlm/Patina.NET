@@ -7,6 +7,18 @@ internal static class Descriptors
 {
     public const string Category = "Ownership";
 
+    /// <summary>PAT001 property: "true" when the value is moved or handed off on some path (prefer try/finally to 'using').</summary>
+    public const string MovedProperty = "Patina.Moved";
+
+    /// <summary>PAT001 property: "true" for a leak at function exit (the location is the declaration).</summary>
+    public const string ExitProperty = "Patina.Exit";
+
+    /// <summary>PAT004 property: "true" when the value was released on every path (removing this release is safe).</summary>
+    public const string DefiniteProperty = "Patina.Definite";
+
+    /// <summary>PAT006 property: the Dispose entry point that misses the member, or absent when the type has none.</summary>
+    public const string EntryProperty = "Patina.Entry";
+
     private const string HelpRoot = "https://github.com/tomlm/Patina.NET/blob/main/docs/rules/";
 
     public static readonly DiagnosticDescriptor PAT001_MayLeak = Create(

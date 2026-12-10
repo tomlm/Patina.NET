@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Patina.Analyzers.Flow;
 
@@ -16,10 +17,13 @@ internal static class FlowRules
         var reported = new HashSet<(string Id, Location Location)>();
 
         void Add(DiagnosticDescriptor descriptor, Location location, params object[] arguments)
+            => AddWithProperties(descriptor, location, null, arguments);
+
+        void AddWithProperties(DiagnosticDescriptor descriptor, Location location, ImmutableDictionary<string, string?>? properties, params object[] arguments)
         {
             if (location != Location.None && reported.Add((descriptor.Id, location)))
             {
-                report(Diagnostic.Create(descriptor, location, arguments));
+                report(Diagnostic.Create(descriptor, location, properties, arguments));
             }
         }
 
@@ -35,7 +39,18 @@ internal static class FlowRules
                     // PAT001: Live on some path where the value is dropped.
                     if (live)
                     {
-                        Add(Descriptors.PAT001_MayLeak, flowEvent.Location, name);
+                        var properties = ImmutableDictionary<string, string?>.Empty;
+                        if (flowEvent.Kind == FlowEventKind.Exit)
+                        {
+                            properties = properties.Add(Descriptors.ExitProperty, "true");
+                        }
+
+                        if ((state & (OwnState.Moved | OwnState.Escaped)) != 0)
+                        {
+                            properties = properties.Add(Descriptors.MovedProperty, "true");
+                        }
+
+                        AddWithProperties(Descriptors.PAT001_MayLeak, flowEvent.Location, properties, name);
                     }
 
                     break;
@@ -54,7 +69,11 @@ internal static class FlowRules
                     // PAT004: released again after a release on some path.
                     if ((state & OwnState.Released) != 0)
                     {
-                        Add(Descriptors.PAT004_DoubleRelease, flowEvent.Location, name);
+                        AddWithProperties(
+                            Descriptors.PAT004_DoubleRelease,
+                            flowEvent.Location,
+                            (state & ~OwnState.Released) == 0 ? ImmutableDictionary<string, string?>.Empty.Add(Descriptors.DefiniteProperty, "true") : null,
+                            name);
                     }
                     else
                     {

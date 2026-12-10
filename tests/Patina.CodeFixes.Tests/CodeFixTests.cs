@@ -1,0 +1,662 @@
+using System.Threading.Tasks;
+using Patina.CodeFixes.Infrastructure;
+
+namespace Patina.CodeFixes.Tests;
+
+public class LeakFixerTests
+{
+    private const string Header = """
+        using System;
+        using System.IO;
+        using System.Runtime.InteropServices;
+        using Patina;
+
+        class C
+        {
+            static void Sink([Owns] Stream s) => s.Dispose();
+
+        """;
+
+    private const string Footer = """
+
+        }
+        """;
+
+    [Fact]
+    public Task Add_Using() => VerifyFix<LeakFixer>.RunAsync(
+        Header + """
+            void M(string path)
+            {
+                var {|PAT001:s|} = File.OpenRead(path);
+                if (s.Length == 0) return;
+                s.Dispose();
+            }
+        """ + Footer,
+        Header + """
+            void M(string path)
+            {
+                using var s = File.OpenRead(path);
+                if (s.Length == 0) return;
+                s.Dispose();
+            }
+        """ + Footer,
+        EquivalenceKeys.AddUsing);
+
+    [Fact]
+    public Task Add_Using_Fix_All() => VerifyFix<LeakFixer>.RunAsync(
+        Header + """
+            void M(string a, string b)
+            {
+                var {|PAT001:s|} = File.OpenRead(a);
+                var {|PAT001:t|} = File.OpenRead(b);
+                s.CopyTo(t);
+            }
+        """ + Footer,
+        Header + """
+            void M(string a, string b)
+            {
+                using var s = File.OpenRead(a);
+                using var t = File.OpenRead(b);
+                s.CopyTo(t);
+            }
+        """ + Footer,
+        EquivalenceKeys.AddUsing);
+
+    [Fact]
+    public Task Add_Using_Is_Not_Offered_When_The_Value_Moves() => VerifyFix<LeakFixer>.NotOfferedAsync(
+        Header + """
+            void M(string path, bool c)
+            {
+                var {|PAT001:s|} = File.OpenRead(path);
+                if (c) Sink(Own.Move(s));
+            }
+        """ + Footer,
+        EquivalenceKeys.AddUsing);
+
+    [Fact]
+    public Task Wrap_In_Try_Finally_Takes_Moves() => VerifyFix<LeakFixer>.RunAsync(
+        Header + """
+            int M(string path, bool c)
+            {
+                var {|PAT001:s|} = File.OpenRead(path);
+                if (c)
+                {
+                    Sink(Own.Move(s));
+                    return 0;
+                }
+
+                return s.ReadByte();
+            }
+        """ + Footer,
+        Header + """
+            int M(string path, bool c)
+            {
+                var s = File.OpenRead(path);
+                try
+                {
+                    if (c)
+                    {
+                        Sink(Own.Take(ref s));
+                        return 0;
+                    }
+
+                    return s.ReadByte();
+                }
+                finally
+                {
+                    s?.Dispose();
+                }
+            }
+        """ + Footer,
+        EquivalenceKeys.TryFinally);
+
+    [Fact]
+    public Task Wrap_In_Try_Finally_Takes_Implicit_Moves_Releases_And_Returns() => VerifyFix<LeakFixer>.RunAsync(
+        Header + """
+            Stream M(string path, int k)
+            {
+                Stream {|PAT001:s|} = File.OpenRead(path);
+                if (k == 0)
+                {
+                    Sink(s);
+                    return Stream.Null;
+                }
+
+                if (k == 1)
+                {
+                    s.Dispose();
+                    return Stream.Null;
+                }
+
+                if (k == 2)
+                {
+                    return s;
+                }
+
+                s.ReadByte();
+                return Stream.Null;
+            }
+        """ + Footer,
+        Header + """
+            Stream M(string path, int k)
+            {
+                Stream? s = File.OpenRead(path);
+                try
+                {
+                    if (k == 0)
+                    {
+                        Sink(Own.Take(ref s));
+                        return Stream.Null;
+                    }
+
+                    if (k == 1)
+                    {
+                        Own.Take(ref s).Dispose();
+                        return Stream.Null;
+                    }
+
+                    if (k == 2)
+                    {
+                        return Own.Take(ref s);
+                    }
+
+                    s.ReadByte();
+                    return Stream.Null;
+                }
+                finally
+                {
+                    s?.Dispose();
+                }
+            }
+        """ + Footer,
+        EquivalenceKeys.TryFinally);
+
+    [Fact]
+    public Task Forget_Marks_A_Deliberate_Leak() => VerifyFix<LeakFixer>.RunAsync(
+        Header + """
+            void M()
+            {
+                var {|PAT001:handle|} = Marshal.AllocHGlobal(16);
+                Console.WriteLine(handle);
+            }
+        """ + Footer,
+        Header + """
+            void M()
+            {
+                var handle = Marshal.AllocHGlobal(16);
+                Own.Forget(handle);
+                Console.WriteLine(handle);
+            }
+        """ + Footer,
+        EquivalenceKeys.Forget);
+
+    [Fact]
+    public Task Forget_Adds_The_Patina_Using() => VerifyFix<LeakFixer>.RunAsync(
+        """
+        using System.Runtime.InteropServices;
+
+        class C
+        {
+            void M()
+            {
+                var {|PAT001:handle|} = Marshal.AllocHGlobal(16);
+            }
+        }
+        """,
+        """
+        using System.Runtime.InteropServices;
+        using Patina;
+
+        class C
+        {
+            void M()
+            {
+                var handle = Marshal.AllocHGlobal(16);
+                Own.Forget(handle);
+            }
+        }
+        """,
+        EquivalenceKeys.Forget);
+}
+
+public class DoubleReleaseFixerTests
+{
+    [Fact]
+    public Task Removes_A_Definite_Second_Release() => VerifyFix<DoubleReleaseFixer>.RunAsync(
+        """
+        using System.Buffers;
+
+        class C
+        {
+            void M()
+            {
+                var arr = ArrayPool<int>.Shared.Rent(16);
+                ArrayPool<int>.Shared.Return(arr);
+                // returned twice
+                ArrayPool<int>.Shared.Return({|PAT004:arr|});
+            }
+        }
+        """,
+        """
+        using System.Buffers;
+
+        class C
+        {
+            void M()
+            {
+                var arr = ArrayPool<int>.Shared.Rent(16);
+                ArrayPool<int>.Shared.Return(arr);
+            }
+        }
+        """,
+        EquivalenceKeys.RemoveRelease);
+
+    [Fact]
+    public Task Not_Offered_When_Only_Some_Paths_Released() => VerifyFix<DoubleReleaseFixer>.NotOfferedAsync(
+        """
+        using System.Buffers;
+
+        class C
+        {
+            void M(bool flag)
+            {
+                var arr = ArrayPool<int>.Shared.Rent(16);
+                if (flag) ArrayPool<int>.Shared.Return(arr);
+                ArrayPool<int>.Shared.Return({|PAT004:arr|});
+            }
+        }
+        """,
+        EquivalenceKeys.RemoveRelease);
+}
+
+public class EscapeFixerTests
+{
+    [Fact]
+    public Task Marks_The_Destination_Field_Owns() => VerifyFix<EscapeFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        sealed class Holder : IDisposable
+        {
+            [Owns] private Stream? _owned;
+            private Stream? _cache;
+
+            public void Load(string path)
+            {
+                var s = File.OpenRead(path);
+                _cache = {|PAT005:s|};
+            }
+
+            public void Dispose()
+            {
+                _owned?.Dispose();
+                {|PAT007:_cache|}?.Dispose();
+            }
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        sealed class Holder : IDisposable
+        {
+            [Owns] private Stream? _owned;
+            [Owns] private Stream? _cache;
+
+            public void Load(string path)
+            {
+                var s = File.OpenRead(path);
+                _cache = s;
+            }
+
+            public void Dispose()
+            {
+                _owned?.Dispose();
+                _cache?.Dispose();
+            }
+        }
+        """,
+        EquivalenceKeys.MarkOwns);
+
+    [Fact]
+    public Task Escapes_A_Local_Before_A_Collection_Add_Or_Lambda() => VerifyFix<EscapeFixer>.RunAsync(
+        """
+        using System.Collections.Generic;
+        using System.IO;
+        using System.Threading.Tasks;
+
+        class C
+        {
+            void M(string path, List<Stream> list)
+            {
+                var s = File.OpenRead(path);
+                list.Add({|PAT005:s|});
+
+                var t = File.OpenRead(path);
+                Task.Run(() => {|PAT005:t|}.Dispose());
+            }
+        }
+        """,
+        """
+        using System.Collections.Generic;
+        using System.IO;
+        using System.Threading.Tasks;
+        using Patina;
+
+        class C
+        {
+            void M(string path, List<Stream> list)
+            {
+                var s = File.OpenRead(path);
+                Own.Escape(s);
+                list.Add(s);
+
+                var t = File.OpenRead(path);
+                Own.Escape(t);
+                Task.Run(() => t.Dispose());
+            }
+        }
+        """,
+        EquivalenceKeys.Escape);
+}
+
+public class DisposeFixerTests
+{
+    [Fact]
+    public Task Adds_Missing_Releases_To_Dispose() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        sealed class Holder : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? {|PAT006:_b|};
+            [Owns] private Stream? {|PAT006:_c|};
+
+            public void Dispose()
+            {
+                _a?.Dispose();
+            }
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        sealed class Holder : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? _b;
+            [Owns] private Stream? _c;
+
+            public void Dispose()
+            {
+                _a?.Dispose();
+                _b?.Dispose();
+                _c?.Dispose();
+            }
+        }
+        """,
+        EquivalenceKeys.AddRelease);
+
+    [Fact]
+    public Task Adds_Release_Inside_Dispose_Bool_And_Expression_Bodies() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        class Pattern : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? {|PAT006:_b|};
+
+            public void Dispose()
+            {
+                Dispose(true);
+                GC.SuppressFinalize(this);
+            }
+
+            protected virtual void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _a?.Dispose();
+                }
+            }
+        }
+
+        sealed class Short : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? {|PAT006:_b|};
+
+            public void Dispose() => _a?.Dispose();
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        class Pattern : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? _b;
+
+            public void Dispose()
+            {
+                Dispose(true);
+                GC.SuppressFinalize(this);
+            }
+
+            protected virtual void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    _a?.Dispose();
+                    _b?.Dispose();
+                }
+            }
+        }
+
+        sealed class Short : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? _b;
+
+            public void Dispose()
+            {
+                _a?.Dispose();
+                _b?.Dispose();
+            }
+        }
+        """,
+        EquivalenceKeys.AddRelease);
+
+    [Fact]
+    public Task Adds_Awaited_Release_To_DisposeAsync() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using System.Threading.Tasks;
+        using Patina;
+
+        sealed class Holder : IAsyncDisposable
+        {
+            [Owns] private readonly Stream _a = Stream.Null;
+            [Owns] private readonly Stream {|PAT006:_b|} = Stream.Null;
+
+            public async ValueTask DisposeAsync()
+            {
+                await _a.DisposeAsync();
+            }
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using System.Threading.Tasks;
+        using Patina;
+
+        sealed class Holder : IAsyncDisposable
+        {
+            [Owns] private readonly Stream _a = Stream.Null;
+            [Owns] private readonly Stream _b = Stream.Null;
+
+            public async ValueTask DisposeAsync()
+            {
+                await _a.DisposeAsync();
+                await _b.DisposeAsync();
+            }
+        }
+        """,
+        EquivalenceKeys.AddRelease);
+
+    [Fact]
+    public Task Implements_IDisposable_In_Reverse_Declaration_Order() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System.IO;
+        using Patina;
+
+        sealed class Holder
+        {
+            [Owns] private Stream? {|PAT006:_a|};
+            [Owns] private Stream? {|PAT006:_b|};
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        sealed class Holder : IDisposable
+        {
+            [Owns] private Stream? _a;
+            [Owns] private Stream? _b;
+
+            public void Dispose()
+            {
+                _b?.Dispose();
+                _a?.Dispose();
+            }
+        }
+        """,
+        EquivalenceKeys.ImplementDisposable);
+
+    [Fact]
+    public Task Lets_Patina_Generate_Dispose() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System.IO;
+        using Patina;
+
+        public class Holder
+        {
+            [Owns] private Stream? {|PAT006:_a|};
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        [Owned(AutoDispose = true)]
+        public partial class Holder
+        {
+            [Owns] private Stream? _a;
+        }
+        """,
+        EquivalenceKeys.AutoDispose);
+}
+
+public class BorrowFixerTests
+{
+    [Fact]
+    public Task Marks_The_Parameter_Owns() => VerifyFix<BorrowFixer>.RunAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            void Close(Stream s) => {|PAT007:s|}.Dispose();
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        class C
+        {
+            void Close([Owns] Stream s) => s.Dispose();
+        }
+        """,
+        EquivalenceKeys.MarkOwns);
+}
+
+public class DiscardFixerTests
+{
+    [Fact]
+    public Task Keeps_Discarded_Values_In_Using_Variables() => VerifyFix<DiscardFixer>.RunAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            void M(string path)
+            {
+                {|PAT008:File.OpenRead(path)|};
+                _ = {|PAT008:File.OpenRead(path)|};
+            }
+        }
+        """,
+        """
+        using System.IO;
+
+        class C
+        {
+            void M(string path)
+            {
+                using var fileStream = File.OpenRead(path);
+                using var fileStream2 = File.OpenRead(path);
+            }
+        }
+        """,
+        EquivalenceKeys.UsingDiscard);
+}
+
+public class AliasFixerTests
+{
+    [Fact]
+    public Task Inserts_Own_Move() => VerifyFix<AliasFixer>.RunAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            void M(string path)
+            {
+                var a = File.OpenRead(path);
+                using var b = {|PAT010:a|};
+            }
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        class C
+        {
+            void M(string path)
+            {
+                var a = File.OpenRead(path);
+                using var b = Own.Move(a);
+            }
+        }
+        """,
+        EquivalenceKeys.InsertMove);
+}

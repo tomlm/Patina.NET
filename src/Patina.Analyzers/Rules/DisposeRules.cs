@@ -155,6 +155,7 @@ internal sealed class DisposeTracker
                     context.ReportDiagnostic(Diagnostic.Create(
                         Descriptors.PAT006_OwnedMemberNotReleased,
                         member.Locations[0],
+                        ImmutableDictionary<string, string?>.Empty.Add(Descriptors.EntryProperty, entry.Name),
                         member.Name,
                         $"'{entry.Name}' does not release it on every path"));
                 }
