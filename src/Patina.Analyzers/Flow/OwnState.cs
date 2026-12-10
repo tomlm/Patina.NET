@@ -29,6 +29,9 @@ internal enum OwnState : byte
     /// <summary>Deliberately leaked with <c>Own.Forget</c>: still usable, never released.</summary>
     Forgotten = 32,
 
+    /// <summary>On an owner: a view into it (<c>owner.Memory</c>, <c>buf.AsMemory()</c>) was returned, stored, or handed off.</summary>
+    ViewEscaped = 64,
+
     /// <summary>The states that make any further use an error.</summary>
     Dead = Moved | Released,
 }
@@ -44,18 +47,29 @@ internal sealed class FlowState
 
     private readonly OwnState[] _values;
     private readonly int[] _pools;
+    private readonly int[] _links;
 
     public FlowState(int count)
     {
         _values = new OwnState[count];
         _pools = new int[count];
+        _links = new int[count];
     }
 
-    private FlowState(OwnState[] values, int[] pools)
+    private FlowState(OwnState[] values, int[] pools, int[] links)
     {
         _values = values;
         _pools = pools;
+        _links = links;
     }
+
+    /// <summary>
+    /// For a view variable (a span or memory into an owned buffer): the owner's index plus one; 0 when it views
+    /// nothing tracked, <see cref="UnknownPool"/> when paths disagree. Same flat lattice as pool keys.
+    /// </summary>
+    public int GetLink(int variable) => _links[variable];
+
+    public void SetLink(int variable, int link) => _links[variable] = link;
 
     /// <summary>The pool key of the rental the variable holds (see <see cref="FunctionContext.GetPoolKey"/>).</summary>
     public int GetPool(int variable) => _pools[variable];
@@ -70,7 +84,7 @@ internal sealed class FlowState
         set => _values[variable] = value;
     }
 
-    public FlowState Clone() => new((OwnState[])_values.Clone(), (int[])_pools.Clone());
+    public FlowState Clone() => new((OwnState[])_values.Clone(), (int[])_pools.Clone(), (int[])_links.Clone());
 
     /// <summary>Joins <paramref name="other"/> into this state (bitwise OR per variable). Returns whether anything changed.</summary>
     public bool JoinFrom(FlowState other)
@@ -89,6 +103,13 @@ internal sealed class FlowState
             if (pool != _pools[i])
             {
                 _pools[i] = pool;
+                changed = true;
+            }
+
+            var link = JoinPool(_links[i], other._links[i]);
+            if (link != _links[i])
+            {
+                _links[i] = link;
                 changed = true;
             }
         }

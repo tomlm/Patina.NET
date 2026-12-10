@@ -52,6 +52,9 @@ internal sealed class OwnershipTransfer
     private readonly FunctionContext _context;
     /// <summary>Expressions now carrying a moved value, and the variable it came from (-1 when produced fresh).</summary>
     private readonly Dictionary<IOperation, int> _ownedTemporaries = new();
+
+    /// <summary>For the PAT021 message: the escaped view expression per owner.</summary>
+    private readonly Dictionary<int, string> _escapedViews = new();
     private FlowState _state = null!;
     private FlowEvents? _events;
 
@@ -75,6 +78,11 @@ internal sealed class OwnershipTransfer
         for (var i = 0; i < _context.VariableCount; i++)
         {
             var variable = _context.GetVariable(i);
+            if (_context.IsView(i))
+            {
+                continue; // a view owns nothing
+            }
+
             if (_context.IsMember(i))
             {
                 events.Add(FlowEventKind.MemberExit, variable, DeclarationLocation(variable), (memberState ?? state)[i]);
@@ -196,7 +204,22 @@ internal sealed class OwnershipTransfer
         // moved or released explicitly is handled by the dedicated rules, not as a double release.
         var report = _events is not null && !(reference.IsImplicit && (consumer?.IsImplicit ?? true));
         var symbol = _context.GetVariable(variable);
-        var location = reference.Syntax.GetLocation();
+
+        // Compiler-generated references from 'using' point at the whole declarator: report at its name.
+        var location = reference.Syntax is VariableDeclaratorSyntax declarator ? declarator.Identifier.GetLocation() : reference.Syntax.GetLocation();
+
+        _role = role;
+        if (_context.IsView(variable))
+        {
+            OnViewReference(variable, action, reference, consumer, before, report, symbol, location);
+            return;
+        }
+
+        InvalidateViews(variable, action, location, before);
+        if (action == Action.Use)
+        {
+            TrackDirectViewEscape(variable, reference, role);
+        }
 
         switch (action)
         {
@@ -294,6 +317,96 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
+    /// A read of a view: any use checks that its owner is still alive. Handing the view anywhere that may
+    /// outlive this method (returned, stored, captured, passed to generic storage) marks it escaped, so releasing
+    /// the owner afterwards is PAT021.
+    /// </summary>
+    private void OnViewReference(int view, Action action, IOperation reference, IOperation? consumer, OwnState before, bool report, ISymbol symbol, Location location)
+    {
+        if (report && _state.GetLink(view) is var link && link > 0)
+        {
+            _events!.Add(FlowEventKind.ViewUse, symbol, location, before, _context.GetVariable(link - 1).Name);
+        }
+
+        // Copying into another view variable is just another view of the same owner.
+        if (consumer is ISimpleAssignmentOperation copy && _context.ResolveAssignmentTarget(copy.Target) is var target && target >= 0 && _context.IsView(target))
+        {
+            return;
+        }
+
+        // part.Slice(2), part[2..], (ReadOnlySpan<byte>)part: a further view; judge where that expression goes.
+        if (ViewChainTop(reference) is var top && top != reference)
+        {
+            action = ChainAction(top);
+        }
+
+        switch (action)
+        {
+            case Action.Move:
+            case Action.ImplicitMove:
+            case Action.HandOff:
+            case Action.Take:
+            case Action.Escape:
+            case Action.StoreEscape:
+                _state[view] = (before & OwnState.Dead) | OwnState.Escaped;
+                break;
+            case Action.OutWrite:
+                _state[view] = OwnState.Unassigned;
+                _state.SetLink(view, 0);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The owner's value is released, moved, or lost track of: every view into it is now invalid (or, when Patina
+    /// loses track of the owner, no longer judged). Releasing an owner whose view escaped is PAT021.
+    /// </summary>
+    private void InvalidateViews(int owner, Action action, Location location, OwnState before)
+    {
+        if (action == Action.Release && (before & OwnState.ViewEscaped) != 0 && _events is not null)
+        {
+            _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), location, before,
+                _escapedViews.TryGetValue(owner, out var escaped) ? escaped : "a view into it");
+        }
+
+        OwnState? invalidated = action switch
+        {
+            Action.Release => OwnState.Released,
+
+            // Moved or handed off: the memory lives on with its new owner (often together with the view,
+            // as in 'return (Own.Escape(owner), slice)'), so stop judging its views rather than guess.
+            Action.Move or Action.ImplicitMove or Action.HandOff or Action.Take
+                or Action.Escape or Action.StoreEscape or Action.OutWrite => OwnState.Unassigned,
+            _ => null,
+        };
+
+        if (invalidated is not { } state)
+        {
+            return;
+        }
+
+        for (var view = 0; view < _context.VariableCount; view++)
+        {
+            if (!_context.IsView(view) || _state.GetLink(view) != owner + 1)
+            {
+                continue;
+            }
+
+            var current = _state[view];
+            if (state == OwnState.Released && (current & OwnState.Escaped) != 0 && _events is not null)
+            {
+                _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), location, current, _context.GetVariable(view).Name);
+            }
+
+            _state[view] = state;
+            if (state == OwnState.Unassigned)
+            {
+                _state.SetLink(view, 0);
+            }
+        }
+    }
+
+    /// <summary>
     /// PAT009 applies only when a moved 'using' value outlives the using scope. Handing it to a wrapper that
     /// is itself a 'using' local (or using resource) in the same scope is fine: the wrapper is disposed first,
     /// and the second dispose does nothing.
@@ -362,6 +475,96 @@ internal sealed class OwnershipTransfer
         }
     }
 
+    /// <summary>
+    /// <c>return owner.Memory;</c>, <c>_field = buf.AsMemory();</c>: a view expression built straight from the owner
+    /// and handed somewhere that can outlive the method, with no view variable in between. Marks the owner.
+    /// </summary>
+    private void TrackDirectViewEscape(int owner, IOperation reference, RootRole role)
+    {
+        _role = role;
+        var top = ViewChainTop(reference);
+        if (top == reference)
+        {
+            return;
+        }
+
+        if (ChainAction(top) is Action.Move or Action.ImplicitMove or Action.HandOff or Action.Escape or Action.StoreEscape)
+        {
+            _state[owner] |= OwnState.ViewEscaped;
+            _escapedViews[owner] = top.Syntax.ToString();
+        }
+    }
+
+    private RootRole _role;
+
+    /// <summary>The outermost view expression built from <paramref name="reference"/> (the reference itself if none).</summary>
+    private static IOperation ViewChainTop(IOperation reference)
+    {
+        var top = reference;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            var consumer = OperationHelpers.GetConsumer(top, out var child);
+            IOperation? next = consumer switch
+            {
+                IConversionOperation conversion when FunctionContext.IsViewType(conversion.Type) => conversion,
+                IInvocationOperation invocation when invocation.Instance == child && FunctionContext.IsViewType(invocation.Type) => invocation,
+                IArgumentOperation { Parent: IInvocationOperation { TargetMethod.IsExtensionMethod: true } extension } argument
+                    when extension.Arguments.Length > 0 && extension.Arguments[0] == argument && FunctionContext.IsViewType(extension.Type) => extension,
+                IArgumentOperation { Parent: IObjectCreationOperation creation } argument
+                    when creation.Arguments.Length > 0 && creation.Arguments[0] == argument && FunctionContext.IsViewType(creation.Type) => creation,
+                IPropertyReferenceOperation property when property.Instance == child && FunctionContext.IsViewType(property.Type) => property,
+                IImplicitIndexerReferenceOperation indexer when indexer.Instance == child && FunctionContext.IsViewType(indexer.Type) => indexer,
+                _ => null,
+            };
+
+            if (next is null)
+            {
+                break;
+            }
+
+            top = next;
+        }
+
+        return top;
+    }
+
+    /// <summary>What happens to a view expression: Use when it only feeds a local (a view variable follows it).</summary>
+    private Action ChainAction(IOperation top)
+    {
+        var consumer = OperationHelpers.GetConsumer(top, out var child);
+        if (consumer is ISimpleAssignmentOperation { Target: ILocalReferenceOperation or IParameterReferenceOperation } assignment && assignment.Value == child)
+        {
+            return Action.Use;
+        }
+
+        return consumer is null ? RootAction(_role) : Classify(consumer, child, _role, out _);
+    }
+
+    /// <summary>A view takes its owner (directly, or through the view it was derived from) and is valid while the owner is.</summary>
+    private void AssignView(int view, IOperation value)
+    {
+        var source = _context.ResolveViewSource(value);
+        var owner = source < 0 ? -1 : _context.IsView(source) ? _state.GetLink(source) - 1 : source;
+        if (owner < 0 || (_state[owner] & OwnState.Escaped) != 0)
+        {
+            // Viewing nothing tracked, or an owner Patina lost track of: not judged.
+            _state[view] = OwnState.Unassigned;
+            _state.SetLink(view, 0);
+            return;
+        }
+
+        var ownerState = _state[owner];
+        var state = (ownerState & OwnState.Dead) | ((ownerState & (OwnState.Live | OwnState.Forgotten | OwnState.Unassigned)) != 0 ? OwnState.Live : OwnState.None);
+        if (_context.TryGetLambdaCapture(view, out _))
+        {
+            // A lambda can run later: the view has escaped from the moment it exists.
+            state = (state & OwnState.Dead) | OwnState.Escaped;
+        }
+
+        _state[view] = state == OwnState.None ? OwnState.Unassigned : state;
+        _state.SetLink(view, owner + 1);
+    }
+
     /// <summary>PAT011: a release through a pool instance must go to the pool the rental came from.</summary>
     private void CheckPool(int variable, ISymbol symbol, Location location, IOperation? consumer)
     {
@@ -390,6 +593,12 @@ internal sealed class OwnershipTransfer
         var variable = _context.ResolveAssignmentTarget(assignment.Target);
         if (variable < 0)
         {
+            return;
+        }
+
+        if (_context.IsView(variable))
+        {
+            AssignView(variable, assignment.Value);
             return;
         }
 
@@ -479,6 +688,7 @@ internal sealed class OwnershipTransfer
             case IUnaryOperation:
             case IInterpolationOperation:
             case IIsTypeOperation:
+            case IImplicitIndexerReferenceOperation:
                 return Action.Use;
 
             case IBinaryOperation binary:
@@ -489,6 +699,9 @@ internal sealed class OwnershipTransfer
 
             case IIsNullOperation:
                 return Action.None;
+
+            case IConversionOperation { Conversion.IsUserDefined: true } conversion when FunctionContext.IsViewType(conversion.Type):
+                return Action.Use; // Span<byte> s = buffer;
 
             case IIsPatternOperation pattern:
                 // 'x is FileStream fs' creates an alias Patina does not follow.

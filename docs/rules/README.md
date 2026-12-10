@@ -21,4 +21,5 @@
 | [PAT017](PAT017.md) | Forgotten value released | Warning |  |
 | [PAT018](PAT018.md) | Ownership claimed from an owner | Warning |  |
 | [PAT019](PAT019.md) | Unverified ownership assertion | Info |  |
+| [PAT021](PAT021.md) | Borrowed view outlives its owner | Warning |  |
 | [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |

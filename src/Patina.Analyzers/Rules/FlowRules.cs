@@ -106,6 +106,30 @@ internal static class FlowRules
 
                     break;
 
+                case FlowEventKind.ViewUse:
+                    var dead = state & OwnState.Dead;
+                    if (dead != 0)
+                    {
+                        var how = dead switch
+                        {
+                            OwnState.Moved => "moved",
+                            OwnState.Released => "released",
+                            _ => "moved or released",
+                        };
+                        var definiteView = (state & ~OwnState.Dead) == 0;
+                        Add(
+                            definiteView ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
+                            flowEvent.Location,
+                            name,
+                            $"invalidated: it points into '{flowEvent.Detail}', which was {how}");
+                    }
+
+                    break;
+
+                case FlowEventKind.ViewOutlivesOwner:
+                    Add(Descriptors.PAT021_ViewOutlivesOwner, flowEvent.Location, name, flowEvent.Detail ?? "a view");
+                    break;
+
                 case FlowEventKind.ForgottenRelease:
                     Add(Descriptors.PAT017_ForgottenReleased, flowEvent.Location, name);
                     break;

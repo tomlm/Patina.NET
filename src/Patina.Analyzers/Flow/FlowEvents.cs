@@ -42,6 +42,12 @@ internal enum FlowEventKind : byte
 
     /// <summary>A value marked with <c>Own.Forget</c> is released.</summary>
     ForgottenRelease,
+
+    /// <summary>A view (span, memory, pointer) is used; the detail names its owner.</summary>
+    ViewUse,
+
+    /// <summary>An owner is released while a view into it has escaped; the variable is the owner, the detail the view.</summary>
+    ViewOutlivesOwner,
 }
 
 [Flags]

@@ -154,6 +154,13 @@ internal static class Descriptors
         DiagnosticSeverity.Info,
         "Marks every ownership assertion Patina takes on trust: Own.Claim, and Own.Move into a parameter that does not declare ownership. Not a bug; raise the severity to review or forbid them, as a Rust codebase audits 'unsafe'.");
 
+    public static readonly DiagnosticDescriptor PAT021_ViewOutlivesOwner = Create(
+        "PAT021",
+        "Borrowed view outlives its owner",
+        "'{0}' is released while '{1}', a view into it, has escaped (returned, stored, or captured) and may still be used",
+        DiagnosticSeverity.Warning,
+        "A Span, Memory, ArraySegment, or pointer into an owned buffer was handed somewhere that can outlive this method, and then the buffer was released or returned to its pool. Whoever holds the view now reads or writes memory that may belong to someone else.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

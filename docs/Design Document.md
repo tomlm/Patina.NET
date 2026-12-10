@@ -397,7 +397,7 @@ partial struct CellBuffer : IDroppable<CellBuffer>
 ### Additional Phase 2 rules
 
 - **PAT020:** an `[Owned]` struct has a field of a managed reference type (must be `Gc<T>`).
-- **PAT021:** a `ref` from `Own<T>.Value` escapes the owner's scope (stored in a `ref` field, returned past the owner's lifetime).
+- **PAT021:** a `ref` from `Own<T>.Value` escapes the owner's scope (stored in a `ref` field, returned past the owner's lifetime). *Implemented in Phase 1 for views (`Span<T>`, `Memory<T>`, `ArraySegment<T>`, pointers) derived from owned buffers; Phase 2 extends it to `Own<T>.Value`.*
 - **PAT022:** `Own<T>` used as a type argument to a non-owning generic (`List<Own<T>>`); use `OwnList<T>`.
 
 ## Repo layout, packaging, build

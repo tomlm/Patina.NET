@@ -41,6 +41,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT017_ForgottenReleased,
         Descriptors.PAT018_ContradictoryClaim,
         Descriptors.PAT019_UnverifiedAssertion,
+        Descriptors.PAT021_ViewOutlivesOwner,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)

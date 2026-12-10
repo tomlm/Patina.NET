@@ -119,6 +119,26 @@ A rental remembers its pool when Patina can be sure of the pool's identity: a st
 `ArrayPool<T>.Shared`, or a field or local initialized in its declaration with `ArrayPool<T>.Create()`, `new`, or
 `.Shared`. Pools passed in as parameters or assigned elsewhere are not compared, so PAT011 never guesses.
 
+### Views into owned buffers
+
+A `Span<T>`, `Memory<T>`, `ArraySegment<T>`, or pointer derived from an owned buffer is a borrow of it: it is
+valid only while the buffer is.
+
+```csharp
+var buf  = ArrayPool<byte>.Shared.Rent(256);
+var span = buf.AsSpan(0, 16);
+ArrayPool<byte>.Shared.Return(buf);
+span[0] = 1;                            // PAT002: 'span' points into 'buf', which was released
+
+Memory<byte> Payload()
+{
+    using var owner = MemoryPool<byte>.Shared.Rent(16);   // PAT021: released while its view escapes
+    return owner.Memory;
+}
+```
+
+Plain `new byte[n]` arrays, `stackalloc`, and spans over them need nothing: the GC (or the stack) frees them.
+
 ### Native memory
 
 ```csharp
@@ -389,6 +409,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT017 | Warning | A value marked with `Own.Forget` is released |
 | PAT018 | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field |
 | PAT019 | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |
+| PAT021 | Warning | A buffer is released while a view into it (`Span`, `Memory`, `ArraySegment`, pointer) has escaped |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes

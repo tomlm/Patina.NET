@@ -247,8 +247,92 @@ internal sealed class FunctionContext
         }
         while (added);
 
+        // Views: span/memory/pointer locals derived from an owned value (or from another view), to a fixed point.
+        bool addedView;
+        do
+        {
+            addedView = false;
+            _captureInfo.Clear();
+            foreach (var assignment in assignments)
+            {
+                if (GetAssignableSymbol(assignment.Target) is ILocalSymbol target
+                    && !_variableIndex.ContainsKey(target)
+                    && IsOwnVariable(target)
+                    && IsViewType(target.Type)
+                    && ResolveViewSource(assignment.Value) >= 0)
+                {
+                    AddVariable(target);
+                    _views.Add(target);
+                    addedView = true;
+                }
+            }
+        }
+        while (addedView);
+
         // Capture facts depend on the variable set, which is now final.
         _captureInfo.Clear();
+    }
+
+    private readonly HashSet<ISymbol> _views = new(SymbolEqualityComparer.Default);
+
+    /// <summary>
+    /// Whether the variable is a view: a <c>Span</c>, <c>Memory</c>, <c>ArraySegment</c>, or pointer into memory
+    /// another variable owns. Views own nothing; they become invalid when their owner is released or moved.
+    /// </summary>
+    public bool IsView(int index) => _views.Contains(_variables[index]);
+
+    public static bool IsViewType(ITypeSymbol? type)
+        => type is IPointerTypeSymbol
+           || (type is INamedTypeSymbol { IsGenericType: true, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } named
+               && named.Name is "Span" or "ReadOnlySpan" or "Memory" or "ReadOnlyMemory" or "ArraySegment");
+
+    /// <summary>
+    /// The tracked variable (owner or view) an expression views into: through conversions, slicing, extension
+    /// methods (<c>buf.AsSpan()</c>), member access (<c>owner.Memory.Span</c>), view constructors
+    /// (<c>new Span&lt;byte&gt;(p, n)</c>), and pointer arithmetic. -1 when it views nothing tracked.
+    /// </summary>
+    public int ResolveViewSource(IOperation? operation)
+    {
+        for (var depth = 0; depth < 16 && operation is not null; depth++)
+        {
+            var resolved = Resolve(operation);
+            if (resolved >= 0)
+            {
+                return resolved;
+            }
+
+            switch (operation)
+            {
+                case IConversionOperation conversion:
+                    operation = conversion.Operand;
+                    continue;
+                case IParenthesizedOperation parenthesized:
+                    operation = parenthesized.Operand;
+                    continue;
+                case IInvocationOperation { Instance: { } instance }:
+                    operation = instance;
+                    continue;
+                case IInvocationOperation { TargetMethod.IsExtensionMethod: true, Arguments.Length: > 0 } extension:
+                    operation = extension.Arguments[0].Value;
+                    continue;
+                case IPropertyReferenceOperation { Instance: { } instance }:
+                    operation = instance;
+                    continue;
+                case IImplicitIndexerReferenceOperation indexer:
+                    operation = indexer.Instance;
+                    continue;
+                case IObjectCreationOperation creation when IsViewType(creation.Type) && creation.Arguments.Length > 0:
+                    operation = creation.Arguments[0].Value;
+                    continue;
+                case IBinaryOperation { Type: IPointerTypeSymbol } arithmetic:
+                    operation = arithmetic.LeftOperand.Type is IPointerTypeSymbol ? arithmetic.LeftOperand : arithmetic.RightOperand;
+                    continue;
+                default:
+                    return -1;
+            }
+        }
+
+        return -1;
     }
 
     private void Collect(IOperation root, List<ISimpleAssignmentOperation> assignments)
