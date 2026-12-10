@@ -1,0 +1,27 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Patina.Analyzers.Tests.Infrastructure;
+
+namespace Patina.Corpus.Tests;
+
+public class CorpusTests
+{
+    private static string CorpusDirectory => Path.Combine(AppContext.BaseDirectory, "Corpus");
+
+    public static IEnumerable<object[]> Files()
+        => Directory.EnumerateFiles(CorpusDirectory, "*.cs")
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .Select(name => new object[] { name! });
+
+    [Fact]
+    public void Corpus_Is_Not_Empty() => Assert.NotEmpty(Files());
+
+    [Theory]
+    [MemberData(nameof(Files))]
+    public Task Corpus_File_Has_No_Diagnostics(string file)
+        => Verify.VerifyAnalyzerAsync(File.ReadAllText(Path.Combine(CorpusDirectory, file)));
+}

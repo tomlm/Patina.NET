@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    False-positive corpus: idiomatic, known-correct code that must produce zero Patina diagnostics.
+    Corpus/*.cs files are data, not part of this project's compilation; each is analyzed separately.
+    Any false positive found in the wild becomes a corpus file before it is fixed.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Corpus\**" />
+    <None Include="Corpus\**\*.cs" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Patina.Analyzers.Tests\Infrastructure\TestCompilation.cs" Link="Infrastructure\TestCompilation.cs" />
+    <Compile Include="..\Patina.Analyzers.Tests\Infrastructure\Verify.cs" Link="Infrastructure\Verify.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

@@ -2,8 +2,11 @@ using System;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
+using Patina.Analyzers.Flow;
 using Patina.Analyzers.Model;
+using Patina.Analyzers.Rules;
 
 namespace Patina.Analyzers;
 
@@ -11,6 +14,9 @@ namespace Patina.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
 {
+    /// <summary>The <c>.editorconfig</c> key that tracks every <c>IDisposable</c>, not just opted-in types.</summary>
+    public const string TrackAllDisposablesOption = "patina.track_all_disposables";
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         Descriptors.PAT001_MayLeak,
         Descriptors.PAT002_UseAfterMoveOrRelease,
@@ -33,6 +39,100 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         {
             context.RegisterAdditionalFileAction(fileContext => ReportManifestErrors(fileContext, model));
         }
+
+        context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model));
+    }
+
+    private static void AnalyzeBody(OperationBlockAnalysisContext context, OwnershipModel model)
+    {
+        if (context.OwningSymbol is not IMethodSymbol method)
+        {
+            return;
+        }
+
+        var trackAll = IsTrackAllEnabled(context);
+        IOperation? analyzedRoot = null;
+        foreach (var block in context.OperationBlocks)
+        {
+            // C# reports the body block; the graph is built for its root (the method or constructor body).
+            var root = block;
+            while (root.Parent is not null)
+            {
+                root = root.Parent;
+            }
+
+            if (root is not (IMethodBodyOperation or IConstructorBodyOperation) || root == analyzedRoot)
+            {
+                continue;
+            }
+
+            analyzedRoot = root;
+
+            // Cheap gate before building a control-flow graph: anything owned in this body at all?
+            if (!HasOwnsParameter(method) && !MayTrackOwnership(root, model, trackAll))
+            {
+                continue;
+            }
+
+            var graph = context.GetControlFlowGraph(block);
+            var captured = OwnershipDataflow.FindCapturedVariables(root);
+            var events = OwnershipDataflow.Analyze(graph, method, model, trackAll, captured, context.CancellationToken);
+            LifetimeRules.Report(events, context.ReportDiagnostic);
+        }
+    }
+
+    private static bool IsTrackAllEnabled(OperationBlockAnalysisContext context)
+    {
+        var tree = context.OperationBlocks.IsEmpty ? null : context.OperationBlocks[0].Syntax.SyntaxTree;
+        if (tree is null)
+        {
+            return false;
+        }
+
+        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        return options.TryGetValue(TrackAllDisposablesOption, out var value)
+               && string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Does the body create, receive, or take ownership of anything? Skips the CFG for the vast majority of methods.</summary>
+    private static bool MayTrackOwnership(IOperation body, OwnershipModel model, bool trackAll)
+    {
+        foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+        {
+            switch (operation)
+            {
+                case IObjectCreationOperation creation when model.IsTracked(creation.Type, trackAll):
+                    return true;
+
+                case IInvocationOperation invocation:
+                    if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None
+                        || model.GetMethodOwnership(invocation.TargetMethod, trackAll).Returns != ReturnOwnership.Borrowed)
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                case IAnonymousFunctionOperation lambda when HasOwnsParameter(lambda.Symbol):
+                case ILocalFunctionOperation localFunction when HasOwnsParameter(localFunction.Symbol):
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasOwnsParameter(IMethodSymbol method)
+    {
+        foreach (var parameter in method.Parameters)
+        {
+            if (OwnershipModel.IsOwnsParameter(parameter))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ReportManifestErrors(AdditionalFileAnalysisContext context, OwnershipModel model)

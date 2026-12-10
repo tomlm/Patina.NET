@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Patina.Analyzers.Tests/Patina.Analyzers.Tests.csproj" />
+    <Project Path="tests/Patina.Corpus.Tests/Patina.Corpus.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Patina.Samples/Patina.Samples.csproj" />
