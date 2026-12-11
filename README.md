@@ -9,6 +9,7 @@
 -->
 
 **Compile-time ownership checking for .NET.** 
+
 Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
 
 ---
