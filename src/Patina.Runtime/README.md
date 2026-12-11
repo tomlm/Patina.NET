@@ -15,6 +15,38 @@ dotnet add package Patina.NET        # the analyzer that checks them (recommende
 
 net8.0 and later. NativeAOT and trim compatible, no reflection, no allocations on the fast path.
 
+## High performance means managing lifetimes
+
+Fast .NET code avoids the garbage collector: it rents buffers from `ArrayPool`, uses `stackalloc`, slices `Span`s
+and `Memory`s instead of copying, and reuses memory instead of allocating it. Every one of those trades the GC's
+safety for speed. The GC no longer decides when a buffer is dead; **you** do. You decide when it goes back to the
+pool, who may still be reading it, and who is responsible for returning it. That is manual memory management, and it
+brings the classic C bugs with it: leaks, use after free, double free, and dangling pointers (here, spans and
+`Memory`s into an array that was already returned). The compiler doesn't help, and the bugs don't crash. They
+corrupt data quietly, under load, somewhere far from the cause.
+
+Rust showed that this class of bug can be stopped at compile time, without giving up performance, by making
+lifetimes part of the program: **every buffer has exactly one owner, everyone else borrows it, and the owner releases
+it exactly once or moves it to a new owner.** [Patina](https://github.com/tomlm/Patina.NET) brings that model to C#
+as an analyzer, and Patina.Runtime provides buffer types built around it:
+
+| Concept | In Patina.Runtime |
+| --- | --- |
+| **Own** | The buffer variable: `using var buffer = new PooledBuffer<byte>(n);`. It is responsible for returning the rental. |
+| **Borrow** | `buffer.Span`, `buffer.Memory`, or passing the buffer to an ordinary parameter. Valid only while the owner is alive. |
+| **Move** | Passing it to an `[Owns]` parameter, `return`, `Own.Move`, `Own.Take`. The old variable is dead afterwards. |
+| **Release** | `Dispose`, usually through `using`. Exactly once, on every path. |
+
+Patina then checks the rules at build time: a buffer that isn't released (PAT001), used after it was released or
+moved (PAT002), released twice (PAT004), silently copied so two variables own it (PAT010), or a `Span`/`Memory` that
+outlives its buffer (PAT021). The types do their part by construction: lengths are exact, growth and returns happen
+inside, and `ValueBuffer<T>`'s span can't escape at all.
+
+It is not Rust's guarantee. C# can still copy a struct where the analyzer can't see, and Patina prefers staying
+silent to guessing. So in Debug builds the debug guards back it up at run time: a double return throws, and returned
+arrays are poisoned so a stale read shows up as obvious garbage instead of plausible data. Between the two, the
+common ways to get pooled memory wrong are caught before they ship.
+
 ## Before and after
 Before
 ```csharp
@@ -41,22 +73,11 @@ int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 return new string(chars.Span[..written]);
 ```
 
-Allocations are tracked via patina
+## Ways to shoot yourself in the foot
 
-```csharp
-using var buffer = new PooledBuffer<byte>(81920);          // an ArrayPool rental of exactly 81920 usable bytes
-while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
-
-using PooledList<int> ids = [1, 2, 3];                     // growable, over pooled arrays
-ids.Add(4);
-```
-
-## Why
-
-Pooling is how .NET avoids allocating in hot paths, but a rented array is a manual-memory-management problem
-dressed up as an array: the compiler doesn't know it has to go back, that it is longer than you asked for, or that
-it belongs to someone else once returned. Each of these is a real bug that ships, and each is quiet: no exception,
-just wrong data later, somewhere else.
+A rented array looks like an ordinary array, but the compiler doesn't know it has to go back, that it is longer than
+you asked for, or that it belongs to someone else once returned. Each of these is a real bug that ships, and each is
+quiet: no exception, just wrong data later, somewhere else.
 
 ### 1. `Rent` gives you more than you asked for
 
