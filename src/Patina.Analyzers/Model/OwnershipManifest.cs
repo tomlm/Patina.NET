@@ -20,6 +20,12 @@ internal sealed class ManifestEntry
 
     public bool? Tracked { get; set; }
 
+    /// <summary>
+    /// <c>wrapper=true</c>: the type holds nothing of its own beyond the values its constructor takes ownership of
+    /// (a <c>StreamReader</c> over a stream). Built over a value it does not get to own, it is a borrow.
+    /// </summary>
+    public bool? Wrapper { get; set; }
+
     public ReturnOwnership? Returns { get; set; }
 
     public bool ReleasesReceiver { get; set; }
@@ -31,6 +37,11 @@ internal sealed class ManifestEntry
         if (other.Tracked is { } tracked)
         {
             Tracked = tracked;
+        }
+
+        if (other.Wrapper is { } wrapper)
+        {
+            Wrapper = wrapper;
         }
 
         if (other.Returns is { } returns)
@@ -210,22 +221,34 @@ internal sealed class OwnershipManifest
 
     private static string? ApplyTypeFact(ManifestEntry entry, string key, string value)
     {
-        if (key != "tracked")
+        if (key is not ("tracked" or "wrapper"))
         {
-            return $"Unknown type key '{key}'; expected 'tracked'";
+            return $"Unknown type key '{key}'; expected 'tracked' or 'wrapper'";
         }
 
+        bool flag;
         switch (value)
         {
             case "true":
-                entry.Tracked = true;
-                return null;
+                flag = true;
+                break;
             case "false":
-                entry.Tracked = false;
-                return null;
+                flag = false;
+                break;
             default:
-                return $"Unknown value '{value}' for 'tracked'; expected 'true' or 'false'";
+                return $"Unknown value '{value}' for '{key}'; expected 'true' or 'false'";
         }
+
+        if (key == "tracked")
+        {
+            entry.Tracked = flag;
+        }
+        else
+        {
+            entry.Wrapper = flag;
+        }
+
+        return null;
     }
 
     private static string? ApplyMethodFact(ManifestEntry entry, string key, string value)

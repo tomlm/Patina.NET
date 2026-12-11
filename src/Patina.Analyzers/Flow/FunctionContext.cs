@@ -208,6 +208,8 @@ internal sealed class FunctionContext
 
     private readonly Dictionary<SyntaxNode, int> _elementReleases = new();
 
+    private readonly HashSet<ILocalSymbol> _removedLocals = new(SymbolEqualityComparer.Default);
+
     // ---------------------------------------------------------------------------------------------
     // Pre-pass
     // ---------------------------------------------------------------------------------------------
@@ -237,6 +239,15 @@ internal sealed class FunctionContext
                 {
                     AddVariable(parameter);
                 }
+            }
+        }
+
+        // Out values taken out of an [Owns] collection (_byId.TryRemove(id, out var x)).
+        foreach (var local in _removedLocals)
+        {
+            if (IsOwnVariable(local))
+            {
+                AddVariable(local);
             }
         }
 
@@ -390,6 +401,23 @@ internal sealed class FunctionContext
 
                 case ISimpleAssignmentOperation assignment:
                     assignments.Add(assignment);
+                    break;
+
+                case IInvocationOperation call when Storage.IsOwnedOutRemoval(call):
+                    foreach (var argument in call.Arguments)
+                    {
+                        var value = OperationHelpers.Unwrap(argument.Value);
+                        if (value is IDeclarationExpressionOperation declaration)
+                        {
+                            value = declaration.Expression;
+                        }
+
+                        if (argument.Parameter?.RefKind == RefKind.Out && value is ILocalReferenceOperation local)
+                        {
+                            _removedLocals.Add(local.Local);
+                        }
+                    }
+
                     break;
             }
         }

@@ -50,6 +50,9 @@ internal sealed class OwnershipTransfer
 
         /// <summary>Stored in an owner of this object: the owner takes the value, the variable keeps a borrow.</summary>
         Lend,
+
+        /// <summary>An out value taken out of an <c>[Owns]</c> collection: the variable owns it now.</summary>
+        OutOwned,
     }
 
     private readonly FunctionContext _context;
@@ -131,6 +134,21 @@ internal sealed class OwnershipTransfer
 
         if (operation is not IInvocationOperation invocation)
         {
+            return;
+        }
+
+        // _byId.TryRemove(id, out var x): on the false side nothing was taken out, and x holds null.
+        if (!value && Storage.IsOwnedOutRemoval(invocation))
+        {
+            foreach (var argument in invocation.Arguments)
+            {
+                var outValue = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
+                if (argument.Parameter?.RefKind == RefKind.Out && context.Resolve(outValue) is var removed && removed >= 0)
+                {
+                    state[removed] = OwnState.Unassigned;
+                }
+            }
+
             return;
         }
 
@@ -458,7 +476,7 @@ internal sealed class OwnershipTransfer
             return;
         }
 
-        if (action is not (Action.Release or Action.OutWrite or Action.Take) && IsBoxed(reference, child))
+        if (action is not (Action.Release or Action.OutWrite or Action.OutOwned or Action.Take) && IsBoxed(reference, child))
         {
             action = Action.StoreEscape;
             detail = "a boxed copy";
@@ -493,7 +511,7 @@ internal sealed class OwnershipTransfer
                         owner + "|" + (action == Action.Release ? "released" : "handed to another owner"));
                 }
             }
-            else if ((before & OwnState.Live) == 0 && action != Action.OutWrite)
+            else if ((before & OwnState.Live) == 0 && action is not (Action.OutWrite or Action.OutOwned))
             {
                 // A borrow returned, copied, or stored where nothing owns it: still a borrow.
                 if (report)
@@ -625,6 +643,11 @@ internal sealed class OwnershipTransfer
 
             case Action.OutWrite:
                 _state[variable] = OwnState.Escaped;
+                break;
+
+            case Action.OutOwned:
+                _state[variable] = OwnState.Live;
+                _state.SetPool(variable, 0);
                 break;
         }
     }
@@ -1012,6 +1035,9 @@ internal sealed class OwnershipTransfer
             case IArgumentOperation argument:
                 return ClassifyArgument(argument, role, out detail);
 
+            case IDeclarationExpressionOperation { Parent: IArgumentOperation declared }:
+                return ClassifyArgument(declared, role, out detail); // out var x
+
             case IPropertyReferenceOperation property when property.Instance == child:
             case IFieldReferenceOperation field when field.Instance == child:
             case IEventReferenceOperation eventReference when eventReference.Instance == child:
@@ -1083,7 +1109,8 @@ internal sealed class OwnershipTransfer
         switch (parameter.RefKind)
         {
             case RefKind.Out:
-                return Action.OutWrite;
+                // _byId.TryRemove(id, out x) on an [Owns] collection hands x over (null when it returns false).
+                return argument.Parent is IInvocationOperation removal && Storage.IsOwnedOutRemoval(removal) ? Action.OutOwned : Action.OutWrite;
             case RefKind.Ref:
                 return Action.Escape;
         }
@@ -1102,6 +1129,15 @@ internal sealed class OwnershipTransfer
         }
 
         var parameterOwnership = ownership.GetParameter(parameter.Ordinal);
+
+        // new StreamReader(s) over a 'using' local: the reader only borrows it (see Producers.WrapsOwned).
+        if (parameterOwnership.Kind is ParameterOwnershipKind.Owns or ParameterOwnershipKind.OwnsUnless or ParameterOwnershipKind.OwnsIf
+            && argument.Parent is IObjectCreationOperation wrapper && _context.Model.IsWrapper(wrapper.Type)
+            && !Producers.IsOwnedArgument(_context.Model, _context.Tracking, argument.Value))
+        {
+            return Action.Use;
+        }
+
         switch (parameterOwnership.Kind)
         {
             case ParameterOwnershipKind.Owns:

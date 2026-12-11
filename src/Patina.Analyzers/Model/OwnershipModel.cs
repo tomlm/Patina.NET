@@ -156,6 +156,24 @@ internal sealed class OwnershipModel
         };
     }
 
+    /// <summary>
+    /// A type that holds nothing of its own beyond what its constructor takes ownership of (manifest
+    /// <c>wrapper=true</c>, nearest on the base-type chain): <c>StreamReader</c>, <c>BinaryReader</c>.
+    /// </summary>
+    public bool IsWrapper(ITypeSymbol? type)
+    {
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            var id = current.OriginalDefinition.GetDocumentationCommentId();
+            if (id is not null && Manifest.TryGet(id, out var entry) && entry.Wrapper is { } wrapper)
+            {
+                return wrapper;
+            }
+        }
+
+        return false;
+    }
+
     private bool TryGetExplicitTracked(INamedTypeSymbol type, out bool tracked)
     {
         var definition = type.OriginalDefinition;

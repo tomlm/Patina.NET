@@ -4,7 +4,9 @@
 
 # Patina.NET
 
+<!-- Add screenshot.gif at the repo root, then restore:
 ![Screenshot](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/screenshot.gif)
+-->
 
 **Compile-time ownership checking for .NET.** Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
 
@@ -208,8 +210,9 @@ public sealed class Catalog : IDisposable
 ```
 
 The same holds for an `[Owns]` field of this object (`_stream = stream;` above). `TryAdd` stores only when it
-returns true: `if (!_byId.TryAdd(id, s)) s.Dispose();` is clean. Taking values out (`Remove`, `TryRemove`,
-`Clear`, ...) hands them back to whoever took them. `Dispose` may also release a snapshot taken under a lock
+returns true: `if (!_byId.TryAdd(id, s)) s.Dispose();` is clean. Taking a value out hands ownership back:
+`_queue.Dequeue()` and `_stack.Pop()` return an owned value, and `TryRemove(id, out var s)`, `Remove(key, out s)`,
+`TryDequeue`, `TryPop`, and `TryTake` make `s` owned when they return true (dropping it, `out _`, is PAT008). `Dispose` may also release a snapshot taken under a lock
 (`open = [.. _databases.Values]; _databases.Clear();` then a `foreach` over `open`).
 
 ### Borrowed values must not be released
@@ -538,12 +541,18 @@ Each line is a documentation comment ID followed by facts:
 # argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param> | owns-when:true|false
 # this=releases
 # tracked=true | false
+# wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
 T:MyLib.Handle tracked=true
+T:MyLib.LineReader wrapper=true
 M:MyLib.Native.Open returns=owned
 M:MyLib.Native.Close(System.IntPtr) arg0=releases
 M:MyLib.Wrapper.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveOpen
 M:MyLib.Connection.Shutdown this=releases
 ```
+
+A `wrapper=true` type built over a value it does not get to own (a `using` local, a borrowed parameter, a field,
+or `leaveOpen: true`) is a borrow: `new StreamReader(s).ReadToEnd()` over a `using` stream is clean. The built-in
+manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dropping one loses buffered data.
 
 An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` moves ownership only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
 

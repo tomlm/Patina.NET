@@ -179,7 +179,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
 
                 case IInvocationOperation invocation:
                     if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None
-                        || model.GetMethodOwnership(invocation.TargetMethod, tracking).Returns != ReturnOwnership.Borrowed)
+                        || model.GetMethodOwnership(invocation.TargetMethod, tracking).Returns != ReturnOwnership.Borrowed
+                        || Storage.ReturnsOwnedElement(invocation)
+                        || Storage.IsOwnedOutRemoval(invocation))
                     {
                         return true;
                     }

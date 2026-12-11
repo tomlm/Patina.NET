@@ -99,6 +99,33 @@ internal static class Storage
         return member.OriginalDefinition;
     }
 
+    /// <summary><c>_queue.Dequeue()</c>, <c>_stack.Pop()</c> on an <c>[Owns]</c> collection: the caller now owns the element.</summary>
+    public static bool ReturnsOwnedElement(IInvocationOperation call)
+        => call.TargetMethod.Name is "Dequeue" or "Pop" && GetOwnedCollection(call.Instance, out _) is not null;
+
+    /// <summary>
+    /// <c>_byId.TryRemove(id, out var x)</c>, <c>Remove(key, out x)</c>, <c>TryDequeue</c>, <c>TryPop</c>, <c>TryTake</c>
+    /// on an <c>[Owns]</c> collection: the out value is the caller's to release when the call returned true.
+    /// </summary>
+    public static bool IsOwnedOutRemoval(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name is not ("TryRemove" or "Remove" or "TryDequeue" or "TryPop" or "TryTake")
+            || GetOwnedCollection(call.Instance, out _) is null)
+        {
+            return false;
+        }
+
+        foreach (var argument in call.Arguments)
+        {
+            if (argument.Parameter?.RefKind == RefKind.Out)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static StoreKind ClassifyElement(IOperation? collection, string what, out string description, out ISymbol? owner)
     {
         description = string.Empty;

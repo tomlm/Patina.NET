@@ -353,4 +353,59 @@ public class OwnedCollectionTests
             }
         }
         """));
+
+    [Fact]
+    public Task Taking_A_Value_Out_Hands_Ownership_Back() => VerifyAnalyzerAsync(Code.Members("""
+        sealed class Holder : IDisposable
+        {
+            [Owns] private readonly Dictionary<int, Stream> _byId = new();
+            [Owns] private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Stream> _shared = new();
+            [Owns] private readonly Queue<Stream> _queue = new();
+            [Owns] private readonly Stack<Stream> _stack = new();
+
+            public void Removed(int id)
+            {
+                if (_byId.Remove(id, out var s))
+                {
+                    s.Dispose();
+                }
+            }
+
+            public void RemovedButKept(int id)
+            {
+                if (_shared.TryRemove(id, out var {|PAT001:s|}))
+                {
+                    s.ReadByte();
+                }
+            }
+
+            public void NegatedEarlyReturn(int id)
+            {
+                if (!_shared.TryRemove(id, out var s)) return;
+                s.Dispose();
+            }
+
+            public void Dropped(int id) => _shared.TryRemove(id, {|PAT008:out _|});
+
+            public void Dequeued() => _queue.Dequeue().Dispose();
+
+            public void DequeuedAndDropped() => {|PAT008:_stack.Pop()|};
+
+            public void TryDequeued()
+            {
+                while (_queue.TryDequeue(out var s))
+                {
+                    s.Dispose();
+                }
+            }
+
+            public void Dispose()
+            {
+                foreach (var s in _byId.Values) s.Dispose();
+                foreach (var s in _shared.Values) s.Dispose();
+                foreach (var s in _queue) s.Dispose();
+                foreach (var s in _stack) s.Dispose();
+            }
+        }
+        """));
 }

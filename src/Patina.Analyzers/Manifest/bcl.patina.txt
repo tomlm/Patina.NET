@@ -2,6 +2,8 @@
 #
 # One entry per line: a documentation comment ID followed by key=value pairs.
 #   T:<type>    tracked=true | false
+#               wrapper=true: holds nothing of its own beyond what its constructor takes ownership of; built over
+#               a value it does not get to own (a 'using' local, a borrowed parameter, a field), it is a borrow
 #   M:<method>  returns=owned | borrowed | rental
 #               argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
 #                    | owns-when:true|false (ownership moves only when the method returns that value)
@@ -19,7 +21,8 @@ T:System.IO.TextReader tracked=true
 T:System.IO.StringReader tracked=false
 T:System.IO.TextWriter tracked=true
 T:System.IO.StringWriter tracked=false
-T:System.IO.BinaryReader tracked=true
+T:System.IO.BinaryReader tracked=true wrapper=true
+T:System.IO.StreamReader wrapper=true
 T:System.IO.BinaryWriter tracked=true
 T:System.IO.FileSystemWatcher tracked=true
 T:System.IO.Compression.ZipArchive tracked=true

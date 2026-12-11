@@ -17,6 +17,24 @@ internal static class ProducerRules
     public static void AnalyzeProducer(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var producer = context.Operation;
+
+        // _byId.TryRemove(id, out _) on an [Owns] collection: what it took out is dropped.
+        if (producer is IInvocationOperation removal && Storage.IsOwnedOutRemoval(removal))
+        {
+            foreach (var argument in removal.Arguments)
+            {
+                if (argument.Parameter?.RefKind == RefKind.Out && OperationHelpers.Unwrap(argument.Value) is IDiscardOperation)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptors.PAT008_OwnershipDiscarded,
+                        argument.Syntax.GetLocation(),
+                        Abbreviate(removal.Syntax.ToString())));
+                }
+            }
+
+            return;
+        }
+
         if (Producers.Classify(model, tracking, producer) == ReturnOwnership.Borrowed)
         {
             return;

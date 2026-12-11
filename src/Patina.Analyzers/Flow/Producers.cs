@@ -20,7 +20,15 @@ internal static class Producers
         switch (operation)
         {
             case IObjectCreationOperation creation:
-                return model.IsTracked(creation.Type, tracking) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
+                if (!model.IsTracked(creation.Type, tracking))
+                {
+                    return ReturnOwnership.Borrowed;
+                }
+
+                // new StreamReader(borrowed): a wrapper over something it does not get to own owns nothing.
+                return model.IsWrapper(creation.Type) && !WrapsOwned(model, tracking, creation, captures)
+                    ? ReturnOwnership.Borrowed
+                    : ReturnOwnership.Owned;
 
             // ': base(...)' / ': this(...)' runs a constructor on the object being built; only 'new' creates one.
             case IInvocationOperation { TargetMethod.MethodKind: MethodKind.Constructor }:
@@ -37,6 +45,11 @@ internal static class Producers
                     case OwnHelper.Take:
                         return invocation.Arguments.Length == 1 && IsOwnedStorage(model, tracking, invocation.Arguments[0].Value) ? ReturnOwnership.Owned : ReturnOwnership.Borrowed;
                     case OwnHelper.None:
+                        if (Storage.ReturnsOwnedElement(invocation))
+                        {
+                            return ReturnOwnership.Owned; // _queue.Dequeue() on an [Owns] queue
+                        }
+
                         var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
                         return ownership.ReturnIsAwaited ? ReturnOwnership.Borrowed : ownership.Returns;
                     default:
@@ -63,6 +76,77 @@ internal static class Producers
 
             default:
                 return ReturnOwnership.Borrowed;
+        }
+    }
+
+    /// <summary>
+    /// Whether a wrapper's constructor takes ownership of something: an argument to an owning parameter (with a
+    /// constant <c>leaveOpen</c> that does not keep it open) that is a fresh owned value, <c>Own.Move</c> of one, a
+    /// plain local, or an <c>[Owns]</c> parameter. A <c>using</c> local, a borrowed parameter, a field, or a
+    /// property stays with its owner.
+    /// </summary>
+    public static bool WrapsOwned(OwnershipModel model, DisposableTracking tracking, IObjectCreationOperation creation, Func<CaptureId, ReturnOwnership>? captures = null)
+    {
+        if (creation.Constructor is not { } constructor)
+        {
+            return true;
+        }
+
+        var ownership = model.GetMethodOwnership(constructor, tracking);
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.Parameter is not { } parameter || !Takes(ownership.GetParameter(parameter.Ordinal), creation))
+            {
+                continue;
+            }
+
+            if (IsOwnedArgument(model, tracking, argument.Value, captures))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a wrapper argument is something the wrapper gets to own (see <see cref="WrapsOwned"/>).</summary>
+    public static bool IsOwnedArgument(OwnershipModel model, DisposableTracking tracking, IOperation value, Func<CaptureId, ReturnOwnership>? captures = null)
+    {
+        switch (OperationHelpers.Unwrap(value))
+        {
+            case ILocalReferenceOperation local:
+                return !OwnershipSyntax.IsUsingLocal(local.Local);
+            case IParameterReferenceOperation parameterReference:
+                return OwnershipModel.IsOwnsParameter(parameterReference.Parameter);
+            case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Move:
+                return IsOwnedArgument(model, tracking, move.Arguments[0].Value, captures);
+            case IFlowCaptureReferenceOperation:
+                return true; // a ternary or coalesce: assume owned, as before
+            case var other:
+                return Classify(model, tracking, other, captures) != ReturnOwnership.Borrowed;
+        }
+    }
+
+    private static bool Takes(ParameterOwnership parameter, IObjectCreationOperation creation)
+    {
+        switch (parameter.Kind)
+        {
+            case ParameterOwnershipKind.Owns:
+                return true;
+            case ParameterOwnershipKind.OwnsUnless:
+            case ParameterOwnershipKind.OwnsIf:
+                foreach (var sibling in creation.Arguments)
+                {
+                    if (sibling.Parameter?.Name == parameter.ConditionParameter
+                        && sibling.Value.ConstantValue is { HasValue: true, Value: bool condition })
+                    {
+                        return parameter.Kind == ParameterOwnershipKind.OwnsUnless ? !condition : condition;
+                    }
+                }
+
+                return true; // not a constant: assume it owns, as before
+            default:
+                return false;
         }
     }
 
