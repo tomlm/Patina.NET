@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Ownership manifests that travel with libraries. For every referenced assembly Foo.dll, Patina reads:
+      - patina/Foo.patina.txt at the root of the NuGet package Foo.dll came from (one file for every target framework);
+      - Foo.patina.txt next to Foo.dll itself (a package's lib/<tfm>/ or ref/<tfm>/ folder, a plain DLL, or a referenced
+        project's output), for a library whose facts differ by target framework.
+    Both are passed to the analyzer as if they were listed in AdditionalFiles. Set PatinaDiscoverManifests=false to turn
+    this off.
+  -->
+  <Target Name="PatinaDiscoverManifests"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveAssemblyReferences"
+          Condition="'$(PatinaDiscoverManifests)' != 'false'">
+    <ItemGroup>
+      <_PatinaManifestCandidate Include="@(ReferencePath->'%(RootDir)%(Directory)%(Filename).patina.txt')" />
+      <_PatinaManifestCandidate Include="$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))$([System.String]::Copy('%(ReferencePath.NuGetPackageId)').ToLowerInvariant())/%(ReferencePath.NuGetPackageVersion)/patina/%(ReferencePath.Filename).patina.txt"
+                                Condition="'%(ReferencePath.NuGetPackageId)' != '' and '$(NuGetPackageRoot)' != ''" />
+      <_PatinaManifest Include="@(_PatinaManifestCandidate)" Condition="Exists('%(FullPath)')" />
+      <AdditionalFiles Include="@(_PatinaManifest)" Exclude="@(AdditionalFiles)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

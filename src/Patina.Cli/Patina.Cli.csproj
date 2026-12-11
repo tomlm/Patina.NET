@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The 'patina' command-line tool. 'patina manifest <assembly>' drafts an ownership manifest (*.patina.txt) for a
+    compiled library by reading its IL. Not packed yet: it is an experiment until its output is measured.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <AssemblyName>patina</AssemblyName>
+    <RootNamespace>Patina.Cli</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>patina</ToolCommandName>
+    <PackageId>Patina.Cli</PackageId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mono.Cecil" />
+    <!-- The built-in BCL manifest: what calls into the framework return and take. -->
+    <EmbeddedResource Include="..\Patina.Analyzers\Manifest\bcl.patina.txt" LogicalName="Patina.Cli.bcl.patina.txt" />
+    <InternalsVisibleTo Include="Patina.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

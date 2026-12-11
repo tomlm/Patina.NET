@@ -556,6 +556,42 @@ manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dr
 
 An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` moves ownership only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
 
+
+### Manifests that ship with libraries
+
+A library (or a separate package that describes one) can carry its manifest, and Patina picks it up from every
+referenced assembly with no setup:
+
+- `patina/Foo.patina.txt` at the root of the NuGet package that contains `Foo.dll`: one file for every target framework.
+- `Foo.patina.txt` next to `Foo.dll` (a package's `lib/<tfm>/` folder, a plain DLL reference, or a referenced
+  project's output), for a library whose facts differ between target frameworks.
+
+```xml
+<!-- in the library's .csproj -->
+<None Include="MyLib.patina.txt" Pack="true" PackagePath="patina" />
+```
+
+A library that references Patina.Annotations needs none of this: its `[Owns]` and `[return: Owned]` attributes are
+already in its metadata. Set `PatinaDiscoverManifests=false` to turn discovery off.
+
+### Drafting a manifest: `patina manifest` (experimental)
+
+`patina manifest Foo.dll -o Foo.patina.txt` reads a compiled library's IL and drafts its manifest: owning
+constructors (including `leaveOpen`-style conditions, constructor chaining, helper methods, and wrapped inner
+objects), owned versus borrowed returns (a new value, a cached one, a field), release methods (`Close()`), and which
+types hold real resources, are wrappers, or release nothing. Every line ends with the evidence for it, for a human to
+review:
+
+```text
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Boolean) arg0=owns    # passes 'stream' to this(...), which stores 'stream' in _stream, which Dispose releases (Close()) only if _closable is true, set from !'leaveOpen', with leaveOpen: false
+T:System.IO.MemoryStream tracked=false    # Dispose releases nothing
+```
+
+Run over the .NET runtime's own assemblies and compared with the hand-written built-in manifest
+(`--compare bcl.patina.txt`), it reproduces 61% of its facts and contradicts 5 (3 of them deliberate policy, such as
+`HttpClient` being untracked). Most of the rest cannot be seen in IL: async methods (compiled into state machines),
+runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in `src/Patina.Cli` and is not packaged
+yet.
 ## Design principles and limits
 
 - **Prefer silence to a false positive.** Values passed somewhere Patina can't follow are marked *Escaped* and never reported. This covers aliases through ternaries, generic storage like `Task.FromResult`, `ref`/`out` arguments, method groups, and pattern aliases. Paths that end in `throw` are not leak paths.
@@ -599,10 +635,8 @@ docs/
 
 ## Roadmap
 
-- **`patina` CLI (manifest bootstrapper):** a `dotnet tool` that reads a compiled library's IL and drafts a `*.patina.txt`
-  manifest for it. It infers owning constructors, `leaveOpen`-style conditions, owned versus borrowed returns, release
-  methods, and which types hold real resources, with an evidence comment on every line for human review. It will be
-  benchmarked against the hand-written BCL manifest.
+- **`patina` CLI:** package `patina manifest` (see above) as a `dotnet tool`, and add `patina annotate`, which applies
+  the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
 - **Phase 2, Patina.Runtime:** GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
 The full design is in the [design document](https://github.com/tomlm/Patina.NET/blob/main/docs/Design%20Document.md).

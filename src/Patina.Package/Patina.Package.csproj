@@ -29,6 +29,12 @@
     <ProjectReference Include="..\Patina.CodeFixes\Patina.CodeFixes.csproj" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Picks up Foo.patina.txt shipped next to a referenced Foo.dll; buildTransitive covers indirect references. -->
+    <None Include="build\Patina.NET.targets" Pack="true" PackagePath="build" />
+    <None Include="build\Patina.NET.targets" Pack="true" PackagePath="buildTransitive" />
+  </ItemGroup>
+
   <Target Name="_PatinaPackageFiles">
     <ItemGroup>
       <TfmSpecificPackageFile Include="$(OutputPath)Patina.Analyzers.dll" PackagePath="analyzers/dotnet/cs" />
