@@ -277,7 +277,7 @@ not outlive it:
 
 ```csharp
 var log = File.OpenWrite(path);
-_ = Task.Run(() => log.WriteByte(1));            // runs later, borrowing 'log'
+Task.Run(() => log.WriteByte(1));                // runs later, borrowing 'log' (with or without '_ =')
 log.Dispose();                                   // PAT021: the task may still use it
 
 using var s = File.OpenRead(path);
@@ -445,7 +445,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 public static class Own
 {
     public static T Move<T>(T value);                 // move to a new owner; the source is dead afterward
-    public static T Take<T>(ref T? location);         // move that also clears the source (fields, finally blocks)
+    public static T Take<T>(ref T? location);         // move that also clears the source (null, or default for a struct)
     public static T Escape<T>(T value);               // move to an owner Patina can't see; the source is dead afterward
     public static T Claim<T>(T value);                // take ownership from an API that doesn't declare it
     public static void Forget<T>(T value);            // deliberate leak: still usable, never released
@@ -493,7 +493,7 @@ Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `S
 
 **Default conventions** keep most code annotation-free:
 
-- `new` of a tracked type returns an owned value.
+- `new` of a tracked type, or a collection expression of one (`PooledList<int> xs = [1, 2];`), creates an owned value.
 - Methods named `Create*`, `Open*`, `Rent*`, `Build*`, or `Clone*`, and static (non-extension) methods returning a tracked type, return owned values. For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
 - Properties and other instance methods return borrows.
 - Parameters are borrows unless `[Owns]`.
@@ -639,7 +639,7 @@ runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in
 - **Opt-in by type.** Field rules (PAT005 on fields, PAT007 on fields) apply only to ownership-aware types: those marked `[Owned]` or declaring an `[Owns]` member.
 - **`using` is trusted.** Compiler-generated disposal is never reported as a double release.
 - **Exceptions:** a `catch` block starts from the state at the beginning of its `try`; Patina doesn't add an exception edge from every call.
-- **Not covered:** soundness against `unsafe` code, reflection, or `Unsafe.As`; analyzing other assemblies' IL (use the manifest); locals captured by local functions; ownership through `out` parameters beyond try-patterns.
+- **Not covered:** soundness against `unsafe` code, reflection, or `Unsafe.As`; analyzing other assemblies' IL (use the manifest); callbacks run later by APIs Patina doesn't know (`Thread`, `Timer`); a span from a growable buffer used after the buffer reallocates; ownership through `out` parameters beyond try-patterns.
 
 A false-positive corpus of idiomatic code (BCL-style pooled buffers, `System.IO.Pipelines`-style segments, ASP.NET Core-style middleware and `HttpClient` use, standard dispose patterns) must produce zero diagnostics in CI. Any false positive found in the wild becomes a corpus test before it is fixed.
 
@@ -648,10 +648,16 @@ A false-positive corpus of idiomatic code (BCL-style pooled buffers, `System.IO.
 ```shell
 dotnet build Patina.NET.slnx
 dotnet test Patina.NET.slnx
-dotnet pack src/Patina.Package -c Release        # -> artifacts/packages/Patina.NET.<version>.nupkg and Patina.Annotations.<version>.nupkg
+dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Annotations, Patina.Runtime
 
-# Prove the packed package works end to end:
+# Prove the packed packages work end to end:
 dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
+
+# The sample under NativeAOT (no trim or AOT warnings allowed):
+dotnet publish samples/Patina.Samples -c Release -r linux-x64 -p:PatinaAot=true
+
+# Benchmarks: raw ArrayPool idioms against Patina.Runtime
+dotnet run -c Release --project benchmarks/Patina.Benchmarks -- --filter "*"
 ```
 
 ```text
@@ -662,11 +668,17 @@ src/
   Patina.Generators/      incremental generator for Dispose/DisposeAsync
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
   Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
+  Patina.Runtime/         net8.0: ValueBuffer<T>, PooledBuffer<T>, PooledList<T> (the Patina.Runtime package)
+  Patina.Cli/             the 'patina' command line (patina manifest), not packaged yet
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
   Patina.Corpus.Tests/        false-positive corpus: must stay at zero diagnostics
   Patina.Generators.Tests/    Verify snapshots, compile-and-run, diagnostics
   Patina.CodeFixes.Tests/     before/after for every fix, including Fix All
+  Patina.Runtime.Tests/       inline and pooled paths, growth, clear-on-return, debug guards
+  Patina.Cli.Tests/           manifest drafting from IL
+benchmarks/
+  Patina.Benchmarks/          BenchmarkDotNet: raw ArrayPool idioms vs Patina.Runtime
 samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/
