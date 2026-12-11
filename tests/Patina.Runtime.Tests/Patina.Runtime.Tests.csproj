@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
+    <!-- The generator only: these tests break ownership rules on purpose to observe what happens. -->
+    <ProjectReference Include="..\..\src\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -182,4 +182,175 @@ public class RuntimeTypesTests
             Consume(buffer);
         }
         """));
+
+    [Fact]
+    public Task PooledBuffer_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
+        static int Count(Stream stream)
+        {
+            using var buffer = new PooledBuffer<byte>(81920);
+            int count = 0, read;
+            while ((read = stream.Read(buffer.Span)) > 0)
+            {
+                count += buffer.Span[..read].Count((byte)10);
+            }
+
+            return count;
+        }
+
+        static async Task<int> CountAsync(Stream stream)
+        {
+            using var buffer = new PooledBuffer<byte>(81920);
+            int total = 0, read;
+            while ((read = await stream.ReadAsync(buffer.Memory)) > 0)
+            {
+                total += read;
+            }
+
+            return total;
+        }
+
+        static void Consume([Owns] PooledBuffer<byte> chunk) => chunk.Dispose();
+
+        static void HandOff(int n)
+        {
+            var chunk = new PooledBuffer<byte>(n);
+            chunk.Span.Fill(1);
+            Consume(chunk);
+        }
+
+        static void HandOffWithCleanup(Stream stream, int n)
+        {
+            var chunk = new PooledBuffer<byte>(n);
+            try
+            {
+                stream.ReadExactly(chunk.Span);
+            }
+            catch
+            {
+                chunk.Dispose();
+                throw;
+            }
+
+            Consume(chunk);
+        }
+
+        [return: Owned]
+        static PooledBuffer<byte> Make(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            buffer.Span.Clear();
+            return buffer;
+        }
+
+        static void Caller() { using var b = Make(10); b.Span[0] = 1; }
+
+        static void Move(int n)
+        {
+            var a = new PooledBuffer<byte>(n);
+            var b = Own.Move(a);
+            b.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task PooledBuffer_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
+        static void Consume([Owns] PooledBuffer<byte> chunk) => chunk.Dispose();
+
+        static void Leak(int n)
+        {
+            var {|PAT001:buffer|} = new PooledBuffer<byte>(n);
+            buffer.Span.Fill(0);
+        }
+
+        static async Task LeakAcrossAwait(Stream s)
+        {
+            var {|PAT001:buffer|} = new PooledBuffer<byte>(16);
+            await s.ReadAsync(buffer.Memory);
+        }
+
+        static void UseAfterHandOff(int n)
+        {
+            var chunk = new PooledBuffer<byte>(n);
+            Consume(chunk);
+            {|PAT002:chunk|}.Span[0] = 1;
+        }
+
+        static void MemoryAfterDispose(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            Memory<byte> memory = buffer.Memory;
+            buffer.Dispose();
+            {|PAT002:memory|}.Span[0] = 1;
+        }
+
+        static void Twice(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            buffer.Dispose();
+            {|PAT004:buffer|}.Dispose();
+        }
+
+        static void Copy(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            var copy = {|PAT010:buffer|};
+            copy.Dispose();
+        }
+
+        static void OutOfUsing(int n)
+        {
+            using var buffer = new PooledBuffer<byte>(n);
+            Consume(Own.Move({|PAT009:buffer|}));
+        }
+
+        static Memory<byte> ReturnsView(int n)
+        {
+            using var {|PAT021:buffer|} = new PooledBuffer<byte>(n);
+            return buffer.Memory;
+        }
+
+        static ArraySegment<byte> s_last;
+
+        static void StoresView(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            s_last = buffer.Segment;
+            {|PAT021:buffer|}.Dispose();
+        }
+
+        static void RunsLater(int n)
+        {
+            var buffer = new PooledBuffer<byte>(n);
+            _ = Task.Run(() => buffer.Span.Fill(1));
+            {|PAT021:buffer|}.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task PooledBuffer_Fields() => VerifyAnalyzerAsync(Code.Members("""
+        }
+
+        [Owned(AutoDispose = true)]
+        sealed partial class Generated
+        {
+            [Owns] private PooledBuffer<byte> _scratch = new(4096);
+        }
+
+        sealed class HandWritten : IDisposable
+        {
+            [Owns] private PooledBuffer<byte> _scratch = new(4096);
+            public void Dispose() => _scratch.Dispose();
+        }
+
+        sealed class Forgotten : IDisposable
+        {
+            [Owns] private PooledBuffer<byte> {|PAT006:_scratch|} = new(4096);
+            public void Dispose() { }
+        }
+
+        sealed class Storing
+        {
+            private static PooledBuffer<byte> s_cache;
+            public void Keep(int n) => s_cache = {|PAT005:new PooledBuffer<byte>(n)|};
+        """));
 }
