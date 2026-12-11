@@ -16,6 +16,21 @@ Build your project. Streams, readers and writers, sockets, processes, HTTP respo
 timers, `SafeHandle`, `ArrayPool` rentals, and native memory are tracked immediately, along with the disposable types
 declared in your own project. Most code needs no annotations.
 
+## Why
+
+.NET's garbage collector manages memory for you, but not everything else. Files, sockets, handles, and connections
+must be released on time, and fast code goes further: it rents buffers from pools, slices `Span`s instead of copying,
+and allocates native memory, all to keep the GC out of the hot path. Each of those hands a lifetime back to you, and
+with it the classic C bugs: leaks, use after free, double free, and dangling views into memory that was already
+returned. The compiler doesn't help, and these bugs rarely crash. They leak under load or corrupt data far from the
+cause.
+
+Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value
+has exactly one owner, everyone else borrows it, and the owner releases it exactly once or moves it to a new owner.**
+Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can
+see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the
+editor and at build time.
+
 ## What it catches
 
 ```csharp
