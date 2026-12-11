@@ -10,16 +10,25 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!--
+      Trim and AOT analyzers on every build. 'dotnet publish -r <rid> -p:PatinaAot=true' publishes with NativeAOT
+      (a project-scoped switch: a global PublishAot would reach the netstandard2.0 analyzer projects too).
+    -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <PublishAot Condition="'$(PatinaAot)' == 'true'">true</PublishAot>
+    <TrimmerSingleWarn Condition="'$(PatinaAot)' == 'true'">false</TrimmerSingleWarn>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(PatinaFromPackage)' != 'true'">
     <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
     <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(PatinaFromPackage)' == 'true'">
     <PackageReference Include="Patina.NET" />
+    <PackageReference Include="Patina.Runtime" />
   </ItemGroup>
 
 </Project>

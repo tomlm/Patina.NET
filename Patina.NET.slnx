@@ -16,6 +16,9 @@
     <Project Path="tests/Patina.Generators.Tests/Patina.Generators.Tests.csproj" />
     <Project Path="tests/Patina.Runtime.Tests/Patina.Runtime.Tests.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Patina.Benchmarks/Patina.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Patina.Samples/Patina.Samples.csproj" />
   </Folder>

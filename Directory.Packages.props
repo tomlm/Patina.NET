@@ -15,6 +15,7 @@
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <!-- patina CLI: command-line parsing, as in the author's other tools. -->
     <PackageVersion Include="CShell" Version="3.3.0" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
 
     <!-- Tests -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="1.1.2" />
@@ -27,6 +28,7 @@
 
     <!-- Lets samples/ consume the packed package (-p:PatinaFromPackage=true). -->
     <PackageVersion Include="Patina.NET" Version="$(PatinaVersion)" />
+    <PackageVersion Include="Patina.Runtime" Version="$(PatinaVersion)" />
   </ItemGroup>
 
 </Project>

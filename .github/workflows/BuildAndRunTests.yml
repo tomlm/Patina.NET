@@ -35,3 +35,6 @@ jobs:
       
     - name: Test
       run: dotnet test --no-build --verbosity normal Patina.NET.slnx
+
+    - name: NativeAOT sample (no trim or AOT warnings)
+      run: dotnet publish samples/Patina.Samples -c Release -r linux-x64 -p:PatinaAot=true -warnaserror -o artifacts/aot && artifacts/aot/Patina.Samples

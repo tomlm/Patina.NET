@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace Patina.Samples;
@@ -19,6 +21,14 @@ internal static class Program
         {
             await using var source = File.OpenRead(path);
             Console.WriteLine($"captured {await capture.CaptureAsync(source)} bytes");
+        }
+
+        foreach (var text in new[] { "pooled buffers, checked", string.Join(' ', Enumerable.Repeat("ownership", 500)) })
+        {
+            var utf8 = Encoding.UTF8.GetBytes(text);
+            var before = WordLengths.WithArrayPool(utf8);
+            var after = WordLengths.WithPatinaRuntime(utf8);
+            Console.WriteLine($"{before.Length} words; both versions agree: {before.AsSpan().SequenceEqual(after)}");
         }
 
         return 0;

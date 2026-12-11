@@ -36,7 +36,7 @@ public ref struct ValueBuffer<T>
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         _length = length;
         _clearOnReturn = clearOnReturn;
-        _inline = default; // written through Span
+        Unsafe.SkipInit(out _inline); // written through Span before it is read; zeroing 512 bytes would cost more than the rental
         if (length > InlineCapacity)
         {
             _rented = Rental<T>.Rent(length);
