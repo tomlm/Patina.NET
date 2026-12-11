@@ -1,0 +1,73 @@
+[![NuGet](https://img.shields.io/nuget/v/Patina.Annotations.svg)](https://www.nuget.org/packages/Patina.Annotations)
+
+# Patina.Annotations
+
+**Declare who owns what in your API.** The attributes and `Own` helper of
+[Patina](https://github.com/tomlm/Patina.NET), a Roslyn analyzer that checks Rust-style ownership of disposables,
+pooled buffers, and native memory at compile time.
+
+This package has no dependencies and no analyzer. Reference it from a library to state its ownership contract; any
+consumer that uses [Patina.NET](https://www.nuget.org/packages/Patina.NET) gets that contract checked, because the
+analyzer reads the attributes from referenced assemblies. Consumers that don't use Patina pay nothing: the
+attributes are inert metadata and the `Own` methods are identities.
+
+```shell
+dotnet add package Patina.Annotations
+```
+
+To check your own code as well, add `Patina.NET` instead; it depends on this package.
+
+## Attributes
+
+| Attribute | Targets | Meaning |
+| --- | --- | --- |
+| `[Owned]` | class, struct, interface | Values of this type are tracked |
+| `[Owned(AutoDispose = true)]` | partial class or struct | Patina.NET generates `Dispose` from the `[Owns]` fields |
+| `[return: Owned]` | method | The caller receives ownership of the return value |
+| `[return: Borrowed]` | method, property | The caller receives a borrow |
+| `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
+| `[Owns]` | field, auto-property | The containing type owns the value and releases it in `Dispose` |
+| `[Owns(Pool = …, Release = …)]` | field | How a generated `Dispose` releases this field |
+| `[Borrowed]` | parameter, field | Explicit borrow |
+| `[Releases]` | method | Calling it releases the receiver (`Close()`) |
+| `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
+| `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value |
+
+## Declaring a library's contract
+
+```csharp
+using Patina;
+
+public sealed class Connection : IDisposable
+{
+    // The connection owns the stream it is given: callers must not dispose it afterwards.
+    public Connection([Owns] Stream transport) { ... }
+
+    // The caller owns what this returns and must dispose it.
+    [return: Owned]
+    public Transaction BeginTransaction() { ... }
+
+    // A borrow: the connection keeps it, the caller must not dispose it.
+    public Stream Transport => _transport;
+
+    public void Dispose() { ... }
+}
+
+public sealed class Registry
+{
+    // Takes the value only when it returns true (a try-pattern).
+    public bool TryAdd(string key, [OwnsWhen(true)] Connection connection) { ... }
+}
+```
+
+## The `Own` helper
+
+| Call | Meaning |
+| --- | --- |
+| `Own.Move(x)` | Move to a new owner; `x` is dead afterwards |
+| `Own.Take(ref x)` | Move that also clears `x` (to `null`, or `default` for a struct) |
+| `Own.Escape(x)` | Move to an owner Patina can't see |
+| `Own.Claim(x)` | Take ownership from an API that doesn't declare it |
+| `Own.Forget(x)` | Deliberate leak: still usable, never released |
+
+Full documentation, the rules, and examples: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

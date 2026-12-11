@@ -1,8 +1,16 @@
 <Project>
 
-  <!-- Every packable project ships the repository README and icon. -->
+  <!--
+    Every packable project ships the icon and a README: its own README.md when the project has one (Patina.Annotations,
+    Patina.Runtime), otherwise the repository README (Patina.NET, whose package is what that README describes).
+  -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true'">
+    <_PatinaPackageReadme Condition="Exists('$(MSBuildProjectDirectory)\README.md')">$(MSBuildProjectDirectory)\README.md</_PatinaPackageReadme>
+    <_PatinaPackageReadme Condition="'$(_PatinaPackageReadme)' == ''">$(MSBuildThisFileDirectory)README.md</_PatinaPackageReadme>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(_PatinaPackageReadme)" Pack="true" PackagePath="README.md" Visible="false" />
     <None Include="$(MSBuildThisFileDirectory)icon.png" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 

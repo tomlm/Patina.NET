@@ -41,12 +41,13 @@ Under the hood, Patina runs a flow-sensitive dataflow analysis over Roslyn's con
 dotnet add package Patina.NET
 ```
 
-Patina ships as two packages:
+Patina ships as three packages:
 
 | Package | Contents | Use it when |
 | --- | --- | --- |
 | **`Patina.NET`** | The analyzers, the `Dispose` generator, and code fixes; depends on `Patina.Annotations` | You want ownership checked in your code |
-| **`Patina.Annotations`** | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. | You publish a library and want to declare its ownership contract without making your consumers run the analyzer |
+| **[`Patina.Annotations`](https://github.com/tomlm/Patina.NET/tree/main/src/Patina.Annotations)** | `[Owned]`, `[Owns]`, `[Borrowed]`, `[Releases]`, `[OwnsWhen]`, and the `Own` helper. No dependencies. | You publish a library and want to declare its ownership contract without making your consumers run the analyzer |
+| **[`Patina.Runtime`](https://github.com/tomlm/Patina.NET/tree/main/src/Patina.Runtime)** | `ValueBuffer<T>`, `PooledBuffer<T>`, `PooledList<T>`: pooled buffers in one line (optional, net8.0+) | You want the rent/try/finally/return idioms replaced by types Patina checks |
 
 Library authors can annotate a public API with just `Patina.Annotations`. Consumers who use `Patina.NET` get those
 contracts checked automatically, because the analyzer reads the attributes from referenced assemblies.
