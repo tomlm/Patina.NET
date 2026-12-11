@@ -1,5 +1,6 @@
 using System;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using Patina.Analyzers.Model;
@@ -10,12 +11,17 @@ namespace Patina.Analyzers.Flow;
 internal static class Producers
 {
     /// <summary>
-    /// <c>new</c> of a tracked type, an owned-returning call, an awaited owned-returning async call,
+    /// <c>new</c> of a tracked type, a collection expression of a tracked type, an owned-returning call, an awaited owned-returning async call,
     /// <c>Own.Move</c> of a producer, or <c>Own.Take</c> of owned storage.
     /// </summary>
     /// <param name="captures">Resolves flow captures when classifying control-flow-graph operations.</param>
     public static ReturnOwnership Classify(OwnershipModel model, DisposableTracking tracking, IOperation? operation, Func<CaptureId, ReturnOwnership>? captures = null)
     {
+        if (IsTrackedCollectionExpression(model, tracking, operation))
+        {
+            return ReturnOwnership.Owned;
+        }
+
         operation = OperationHelpers.Unwrap(operation);
         switch (operation)
         {
@@ -77,6 +83,27 @@ internal static class Producers
             default:
                 return ReturnOwnership.Borrowed;
         }
+    }
+
+    /// <summary>
+    /// <c>PooledList&lt;int&gt; xs = [1, 2, 3];</c>: like <c>new</c>, a collection expression always builds a new value,
+    /// so one whose type is tracked is owned. Recognized by its syntax, because the analyzer builds against Roslyn 4.8,
+    /// which has no <c>ICollectionExpressionOperation</c>; the type comes from the expression or the conversion to
+    /// its target.
+    /// </summary>
+    public static bool IsTrackedCollectionExpression(OwnershipModel model, DisposableTracking tracking, IOperation? operation)
+    {
+        while (operation is IParenthesizedOperation or IConversionOperation { Conversion.IsUserDefined: false })
+        {
+            var target = operation.Type;
+            operation = operation is IParenthesizedOperation parenthesized ? parenthesized.Operand : ((IConversionOperation)operation).Operand;
+            if (operation?.Syntax is CollectionExpressionSyntax && operation.Type is null)
+            {
+                return model.IsTracked(target, tracking);
+            }
+        }
+
+        return operation?.Syntax is CollectionExpressionSyntax && model.IsTracked(operation.Type, tracking);
     }
 
     /// <summary>

@@ -177,6 +177,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                 case IObjectCreationOperation creation when model.IsTracked(creation.Type, tracking):
                     return true;
 
+                case var expression when Producers.IsTrackedCollectionExpression(model, tracking, expression):
+                    return true;
+
                 case IInvocationOperation invocation:
                     if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None
                         || model.GetMethodOwnership(invocation.TargetMethod, tracking).Returns != ReturnOwnership.Borrowed

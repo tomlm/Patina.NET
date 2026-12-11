@@ -401,13 +401,22 @@ The one model change is general, not specific to these types: **a collection exp
 
   If something can throw between creation and hand-off, release it on that path with `try { … Consume(chunk); } catch { chunk.Dispose(); throw; }`, or create it as late as possible.
 - **The buffer becomes a field:** assign it straight to an `[Owns]` field of an `[Owned(AutoDispose = true)]` type.
-- **Pass a `PooledList<T>` you keep by `ref`** (`void Fill(ref PooledList<int> xs)`), never by value: a callee that grows a copy returns the array the caller still holds. Patina cannot see through a by-value struct copy into a borrowing parameter.
+- **Pass a `PooledList<T>` you keep by `ref`** (`void Fill(ref PooledList<int> xs)`), never by value: a callee that grows a copy returns the array the caller still holds. Patina cannot see through a by-value struct copy into a borrowing parameter. C# does not allow a `using` variable to be passed by `ref` (CS1657), so a list a callee grows is declared plainly and released in `finally`:
+
+  ```csharp
+  PooledList<int> ids = [];
+  try { Collect(ref ids); Send(ids.Span); }
+  finally { ids.Dispose(); }
+  ```
+- **`ValueBuffer<T>` moves only into an `[Owns]` parameter.** A `ref struct` cannot be a type argument on .NET 8, so `Own.Move(buffer)` does not compile; neither does moving it out of a `using`, so PAT009 cannot arise for it.
 
 ### Limitations
 
 - These are structs: a by-value copy shares the rental. Patina catches copies into locals (PAT010) and hand-offs, but not a borrowed by-value parameter that mutates (the `PooledList` rule above).
 - `Own.Take(ref field)` is constrained to classes, so it cannot move a `PooledBuffer<T>` out of a field; assign the field to a local and reset it to `default` instead.
 - `ValueBuffer<T>`'s inline storage is for unmanaged `T` only.
+- `PooledList<T>.Span` (and a `ref` from its indexer) is invalidated by an `Add` that grows the list, as with `CollectionsMarshal.AsSpan`. Patina knows `Dispose` invalidates views, but no annotation says a method may reallocate, so a span used after growth is not reported.
+- `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `ValueBuffer<T>`.
 - The debug double-return check only sees arrays that went through `Patina.Runtime`.
 
 ## Phase 2: Patina.Runtime

@@ -1002,4 +1002,40 @@ public class HandleTests
             CloseRaw({|PAT004:raw|});
         }
         """));
+
+    [Fact]
+    public Task Collection_Expressions_Of_Owned_Types_Are_Owned() => VerifyAnalyzerAsync(Code.Members("""
+        static void Leaks()
+        {
+            Bag {|PAT001:bag|} = [1, 2];
+            bag.Count();
+        }
+
+        static void Released()
+        {
+            using Bag bag = [1, 2];
+            bag.Count();
+        }
+
+        static int NotTracked()
+        {
+            List<int> plain = [1, 2];
+            return plain.Count;
+        }
+        }
+
+        [Owned, System.Runtime.CompilerServices.CollectionBuilder(typeof(BagBuilder), nameof(BagBuilder.Create))]
+        sealed class Bag : IDisposable, IEnumerable<int>
+        {
+            public int Count() => 0;
+            public void Dispose() { }
+            public IEnumerator<int> GetEnumerator() => null!;
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null!;
+        }
+
+        static class BagBuilder
+        {
+            [return: Owned]
+            public static Bag Create(ReadOnlySpan<int> items) => new Bag();
+        """));
 }

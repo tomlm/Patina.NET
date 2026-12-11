@@ -353,4 +353,120 @@ public class RuntimeTypesTests
             private static PooledBuffer<byte> s_cache;
             public void Keep(int n) => s_cache = {|PAT005:new PooledBuffer<byte>(n)|};
         """));
+
+    [Fact]
+    public Task PooledList_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
+        static int Sum()
+        {
+            using PooledList<int> xs = [1, 2, 3];
+            xs.Add(4);
+            var sum = 0;
+            foreach (var x in xs) sum += x;
+            return sum;
+        }
+
+        static int[] Filter(int[] all)
+        {
+            using var kept = new PooledList<int>();
+            foreach (var x in all)
+            {
+                if (x > 0) kept.Add(x);
+            }
+
+            return kept.ToArray();
+        }
+
+        static void Fill(ref PooledList<int> xs) => xs.Add(1);
+
+        // A using variable cannot be passed by ref (CS1657): a list a callee grows is released in finally.
+        static int ByRef()
+        {
+            PooledList<int> xs = [];
+            try
+            {
+                Fill(ref xs);
+                return xs.Count;
+            }
+            finally
+            {
+                xs.Dispose();
+            }
+        }
+
+        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
+
+        static void HandOff()
+        {
+            PooledList<int> xs = [1, 2];
+            Consume(xs);
+        }
+
+        [return: Owned]
+        static PooledList<string> Names() => ["a", "b"];
+
+        static int Caller()
+        {
+            using var names = Names();
+            return names.Count;
+        }
+        """));
+
+    [Fact]
+    public Task PooledList_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
+        static void Leak()
+        {
+            PooledList<int> {|PAT001:xs|} = [1, 2, 3];
+            xs.Add(4);
+        }
+
+        static void LeakFromNew()
+        {
+            var {|PAT001:xs|} = new PooledList<int>(16);
+            xs.Add(4);
+        }
+
+        static void LeakOnOnePath(bool flag)
+        {
+            PooledList<int> {|PAT001:xs|} = [1];
+            if (flag) return;
+            xs.Dispose();
+        }
+
+        static void AfterDispose()
+        {
+            PooledList<int> xs = [1];
+            xs.Dispose();
+            {|PAT002:xs|}.Add(2);
+        }
+
+        static void SpanAfterDispose()
+        {
+            using PooledList<int> xs = [1];
+            Span<int> span = xs.Span;
+            xs.Dispose();
+            {|PAT002:span|}[0] = 2;
+        }
+
+        static void Twice()
+        {
+            PooledList<int> xs = [1];
+            xs.Dispose();
+            {|PAT004:xs|}.Dispose();
+        }
+
+        static void Copy()
+        {
+            PooledList<int> xs = [1];
+            var copy = {|PAT010:xs|};
+            copy.Dispose();
+        }
+
+        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
+
+        static void OutOfUsing()
+        {
+            using PooledList<int> xs = [1];
+            Consume(Own.Move({|PAT009:xs|}));
+        }
+        """));
 }
