@@ -1,0 +1,9 @@
+<Project>
+  <!--
+    PatinaRuntimeDebugGuards=true turns on Patina.Runtime's debug guards (poisoning returned arrays, double-return
+    detection). Off, or unset, the trimmer removes the guard code (ILLink.Substitutions.xml).
+  -->
+  <ItemGroup Condition="'$(PatinaRuntimeDebugGuards)' != ''">
+    <RuntimeHostConfigurationOption Include="Patina.Runtime.DebugGuards" Value="$(PatinaRuntimeDebugGuards)" Trim="true" />
+  </ItemGroup>
+</Project>

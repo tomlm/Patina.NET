@@ -6,6 +6,7 @@
     <Project Path="src/Patina.Generators/Patina.Generators.csproj" />
     <Project Path="src/Patina.Package/Patina.Package.csproj" />
     <Project Path="src/Patina.Cli/Patina.Cli.csproj" />
+    <Project Path="src/Patina.Runtime/Patina.Runtime.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Patina.Analyzers.Tests/Patina.Analyzers.Tests.csproj" />
@@ -13,6 +14,7 @@
     <Project Path="tests/Patina.CodeFixes.Tests/Patina.CodeFixes.Tests.csproj" />
     <Project Path="tests/Patina.Corpus.Tests/Patina.Corpus.Tests.csproj" />
     <Project Path="tests/Patina.Generators.Tests/Patina.Generators.Tests.csproj" />
+    <Project Path="tests/Patina.Runtime.Tests/Patina.Runtime.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Patina.Samples/Patina.Samples.csproj" />

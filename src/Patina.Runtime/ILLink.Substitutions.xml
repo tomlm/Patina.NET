@@ -1,0 +1,8 @@
+<linker>
+  <!-- When the app is trimmed with the switch off (or unset), DebugGuards.IsEnabled is the constant false. -->
+  <assembly fullname="Patina.Runtime" feature="Patina.Runtime.DebugGuards" featurevalue="false" featuredefault="true">
+    <type fullname="Patina.Runtime.DebugGuards">
+      <method signature="System.Boolean get_IsEnabled()" body="stub" value="false" />
+    </type>
+  </assembly>
+</linker>

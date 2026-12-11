@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Pooled buffers that Patina checks with its existing rules: ValueBuffer<T>, PooledBuffer<T>, PooledList<T>.
+    Separate package; Patina.NET does not depend on it. The Patina analyzer runs over this project too.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Patina.Runtime</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageId>Patina.Runtime</PackageId>
+    <Title>Patina.Runtime</Title>
+    <Description>Pooled buffers checked by the Patina ownership analyzer: ValueBuffer&lt;T&gt; (inline or rented scratch space), PooledBuffer&lt;T&gt; (a storable ArrayPool rental) and PooledList&lt;T&gt; (a growable pooled list). One line with 'using var', no rent/try/finally/return.</Description>
+    <PackageTags>arraypool;pooling;buffers;span;ownership;idisposable;zero-allocation</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="ILLink.Substitutions.xml" LogicalName="ILLink.Substitutions.xml" />
+    <None Include="build\Patina.Runtime.targets" Pack="true" PackagePath="build\;buildTransitive\" />
+    <InternalsVisibleTo Include="Patina.Runtime.Tests" />
+  </ItemGroup>
+
+</Project>

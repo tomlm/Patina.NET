@@ -1,0 +1,109 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Patina.Runtime;
+
+/// <summary>
+/// Scratch space of exactly <see cref="Length"/> elements, the one-line form of "stackalloc if small, else rent":
+/// <c>using var buffer = new ValueBuffer&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
+/// inline in the struct (on the stack); anything larger, or any <typeparamref name="T"/> that holds references, is
+/// rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> and returned by <see cref="Dispose"/>.
+/// </summary>
+/// <remarks>
+/// <see cref="Span"/> is tied to the buffer variable by the compiler, so it cannot be returned or stored. Patina
+/// checks the rest: a leak (PAT001), use after <see cref="Dispose"/> (PAT002), disposing twice (PAT004), and an
+/// implicit copy (PAT010), which would return the same rental twice.
+/// </remarks>
+/// <typeparam name="T">The element type.</typeparam>
+[Owned]
+public ref struct ValueBuffer<T>
+{
+    private InlineStorage _inline;
+
+    [Owns]
+    private T[]? _rented;
+
+    private int _length;
+    private readonly bool _clearOnReturn;
+
+    /// <summary>Creates a buffer of exactly <paramref name="length"/> elements.</summary>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Rentals of types with references are always cleared.</param>
+    public ValueBuffer(int length, bool clearOnReturn = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        _length = length;
+        _clearOnReturn = clearOnReturn;
+        _inline = default; // written through Span
+        if (length > InlineCapacity)
+        {
+            _rented = Rental<T>.Rent(length);
+        }
+    }
+
+    /// <summary>
+    /// How many elements fit inline: 512 bytes' worth when <typeparamref name="T"/> holds no references (256
+    /// <see cref="char"/>s, 512 <see cref="byte"/>s), otherwise 0. A JIT-time constant.
+    /// </summary>
+    public static int InlineCapacity
+        => RuntimeHelpers.IsReferenceOrContainsReferences<T>() ? 0 : InlineStorage.Bytes / Unsafe.SizeOf<T>();
+
+    /// <summary>The number of elements.</summary>
+    public readonly int Length => _length;
+
+    /// <summary>Whether the elements live inline rather than in a rented array.</summary>
+    public readonly bool IsInline => _rented is null;
+
+    /// <summary>The elements. Valid until <see cref="Dispose"/>; empty afterwards.</summary>
+    [UnscopedRef]
+    public readonly Span<T> Span
+    {
+        get
+        {
+            if (_rented is { } rented)
+            {
+                return new Span<T>(rented, 0, _length);
+            }
+
+            return MemoryMarshal.CreateSpan(ref Unsafe.As<InlineStorage, T>(ref Unsafe.AsRef(in _inline)), _length);
+        }
+    }
+
+    /// <summary>The element at <paramref name="index"/>.</summary>
+    /// <param name="index">The element's index.</param>
+    [UnscopedRef]
+    public readonly ref T this[int index] => ref Span[index];
+
+    /// <summary>Returns the rental, if there is one, and empties the buffer.</summary>
+    public void Dispose()
+    {
+        if (_rented is { } rented)
+        {
+            _rented = null;
+            Rental<T>.Return(rented, _length, _clearOnReturn);
+        }
+        else if (_clearOnReturn)
+        {
+            Span.Clear();
+        }
+
+        _length = 0;
+    }
+
+    /// <summary>Lets <c>foreach</c> run over the elements.</summary>
+    /// <returns>An enumerator over <see cref="Span"/>.</returns>
+    [UnscopedRef]
+    public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
+}
+
+/// <summary>512 bytes, 8-byte aligned: inline storage for <see cref="ValueBuffer{T}"/>.</summary>
+[InlineArray(Count)]
+internal struct InlineStorage
+{
+    public const int Count = 64;
+    public const int Bytes = Count * sizeof(ulong);
+
+    private ulong _element;
+}
