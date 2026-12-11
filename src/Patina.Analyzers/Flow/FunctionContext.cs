@@ -169,6 +169,39 @@ internal sealed class FunctionContext
     public bool IsMixedCapture(CaptureId id) => GetCaptureInfo(id).Mixed;
 
     /// <summary>
+    /// True when every read of a flow capture is assigned straight to a view variable: <c>view = c ? view[1..] : view</c>.
+    /// The value stays in a view the analysis follows, as if assigned directly.
+    /// </summary>
+    public bool CaptureOnlyFeedsViews(CaptureId id)
+    {
+        if (!_captureTargets.TryGetValue(id, out var targets) || targets is null)
+        {
+            return false;
+        }
+
+        foreach (var assigned in targets)
+        {
+            var target = assigned;
+            if (target is IFlowCaptureReferenceOperation captured
+                && _captureDefinitions.TryGetValue(captured.Id, out var definitions)
+                && definitions.Count == 1)
+            {
+                target = definitions[0];
+            }
+
+            if (ResolveAssignmentTarget(target) is var index && (index < 0 || !IsView(index)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Per capture: the local/parameter targets its reads are assigned to, or null if any read goes elsewhere.
+    private readonly Dictionary<CaptureId, List<IOperation>?> _captureTargets = new();
+
+    /// <summary>
     /// Classifies an expression that produces a new owned value regardless of flow state, including a flow
     /// capture of one (a ternary or switch expression whose arms all produce owned values).
     /// </summary>
@@ -372,6 +405,8 @@ internal sealed class FunctionContext
                 case IObjectCreationOperation creation when IsViewType(creation.Type) && creation.Arguments.Length > 0:
                     operation = creation.Arguments[0].Value;
                     continue;
+                case IFlowCaptureReferenceOperation capture:
+                    return ResolveCapturedViewSource(capture.Id);
                 case IBinaryOperation { Type: IPointerTypeSymbol } arithmetic:
                     operation = arithmetic.LeftOperand.Type is IPointerTypeSymbol ? arithmetic.LeftOperand : arithmetic.RightOperand;
                     continue;
@@ -383,12 +418,71 @@ internal sealed class FunctionContext
         return -1;
     }
 
+    /// <summary>
+    /// <c>c ? rest : rest[..i]</c>, <c>c ? default : rest[1..]</c>: a conditional whose every branch views the same
+    /// variable (a <c>default</c> branch views nothing) views that variable.
+    /// </summary>
+    private int ResolveCapturedViewSource(CaptureId id)
+    {
+        if (!_captureDefinitions.TryGetValue(id, out var definitions) || !_viewCapturesInProgress.Add(id))
+        {
+            return -1;
+        }
+
+        try
+        {
+            var source = -1;
+            foreach (var definition in definitions)
+            {
+                if (OperationHelpers.Unwrap(definition) is IDefaultValueOperation or ILiteralOperation { ConstantValue: { HasValue: true, Value: null } })
+                {
+                    continue;
+                }
+
+                var resolved = ResolveViewSource(definition);
+                if (resolved < 0 || (source >= 0 && resolved != source))
+                {
+                    return -1;
+                }
+
+                source = resolved;
+            }
+
+            return source;
+        }
+        finally
+        {
+            _viewCapturesInProgress.Remove(id);
+        }
+    }
+
+    private readonly HashSet<CaptureId> _viewCapturesInProgress = new();
+
     private void Collect(IOperation root, List<ISimpleAssignmentOperation> assignments)
     {
         foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
         {
             switch (operation)
             {
+                case IFlowCaptureReferenceOperation reference:
+                    _captureTargets.TryGetValue(reference.Id, out var targets);
+                    if (!_captureTargets.ContainsKey(reference.Id) || targets is not null)
+                    {
+                        // The target may itself be captured: view = c ? a : b assigns capture to capture.
+                        if (OperationHelpers.GetConsumer(reference, out var fed) is ISimpleAssignmentOperation feedAssignment
+                            && feedAssignment.Value == fed)
+                        {
+                            (targets ??= new List<IOperation>()).Add(feedAssignment.Target);
+                            _captureTargets[reference.Id] = targets;
+                        }
+                        else
+                        {
+                            _captureTargets[reference.Id] = null;
+                        }
+                    }
+
+                    break;
+
                 case IFlowCaptureOperation capture:
                     if (!_captureDefinitions.TryGetValue(capture.Id, out var definitions))
                     {

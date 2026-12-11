@@ -664,8 +664,9 @@ internal sealed class OwnershipTransfer
             _events!.Add(FlowEventKind.ViewUse, symbol, location, before, _context.GetVariable(link - 1).Name);
         }
 
-        // Copying into another view variable is just another view of the same owner.
-        if (consumer is ISimpleAssignmentOperation copy && _context.ResolveAssignmentTarget(copy.Target) is var target && target >= 0 && _context.IsView(target))
+        // Copying into another view variable is just another view of the same owner, also through a conditional.
+        if ((consumer is ISimpleAssignmentOperation copy && _context.ResolveAssignmentTarget(copy.Target) is var target && target >= 0 && _context.IsView(target))
+            || (consumer is IFlowCaptureOperation capture && _context.CaptureOnlyFeedsViews(capture.Id)))
         {
             return;
         }
@@ -878,6 +879,12 @@ internal sealed class OwnershipTransfer
     {
         var consumer = OperationHelpers.GetConsumer(top, out var child);
         if (consumer is ISimpleAssignmentOperation { Target: ILocalReferenceOperation or IParameterReferenceOperation } assignment && assignment.Value == child)
+        {
+            return Action.Use;
+        }
+
+        // view = flag ? view[1..] : default: the same, through the conditional's capture into a view variable.
+        if (consumer is IFlowCaptureOperation capture && _context.CaptureOnlyFeedsViews(capture.Id))
         {
             return Action.Use;
         }

@@ -183,4 +183,48 @@ public class PAT021_ViewOutlivesOwnerTests
             return (Own.Escape(owner), slice);
         }
         """));
+
+    [Fact]
+    public Task A_View_Reassigned_Through_A_Conditional_Stays_Local() => VerifyAnalyzerAsync(Code.Members("""
+        static void Cursor(int n)
+        {
+            var arr = ArrayPool<byte>.Shared.Rent(n);
+            ReadOnlySpan<byte> rest = arr.AsSpan(0, n);
+            while (!rest.IsEmpty)
+            {
+                int comma = rest.IndexOf((byte)',');
+                rest = comma < 0 ? default : rest[(comma + 1)..];
+            }
+
+            ArrayPool<byte>.Shared.Return(arr);
+        }
+
+        static void Either(int n, bool flag)
+        {
+            var arr = ArrayPool<byte>.Shared.Rent(n);
+            ReadOnlySpan<byte> view = arr.AsSpan(0, n);
+            view = flag ? view[1..] : view;
+            ArrayPool<byte>.Shared.Return(arr);
+        }
+        """));
+
+    [Fact]
+    public Task A_Conditional_View_Is_Followed_To_Its_Owner() => VerifyAnalyzerAsync(Code.Members("""
+        static Memory<byte> Either(int n, bool flag)
+        {
+            var arr = ArrayPool<byte>.Shared.Rent(n);
+            var memory = flag ? arr.AsMemory(1) : default;
+            ArrayPool<byte>.Shared.Return(arr);
+            return {|PAT002:memory|};
+        }
+
+        static int Field(int n, int comma)
+        {
+            var arr = ArrayPool<byte>.Shared.Rent(n);
+            ReadOnlySpan<byte> rest = arr.AsSpan(0, n);
+            var field = comma < 0 ? rest : rest[..comma];
+            ArrayPool<byte>.Shared.Return(arr);
+            return {|PAT002:field|}.Length;
+        }
+        """));
 }
