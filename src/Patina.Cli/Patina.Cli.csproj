@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" />
+    <PackageReference Include="CShell" />
     <!-- The built-in BCL manifest: what calls into the framework return and take. -->
     <EmbeddedResource Include="..\Patina.Analyzers\Manifest\bcl.patina.txt" LogicalName="Patina.Cli.bcl.patina.txt" />
     <InternalsVisibleTo Include="Patina.Cli.Tests" />

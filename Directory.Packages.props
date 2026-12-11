@@ -13,6 +13,8 @@
 
     <!-- patina CLI: reads IL of compiled assemblies. -->
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
+    <!-- patina CLI: command-line parsing, as in the author's other tools. -->
+    <PackageVersion Include="CShell" Version="3.3.0" />
 
     <!-- Tests -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="1.1.2" />

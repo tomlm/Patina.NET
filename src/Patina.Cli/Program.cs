@@ -3,84 +3,73 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using CShellNet;
 using Mono.Cecil;
 
 namespace Patina.Cli;
 
-/// <summary>
-/// <c>patina manifest &lt;assembly.dll&gt;... [-o out.patina.txt] [-r referenceDir]... [--compare reference.patina.txt]</c>
-/// </summary>
+/// <summary>The <c>patina</c> command line, declared with CShell's <see cref="CShellNet.Cli"/>.</summary>
 internal static class Program
 {
-    private const string Usage = """
-        Usage:
-          patina manifest <assembly.dll>... [options]
-
-        Drafts an ownership manifest (*.patina.txt) for compiled libraries by reading their IL. Every line is an
-        inference with its evidence after '#': review the file before you rely on it. Ship it next to the DLL
-        (Foo.dll + Foo.patina.txt) and Patina picks it up from referenced packages and projects.
-
-        Options:
-          -o, --output <file>       Write the manifest to a file (default: standard output).
-          -r, --reference <dir>     Another folder to resolve referenced assemblies from (repeatable).
-          --compare <manifest>      Compare the draft with a reference manifest and print the agreement.
-        """;
-
     public static int Main(string[] args)
     {
-        if (args.Length == 0 || args[0] is "-h" or "--help" || args[0] != "manifest")
-        {
-            Console.Error.WriteLine(Usage);
-            return args.Length == 0 || args[0] is "-h" or "--help" ? 0 : 1;
-        }
+        var command = CShellNet.Cli.For(args)
+            .Program("patina")
+            .Description("Patina's command-line tools.")
+            .UsageWhenEmpty()
+            .Command("manifest", "draft an ownership manifest (*.patina.txt) for compiled libraries from their IL", c => c
+                .Description(
+                    "Reads the IL of compiled libraries and drafts their ownership manifest. Every line is an inference with "
+                    + "its evidence after '#': review it before you rely on it. Ship the file in the library's package as "
+                    + "patina/Foo.patina.txt (or next to Foo.dll) and Patina picks it up from every project that references it.")
+                .Option("output|o", "write the manifest to this file instead of standard output")
+                .Option("reference|r", "more folders to resolve referenced assemblies from, separated by ';'")
+                .Option("compare", "compare the draft with this reference manifest and print how far they agree")
+                .Rest("assemblies", "the compiled libraries (.dll) to draft a manifest for")
+                .Example("patina manifest -o:MyLib.patina.txt bin/Release/net8.0/MyLib.dll", "draft MyLib's manifest into a file (options come first)")
+                .Example("patina manifest -compare:MyLib.patina.txt MyLib.dll", "check a draft against a hand-written manifest"))
+            .Parse();
 
-        var assemblies = new List<string>();
-        var references = new List<string>();
-        string? output = null;
-        string? compare = null;
-        for (var i = 1; i < args.Length; i++)
-        {
-            switch (args[i])
-            {
-                case "-o" or "--output" when i + 1 < args.Length:
-                    output = args[++i];
-                    break;
-                case "-r" or "--reference" when i + 1 < args.Length:
-                    references.Add(args[++i]);
-                    break;
-                case "--compare" when i + 1 < args.Length:
-                    compare = args[++i];
-                    break;
-                default:
-                    if (args[i].StartsWith('-'))
-                    {
-                        Console.Error.WriteLine($"Unknown option '{args[i]}'.\n\n{Usage}");
-                        return 1;
-                    }
+        return command.Command == "manifest" ? Manifest(command) : command.ExitCode;
+    }
 
-                    assemblies.Add(args[i]);
-                    break;
-            }
-        }
-
+    private static int Manifest(CliResult command)
+    {
+        var assemblies = command.Rest;
         if (assemblies.Count == 0)
         {
-            Console.Error.WriteLine(Usage);
+            Console.Error.WriteLine("patina manifest: name at least one assembly (patina manifest --help).");
+            return 1;
+        }
+
+        // Rest takes the rest of the line verbatim, so an option written after the assemblies would arrive here.
+        if (assemblies.FirstOrDefault(a => a.StartsWith('-')) is { } late)
+        {
+            Console.Error.WriteLine($"patina manifest: '{late}' came after the assemblies; write options first: patina manifest {late} <assembly>...");
+            return 1;
+        }
+
+        var references = (command.Option("reference") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var missing = assemblies.Concat(references).FirstOrDefault(path => !File.Exists(path) && !Directory.Exists(path));
+        if (missing is not null)
+        {
+            Console.Error.WriteLine($"patina manifest: '{missing}' does not exist.");
             return 1;
         }
 
         var text = Generate(assemblies, references, out var analyzedTypes);
-        if (output is null)
-        {
-            Console.Out.Write(text);
-        }
-        else
+        if (command.Option("output") is { } output)
         {
             File.WriteAllText(output, text);
             Console.Error.WriteLine($"Wrote {output}.");
         }
+        else
+        {
+            Console.Out.Write(text);
+        }
 
-        if (compare is not null)
+        if (command.Option("compare") is { } compare)
         {
             Console.Error.WriteLine(ManifestComparer.Compare(ManifestFacts.Parse(text), ManifestFacts.Parse(File.ReadAllText(compare)), analyzedTypes));
         }

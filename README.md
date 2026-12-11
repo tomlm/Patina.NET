@@ -576,7 +576,7 @@ already in its metadata. Set `PatinaDiscoverManifests=false` to turn discovery o
 
 ### Drafting a manifest: `patina manifest` (experimental)
 
-`patina manifest Foo.dll -o Foo.patina.txt` reads a compiled library's IL and drafts its manifest: owning
+`patina manifest -o:Foo.patina.txt Foo.dll` reads a compiled library's IL and drafts its manifest: owning
 constructors (including `leaveOpen`-style conditions, constructor chaining, helper methods, and wrapped inner
 objects), owned versus borrowed returns (a new value, a cached one, a field), release methods (`Close()`), and which
 types hold real resources, are wrappers, or release nothing. Every line ends with the evidence for it, for a human to
@@ -588,10 +588,10 @@ T:System.IO.MemoryStream tracked=false    # Dispose releases nothing
 ```
 
 Run over the .NET runtime's own assemblies and compared with the hand-written built-in manifest
-(`--compare bcl.patina.txt`), it reproduces 61% of its facts and contradicts 5 (3 of them deliberate policy, such as
+(`-compare:bcl.patina.txt`), it reproduces 61% of its facts and contradicts 5 (3 of them deliberate policy, such as
 `HttpClient` being untracked). Most of the rest cannot be seen in IL: async methods (compiled into state machines),
-runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in `src/Patina.Cli` and is not packaged
-yet.
+runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in `src/Patina.Cli` (its command line is
+[CShell](https://github.com/tomlm/CShell)'s `Cli`; options come before the assemblies) and is not packaged yet.
 ## Design principles and limits
 
 - **Prefer silence to a false positive.** Values passed somewhere Patina can't follow are marked *Escaped* and never reported. This covers aliases through ternaries, generic storage like `Task.FromResult`, `ref`/`out` arguments, method groups, and pattern aliases. Paths that end in `throw` are not leak paths.
