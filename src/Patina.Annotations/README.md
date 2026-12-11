@@ -1,5 +1,7 @@
 [![NuGet](https://img.shields.io/nuget/v/Patina.Annotations.svg)](https://www.nuget.org/packages/Patina.Annotations)
 
+![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png)
+
 # Patina.Annotations
 
 **Declare who owns what in your API.** The attributes and `Own` helper of

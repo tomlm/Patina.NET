@@ -1,5 +1,7 @@
 [![NuGet](https://img.shields.io/nuget/v/Patina.Runtime.svg)](https://www.nuget.org/packages/Patina.Runtime)
 
+![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png)
+
 # Patina.Runtime
 
 **Pooled buffers in one line, checked at compile time.** Three small types that replace the stackalloc-or-rent and
@@ -14,7 +16,7 @@ dotnet add package Patina.NET        # the analyzer that checks them (recommende
 net8.0 and later. NativeAOT and trim compatible, no reflection, no allocations on the fast path.
 
 ## Before and after
-
+Before
 ```csharp
 // Before: stackalloc if small, rent if large, return in finally
 char[]? rented = null;
@@ -30,12 +32,16 @@ finally
 {
     if (rented is not null) ArrayPool<char>.Shared.Return(rented);
 }
+```
 
-// After
+After
+```csharp
 using var chars = new ValueBuffer<char>(utf8.Length);
 int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 return new string(chars.Span[..written]);
 ```
+
+Allocations are tracked via patina
 
 ```csharp
 using var buffer = new PooledBuffer<byte>(81920);          // an ArrayPool rental of exactly 81920 usable bytes

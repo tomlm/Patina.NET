@@ -1,5 +1,7 @@
 [![NuGet](https://img.shields.io/nuget/v/Patina.NET.svg)](https://www.nuget.org/packages/Patina.NET)
 
+![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png)
+
 # Patina.NET
 
 **Compile-time ownership checking for .NET.** A Roslyn analyzer and source generator that brings Rust-style move and
