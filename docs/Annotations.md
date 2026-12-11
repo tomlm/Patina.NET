@@ -1,0 +1,162 @@
+# Annotations: saying what you mean
+
+Patina's defaults (see [What Patina checks without annotations](Analysis.md)) cover code that creates, uses, and
+releases values in one place. Ownership that crosses a boundary (a constructor that keeps a stream, a factory that
+hands one out, a collection that owns its elements, a try-method that keeps its argument only on success) needs one
+attribute to say so. The attributes and the `Own` helper live in the `Patina.Annotations` package, which `Patina.NET`
+includes.
+
+Library authors can annotate a public API with just `Patina.Annotations` (no dependencies, no analyzer). Consumers
+who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
+referenced assemblies.
+
+## Attributes
+
+All in namespace `Patina`. The analyzer matches them by name, so you may also declare your own copies (as with nullable attributes).
+
+| Attribute | Targets | Meaning |
+| --- | --- | --- |
+| `[Owned]` | class, struct, interface | Values of this type are tracked |
+| `[Owned(AutoDispose = true)]` | partial class or struct | Generate disposal from `[Owns]` fields |
+| `[return: Owned]` | method | The caller receives ownership of the return value |
+| `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
+| `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
+| `[Owns]` | field, auto-property | The containing type owns the value (for a collection of disposables, every element) and must release it in `Dispose` |
+| `[Owns(Pool = …, Release = …)]` | field | How generated `Dispose` releases this field |
+| `[Borrowed]` | parameter, field | Explicit borrow; documents intent |
+| `[Releases]` | method | Calling it releases the receiver (`Close()`, `Shutdown()`) |
+| `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
+| `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns) |
+
+## Passing ownership to another object
+
+Mark the parameter `[Owns]`. The caller's variable is moved at the call, and the callee now owns the value.
+
+```csharp
+[Owned]
+public sealed class LogTail : IDisposable
+{
+    [Owns] private readonly Stream _stream;      // this type releases it
+    private readonly TextWriter _output;         // borrowed: someone else's
+
+    public LogTail([Owns] Stream stream, TextWriter output)
+    {
+        _stream = stream;                        // the object owns it now; 'stream' is a borrow
+        _output = output;
+    }
+
+    public void Dispose() => _stream.Dispose();  // without this, PAT006: '_stream' is [Owns] but never released
+}
+
+var s = File.OpenRead(path);
+using var tail = new LogTail(s, Console.Out);    // 's' is moved: no leak reported for it
+s.ReadByte();                                    // PAT002: used after move
+```
+
+`Own.Move(s)` is optional at the call site; write it when you want the move to stand out.
+
+## Collections that own their elements
+
+`[Owns]` on a collection of disposables (`List<T>`, `Dictionary<K, V>`, `Queue<T>`, an array, ...) means the
+object owns every element. Storing a value there hands it to the object, and the local keeps a borrow:
+
+```csharp
+public sealed class Catalog : IDisposable
+{
+    [Owns] private readonly Dictionary<string, Database> _databases = new();
+
+    public Database Open(string id)
+    {
+        var db = new Database(id);
+        _databases[id] = db;                     // the catalog owns it; without [Owns]: PAT005
+        db.Start();                              // still usable: a borrow
+        return db;                               // the caller gets a borrow too
+    }
+
+    public void Close(string id, Database db)
+    {
+        _databases[id] = db;
+        db.Dispose();                            // PAT023: _databases still holds it
+    }
+
+    public void Dispose()
+    {
+        foreach (var db in _databases.Values)    // releasing every element releases the collection
+            db.Dispose();
+    }
+}
+```
+
+The same holds for an `[Owns]` field of this object (`_stream = stream;` above). `TryAdd` stores only when it
+returns true: `if (!_byId.TryAdd(id, s)) s.Dispose();` is clean. Taking a value out hands ownership back:
+`_queue.Dequeue()` and `_stack.Pop()` return an owned value, and `TryRemove(id, out var s)`, `Remove(key, out s)`,
+`TryDequeue`, `TryPop`, and `TryTake` make `s` owned when they return true (dropping it, `out _`, is PAT008). `Dispose` may also release a snapshot taken under a lock
+(`open = [.. _databases.Values]; _databases.Clear();` then a `foreach` over `open`).
+
+## Try-patterns
+
+`[OwnsWhen(true)]` moves ownership only on the success branch, like `[NotNullWhen(true)]` for nullability:
+
+```csharp
+sealed class Registry
+{
+    public bool TryAdd([OwnsWhen(true)] Stream stream) { /* keeps it on success */ }
+}
+
+var s = File.OpenRead(path);
+if (!registry.TryAdd(s))
+{
+    s.Dispose();                                 // fine: still owned only on the failure branch
+}
+```
+
+## Custom pools and release methods
+
+```csharp
+sealed class BufferPool
+{
+    [return: Owned] public byte[] Get() => ...;
+    [Releases(nameof(buffer))] public void Put(byte[] buffer) => ...;
+}
+
+[Owned]
+sealed class Connection : IDisposable
+{
+    [Releases] public void Shutdown() { ... }    // calling Shutdown() releases the receiver
+    public void Dispose() { ... }
+}
+```
+
+## Generated `Dispose`
+
+`[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
+[Generated Dispose](GeneratedDispose.md).
+
+## The `Own` helper
+
+```csharp
+public static class Own
+{
+    public static T Move<T>(T value);                 // move to a new owner; the source is dead afterward
+    public static T Take<T>(ref T? location);         // move that also clears the source (null, or default for a struct)
+    public static T Escape<T>(T value);               // move to an owner Patina can't see; the source is dead afterward
+    public static T Claim<T>(T value);                // take ownership from an API that doesn't declare it
+    public static void Forget<T>(T value);            // deliberate leak: still usable, never released
+}
+```
+
+For code Patina can't see into, such as an unannotated library or a background handler, ownership crosses the
+boundary explicitly:
+
+| You write | Meaning | Afterwards |
+| --- | --- | --- |
+| `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
+| `foo(Own.Move(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
+| `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
+| `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
+
+`Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
+yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
+caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
+Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
+them all, or `error` to forbid them, the way a Rust codebase audits `unsafe`.

@@ -1,0 +1,203 @@
+# What Patina checks without annotations
+
+Add `Patina.NET` and build. This page covers what the analyzer finds in code that has no Patina attributes at all:
+which values it tracks, the conventions it assumes, and the bugs it reports. To state intent where these defaults
+aren't enough, see [Annotations](Annotations.md).
+
+## How the analysis works
+
+Every tracked value has **exactly one owner** at a time; everyone else only **borrows** it. The owner must
+**release** the value exactly once, or **move** it to a new owner, on every control-flow path.
+
+Patina runs a flow-sensitive dataflow analysis over Roslyn's control-flow graph for every method, lambda, and local
+function. It follows each owned variable through the states *Unassigned, Live, Moved, Released, Escaped*. States
+combine at control-flow joins, so Patina can tell "definitely used after release" (an error, PAT002) from "possibly
+used after release" (a warning, PAT003). Library behavior comes from annotations and an
+[ownership manifest](Manifest.md), never from analyzing other assemblies' IL.
+
+Paths covered: early returns, `switch`, `goto`, loops, `try`/`catch`/`finally`, `using` declarations and statements,
+`await using`, iterators, `async` methods, lambdas, and local functions.
+
+## What is tracked
+
+Patina doesn't track every `IDisposable`, so adding it to an existing codebase doesn't flag every library type. It tracks:
+
+1. **Disposable types declared in your own project** (and their subclasses). You wrote the type and you `new` it, so it's owned:
+
+   ```csharp
+   public class Foo : IDisposable { public void Dispose() { } }
+
+   var x = new Foo();   // PAT001: no attribute needed
+   return;
+   ```
+
+2. Types marked `[Owned]`, including their subtypes and implementations.
+3. Types listed in the ownership manifest. The built-in manifest covers `Stream`, `TextReader`/`TextWriter`, `BinaryReader`/`BinaryWriter`, `Process`, `Socket`, `TcpClient`, `HttpResponseMessage`, `HttpRequestMessage`, `CancellationTokenSource`, timers, `SemaphoreSlim`, `WaitHandle`, `SafeHandle`, `IMemoryOwner<T>`, crypto algorithms, `X509Certificate`, `ZipArchive`, `WebSocket`, and ADO.NET connections, commands, readers, and transactions.
+4. Arrays from `ArrayPool<T>.Rent`, pointers from `NativeMemory.Alloc*` and `Marshal.AllocHGlobal`/`AllocCoTaskMem`/`StringTo*`/`StringToBSTR`, pins (`GCHandle.Alloc` until `Free()`, `Memory<T>.Pin()` until disposed), and OS handles: every `SafeHandle` subclass, including ones returned from `[DllImport]`/`[LibraryImport]` methods. A raw `IntPtr` handle is just a number to Patina: return a `SafeHandle`, or declare the pair with `[return: Owned]` and `[Releases(nameof(handle))]`.
+5. Optionally, every `IDisposable`, including library types (`patina.track_all_disposables = true`).
+
+An explicit fact always wins: a manifest line `T:MyApp.Foo tracked=false` opts one of your types out, and
+`patina.track_source_disposables = false` turns item 1 off for teams that want strict opt-in.
+
+Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `StringWriter`, `HttpClient`, `HttpContent`, `HttpMessageHandler`, and `Task`.
+
+## Default conventions
+
+These keep most code annotation-free:
+
+- `new` of a tracked type, or a collection expression of one (`PooledList<int> xs = [1, 2];`), creates an owned value.
+- Methods named `Create*`, `Open*`, `Rent*`, `Build*`, or `Clone*`, and static (non-extension) methods returning a tracked type, return owned values. For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
+- Properties and other instance methods return borrows.
+- Parameters are borrows unless `[Owns]`.
+- `return x` moves `x` to the caller.
+
+## Examples
+
+### Leaks and early exits
+
+```csharp
+var s = File.OpenRead(path);            // PAT001: 's' may leak: not released on the early return
+if (s.Length == 0) return;
+s.Dispose();
+
+using var ok = File.OpenRead(path);     // fine: 'using' releases it on every path
+```
+
+### Use after move
+
+```csharp
+var s = File.OpenRead(path);
+using var reader = new StreamReader(s); // the manifest says StreamReader(Stream) takes ownership
+s.ReadByte();                           // PAT002: 's' is used after it was moved
+```
+
+### Pooled buffers
+
+```csharp
+byte[] buf = ArrayPool<byte>.Shared.Rent(4096);
+try { Fill(buf); }
+finally { ArrayPool<byte>.Shared.Return(buf); }
+buf[0] = 0;                             // PAT002: 'buf' is used after it was released
+
+var arr = ArrayPool<int>.Shared.Rent(16);
+if (flag) ArrayPool<int>.Shared.Return(arr);
+ArrayPool<int>.Shared.Return(arr);      // PAT004: 'arr' may already have been released
+
+readonly ArrayPool<byte> _private = ArrayPool<byte>.Create();
+var rented = _private.Rent(256);
+ArrayPool<byte>.Shared.Return(rented);  // PAT011: rented from '_private' but returned to 'ArrayPool<byte>.Shared'
+```
+
+A rental remembers its pool when Patina can be sure of the pool's identity: a static member such as
+`ArrayPool<T>.Shared`, or a field or local initialized in its declaration with `ArrayPool<T>.Create()`, `new`, or
+`.Shared`. Pools passed in as parameters or assigned elsewhere are not compared, so PAT011 never guesses.
+
+### Views into owned buffers
+
+A `Span<T>`, `Memory<T>`, `ArraySegment<T>`, or pointer derived from an owned buffer is a borrow of it: it is
+valid only while the buffer is.
+
+```csharp
+var buf  = ArrayPool<byte>.Shared.Rent(256);
+var span = buf.AsSpan(0, 16);
+ArrayPool<byte>.Shared.Return(buf);
+span[0] = 1;                            // PAT002: 'span' points into 'buf', which was released
+
+Memory<byte> Payload()
+{
+    using var owner = MemoryPool<byte>.Shared.Rent(16);   // PAT021: released while its view escapes
+    return owner.Memory;
+}
+```
+
+Plain `new byte[n]` arrays, `stackalloc`, and spans over them need nothing: the GC (or the stack) frees them.
+
+### Native memory
+
+```csharp
+byte* p = (byte*)NativeMemory.Alloc(64);
+NativeMemory.Free(p);
+p[0] = 1;                               // PAT002: 'p' is used after it was released
+NativeMemory.Free(p);                   // PAT004: 'p' may already have been released
+```
+
+
+### Borrowed values must not be released
+
+```csharp
+void Close(Stream s) => s.Dispose();             // PAT007: 's' is borrowed
+
+void Close([Owns] Stream s) => s.Dispose();      // fine: the method owns it
+```
+
+### Returning a `using` variable
+
+```csharp
+Stream Open(string path)
+{
+    using var conn = File.OpenRead(path);
+    return conn;                                 // PAT009: disposed at the end of the scope
+}
+
+using var fs = File.OpenRead(path);
+using var reader = new StreamReader(fs);         // fine: the wrapper is disposed first
+```
+
+### Escapes and aliases
+
+```csharp
+_cache.Add(File.OpenRead(path));                 // PAT005: escapes to a collection (unless _cache is [Owns])
+
+var s = File.OpenRead(path);
+Task.Run(() => Process(s));                      // PAT005: the lambda keeps it, and nothing releases it
+
+var a = File.OpenRead(path);
+var b = a;                                       // PAT010: write Own.Move(a)
+
+File.OpenRead(path).CopyTo(destination);         // PAT008: discarded without being released
+```
+
+### Lambdas and local functions
+
+Each lambda and local function is checked as its own method. Where it is created (a lambda) or called (a local
+function), it uses everything it captures:
+
+```csharp
+var s = File.OpenRead(path);
+s.Dispose();
+Action read = () => s.ReadByte();                // PAT002: captures a disposed stream
+
+var t = File.OpenRead(path);
+Task.Run(() => t.Dispose());                     // fine: the lambda takes it, so it owns it
+
+var u = File.OpenRead(path);
+Close();                                         // fine: the local function releases it
+void Close() => u.Dispose();
+```
+
+A function *takes* a captured value when it releases it, hands it to an `[Owns]` parameter, or stores it. A lambda
+that only borrows a value it captured (and outlives the method) is PAT005. A `using` variable stays the `using`
+scope's to dispose.
+
+A lambda that borrows a capture and escapes (returned, stored, subscribed, or run later without being awaited) must
+not outlive it:
+
+```csharp
+var log = File.OpenWrite(path);
+Task.Run(() => log.WriteByte(1));                // runs later, borrowing 'log' (with or without '_ =')
+log.Dispose();                                   // PAT021: the task may still use it
+
+using var s = File.OpenRead(path);
+return () => s.ReadByte();                       // PAT021: 's' is disposed when the method returns
+```
+
+
+## Design principles and limits
+
+- **Prefer silence to a false positive.** Values passed somewhere Patina can't follow are marked *Escaped* and never reported. This covers aliases through ternaries, generic storage like `Task.FromResult`, `ref`/`out` arguments, method groups, and pattern aliases. Paths that end in `throw` are not leak paths.
+- **Opt-in by type.** Field rules (PAT005 on fields, PAT007 on fields) apply only to ownership-aware types: those marked `[Owned]` or declaring an `[Owns]` member.
+- **`using` is trusted.** Compiler-generated disposal is never reported as a double release.
+- **Exceptions:** a `catch` block starts from the state at the beginning of its `try`; Patina doesn't add an exception edge from every call.
+- **Not covered:** soundness against `unsafe` code, reflection, or `Unsafe.As`; analyzing other assemblies' IL (use the manifest); callbacks run later by APIs Patina doesn't know (`Thread`, `Timer`); a span from a growable buffer used after the buffer reallocates; ownership through `out` parameters beyond try-patterns.
+
+A false-positive corpus of idiomatic code (BCL-style pooled buffers, `System.IO.Pipelines`-style segments, ASP.NET Core-style middleware and `HttpClient` use, standard dispose patterns) must produce zero diagnostics in CI. Any false positive found in the wild becomes a corpus test before it is fixed.

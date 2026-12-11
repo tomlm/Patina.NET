@@ -1,27 +1,32 @@
 # Patina rules
 
-| ID | Title | Severity | Code fix |
+All rules are in category `Ownership` and configurable through `.editorconfig`
+(`dotnet_diagnostic.PAT010.severity = suggestion`). Each page has examples, why it matters, and how to fix it; the
+diagnostic links to its page. Code fixes support Fix All (document, project, solution) and add `using Patina;` when
+they need it.
+
+| Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
-| [PAT001](PAT001.md) | Owned value may leak | Warning | Yes |
-| [PAT002](PAT002.md) | Use after move or release | Error |  |
-| [PAT003](PAT003.md) | Possible use after move or release | Warning |  |
-| [PAT004](PAT004.md) | Double release | Error | Yes |
-| [PAT005](PAT005.md) | Owned value escapes to unowned storage | Warning | Yes |
-| [PAT006](PAT006.md) | Owned field not released | Warning | Yes |
-| [PAT007](PAT007.md) | Borrowed value released | Warning | Yes |
-| [PAT008](PAT008.md) | Ownership discarded | Warning | Yes |
-| [PAT009](PAT009.md) | Move out of a using variable | Error | Yes |
-| [PAT010](PAT010.md) | Implicit copy of owned value | Warning | Yes |
-| [PAT011](PAT011.md) | Rental returned to a different pool | Error | Yes |
-| [PAT012](PAT012.md) | Owned value moved inside a loop | Error |  |
-| [PAT013](PAT013.md) | Async-disposable owned field released synchronously | Info | Yes |
-| [PAT014](PAT014.md) | Generated Dispose cannot be produced | Error | Yes |
-| [PAT015](PAT015.md) | Invalid release member | Error |  |
-| [PAT016](PAT016.md) | Owned field has no known release method | Warning |  |
-| [PAT017](PAT017.md) | Forgotten value released | Warning | Yes |
-| [PAT018](PAT018.md) | Ownership claimed from an owner | Warning | Yes |
-| [PAT019](PAT019.md) | Unverified ownership assertion | Info |  |
-| [PAT021](PAT021.md) | Borrow outlives its owner | Warning |  |
-| [PAT023](PAT023.md) | Value held by an owner released or moved | Warning |  |
-| [PAT024](PAT024.md) | Owned struct copied into a borrowing parameter | Info |  |
-| [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |
+| [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value never moves) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |
+| [PAT002](PAT002.md): Use after move or release | Error | A value is used after it was moved or released, on every path |  |
+| [PAT003](PAT003.md): Possible use after move or release | Warning | A value is used after it was moved or released, on some path |  |
+| [PAT004](PAT004.md): Double release | Error | A value is released again after a release on some path | Remove the second release (only when the first is unconditional) |
+| [PAT005](PAT005.md): Owned value escapes to unowned storage | Warning | An owned value escapes to storage that doesn't own it: a non-`[Owns]` field of an ownership-aware type, a static, a collection that is not `[Owns]`, a box, or a lambda that keeps it | Mark the destination field `[Owns]` (or the collection it was added to) · Hand off with `Own.Escape` |
+| [PAT006](PAT006.md): Owned field not released | Warning | An `[Owns]` member isn't released on every path of `Dispose`/`DisposeAsync`, or the type has no `Dispose` | Release the member in `Dispose` · Implement `Dispose` · Let Patina generate `Dispose` (`[Owned(AutoDispose = true)]`) |
+| [PAT007](PAT007.md): Borrowed value released | Warning | A method releases a value it only borrowed | Mark the parameter or field `[Owns]` |
+| [PAT008](PAT008.md): Ownership discarded | Warning | An owned result is discarded, used once as a temporary, or passed to a parameter that only borrows it | Keep the value in `using var <name>` |
+| [PAT009](PAT009.md): Move out of a using variable | Error | A `using` local is moved out of its scope (returned, stored, or handed to a new owner that outlives it) | Release in a `finally` block instead of `using`, turning hand-offs into `Own.Take(ref x)` |
+| [PAT010](PAT010.md): Implicit copy of owned value | Warning | An owned local is aliased (`var b = a;`) without `Own.Move` | Write `Own.Move(a)` |
+| [PAT011](PAT011.md): Rental returned to a different pool | Error | A rental is returned to a different pool than it came from (`ArrayPool`, or a custom pool using `[Releases]`) | Return the rental to the pool it was rented from |
+| [PAT012](PAT012.md): Owned value moved inside a loop | Error | A value is moved inside a loop but assigned outside it |  |
+| [PAT013](PAT013.md): Async-disposable owned field released synchronously | Info | Generated `Dispose` releases an async-disposable field synchronously | Declare `partial ValueTask DisposeAsync()` |
+| [PAT014](PAT014.md): Generated Dispose cannot be produced | Error | Generated disposal was requested but can't be produced (not partial, no `[Owns]` fields, no base `Dispose(bool)` to chain to) | Make the type (and its containing types) partial |
+| [PAT015](PAT015.md): Invalid release member | Error | `[Owns(Pool = …)]` or `[Owns(Release = …)]` names a missing or wrongly shaped member |  |
+| [PAT016](PAT016.md): Owned field has no known release method | Warning | An `[Owns]` field's type has no known release method |  |
+| [PAT017](PAT017.md): Forgotten value released | Warning | A value marked with `Own.Forget` is released | Remove the release of a value forgotten on every path |
+| [PAT018](PAT018.md): Ownership claimed from an owner | Warning | `Own.Claim` of something owned elsewhere: a declared borrow, a borrowed parameter, or a field | `Own.Take(ref _field)` for an `[Owns]` field · Mark the parameter `[Owns]` and write `Own.Move(p)` |
+| [PAT019](PAT019.md): Unverified ownership assertion | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |  |
+| [PAT021](PAT021.md): Borrow outlives its owner | Warning | A value is released while something borrowing it has escaped: a view into a buffer (`Span`, `Memory`, `ArraySegment`, pointer), or a lambda that captured it (returned, stored, or run later) |  |
+| [PAT023](PAT023.md): Value held by an owner released or moved | Warning | A value stored in an `[Owns]` member or collection of this object is released, or handed to another owner, while the object still holds it |  |
+| [PAT024](PAT024.md): Owned struct copied into a borrowing parameter | Info | An owned struct with mutating members (such as `PooledList<T>`) is passed by value to a parameter that only borrows it; a copy that grows returns storage the caller still uses |  |
+| [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

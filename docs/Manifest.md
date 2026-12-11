@@ -1,0 +1,67 @@
+# Ownership manifest
+
+Teach Patina about any library without touching its source. Add a file ending in `.patina.txt` as an `AdditionalFiles` item:
+
+```xml
+<ItemGroup>
+  <AdditionalFiles Include="ownership.patina.txt" />
+</ItemGroup>
+```
+
+Each line is a documentation comment ID followed by facts:
+
+```text
+# returns=owned | borrowed | rental
+# argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param> | owns-when:true|false
+# this=releases
+# tracked=true | false
+# wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
+T:MyLib.Handle tracked=true
+T:MyLib.LineReader wrapper=true
+M:MyLib.Native.Open returns=owned
+M:MyLib.Native.Close(System.IntPtr) arg0=releases
+M:MyLib.Wrapper.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveOpen
+M:MyLib.Connection.Shutdown this=releases
+```
+
+A `wrapper=true` type built over a value it does not get to own (a `using` local, a borrowed parameter, a field,
+or `leaveOpen: true`) is a borrow: `new StreamReader(s).ReadToEnd()` over a `using` stream is clean. The built-in
+manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dropping one loses buffered data.
+
+An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` moves ownership only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
+
+## Manifests that ship with libraries
+
+A library (or a separate package that describes one) can carry its manifest, and Patina picks it up from every
+referenced assembly with no setup:
+
+- `patina/Foo.patina.txt` at the root of the NuGet package that contains `Foo.dll`: one file for every target framework.
+- `Foo.patina.txt` next to `Foo.dll` (a package's `lib/<tfm>/` folder, a plain DLL reference, or a referenced
+  project's output), for a library whose facts differ between target frameworks.
+
+```xml
+<!-- in the library's .csproj -->
+<None Include="MyLib.patina.txt" Pack="true" PackagePath="patina" />
+```
+
+A library that references Patina.Annotations needs none of this: its `[Owns]` and `[return: Owned]` attributes are
+already in its metadata. Set `PatinaDiscoverManifests=false` to turn discovery off.
+
+## Drafting a manifest: `patina manifest` (experimental)
+
+`patina manifest -o:Foo.patina.txt Foo.dll` reads a compiled library's IL and drafts its manifest: owning
+constructors (including `leaveOpen`-style conditions, constructor chaining, helper methods, and wrapped inner
+objects), owned versus borrowed returns (a new value, a cached one, a field), release methods (`Close()`), and which
+types hold real resources, are wrappers, or release nothing. Every line ends with the evidence for it, for a human to
+review:
+
+```text
+M:System.IO.StreamReader.#ctor(System.IO.Stream,System.Boolean) arg0=owns    # passes 'stream' to this(...), which stores 'stream' in _stream, which Dispose releases (Close()) only if _closable is true, set from !'leaveOpen', with leaveOpen: false
+T:System.IO.MemoryStream tracked=false    # Dispose releases nothing
+```
+
+Run over the .NET runtime's own assemblies and compared with the hand-written built-in manifest
+(`-compare:bcl.patina.txt`), it reproduces 61% of its facts and contradicts 5 (3 of them deliberate policy, such as
+`HttpClient` being untracked). Most of the rest cannot be seen in IL: async methods (compiled into state machines),
+runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in [`src/Patina.Cli`](../src/Patina.Cli) (its command line is
+[CShell](https://github.com/tomlm/CShell)'s `Cli`; options come before the assemblies) and is not packaged yet.
