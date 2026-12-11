@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace Patina.Cli;
+namespace Patina;
 
 /// <summary>
 /// Measures a drafted manifest against a reference one (such as the hand-written BCL manifest), over the types the

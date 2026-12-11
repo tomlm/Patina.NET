@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Mono.Cecil;
 
-namespace Patina.Cli;
+namespace Patina;
 
 /// <summary>One inferred manifest fact, with the evidence a reviewer needs to check it.</summary>
 internal sealed record Fact(string Key, string Value, string Evidence);

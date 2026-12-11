@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace Patina.Cli;
+namespace Patina;
 
 internal enum OriginKind
 {

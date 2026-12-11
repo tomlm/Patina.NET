@@ -9,7 +9,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <RollForward>Major</RollForward>
     <AssemblyName>patina</AssemblyName>
-    <RootNamespace>Patina.Cli</RootNamespace>
+    <RootNamespace>Patina</RootNamespace>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <PackAsTool>true</PackAsTool>

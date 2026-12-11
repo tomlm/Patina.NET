@@ -2,7 +2,7 @@ using System.Linq;
 using System.Text;
 using Mono.Cecil;
 
-namespace Patina.Cli;
+namespace Patina;
 
 /// <summary>Documentation comment IDs, the key format of ownership manifests, for Cecil types and methods.</summary>
 internal static class DocIds

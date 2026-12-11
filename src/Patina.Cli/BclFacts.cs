@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace Patina.Cli;
+namespace Patina;
 
 /// <summary>
 /// A parsed ownership manifest: ID → key → value. Used for the built-in BCL manifest (what framework calls return

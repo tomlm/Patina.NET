@@ -6,14 +6,14 @@ using System.Text;
 using CShellNet;
 using Mono.Cecil;
 
-namespace Patina.Cli;
+namespace Patina;
 
-/// <summary>The <c>patina</c> command line, declared with CShell's <see cref="CShellNet.Cli"/>.</summary>
+/// <summary>The <c>patina</c> command line, declared with CShell's <see cref="Cli"/>.</summary>
 internal static class Program
 {
     public static int Main(string[] args)
     {
-        var command = CShellNet.Cli.For(args)
+        var command = Cli.For(args)
             .Program("patina")
             .Description("Patina's command-line tools.")
             .UsageWhenEmpty()
