@@ -51,6 +51,132 @@ using PooledList<int> ids = [1, 2, 3];                     // growable, over poo
 ids.Add(4);
 ```
 
+## Why
+
+Pooling is how .NET avoids allocating in hot paths, but a rented array is a manual-memory-management problem
+dressed up as an array: the compiler doesn't know it has to go back, that it is longer than you asked for, or that
+it belongs to someone else once returned. Each of these is a real bug that ships, and each is quiet: no exception,
+just wrong data later, somewhere else.
+
+### 1. `Rent` gives you more than you asked for
+
+`ArrayPool<T>.Rent(100)` returns an array of at least 100 elements, often 128. Code that uses the array's length
+reads past the data into whatever the last renter left there.
+
+```csharp
+// Bug: hashes 128 bytes, 28 of them garbage from a previous renter
+byte[] buffer = ArrayPool<byte>.Shared.Rent(100);
+FillHeader(buffer.AsSpan(0, 100));
+var hash = SHA256.HashData(buffer);
+```
+
+```csharp
+// Patina.Runtime: Span, Memory and Length are exactly what you asked for
+using var buffer = new PooledBuffer<byte>(100);
+FillHeader(buffer.Span);
+var hash = SHA256.HashData(buffer.Span);
+```
+
+### 2. Using the array after it went back
+
+Once returned, the array belongs to the next renter. A span or `Memory` kept past the `finally`, or a buffer used
+after an early `Return`, reads (or writes) someone else's data.
+
+```csharp
+// Bug: 'payload' points into an array the pool may already have handed out again
+ReadOnlyMemory<byte> payload;
+byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+try { payload = buffer.AsMemory(0, Read(buffer)); }
+finally { ArrayPool<byte>.Shared.Return(buffer); }
+await SendAsync(payload);
+```
+
+```csharp
+// Patina.Runtime + Patina
+using var buffer = new PooledBuffer<byte>(size);
+Memory<byte> payload = buffer.Memory[..Read(buffer.Span)];
+buffer.Dispose();
+await SendAsync(payload);                       // PAT002: 'payload' points into 'buffer', which was released
+```
+
+`ValueBuffer<T>` goes further: its `Span` is tied to the variable by the compiler, so it cannot be returned or
+stored at all.
+
+### 3. Returning twice
+
+A second `Return` puts the same array in the pool twice, so two later renters share it and overwrite each other.
+It happens with an early return in one branch and the `finally` in another, or with a struct copied and disposed
+twice.
+
+```csharp
+// Bug: on the error path the array is returned twice
+byte[] buffer = ArrayPool<byte>.Shared.Rent(size);
+try
+{
+    if (!TryParse(buffer)) { ArrayPool<byte>.Shared.Return(buffer); return false; }
+    return true;
+}
+finally { ArrayPool<byte>.Shared.Return(buffer); }
+```
+
+With the types, there is one `Dispose` (usually the `using`), and Patina reports a second one (PAT004) or a copy that
+would release the same rental (PAT010). In Debug builds the debug guards also throw on a double return at run time,
+even through copies the analyzer can't see.
+
+### 4. Growing by hand
+
+A buffer that grows needs rent-larger, copy, return-old, swap, in that order, with the right counts. Return the new
+array instead of the old, copy the capacity instead of the count, or forget the old array, and you have a leak or a
+corruption that only shows under load.
+
+```csharp
+// Bug: the old array is never returned, and 'items' is swapped before the copy
+int[] larger = ArrayPool<int>.Shared.Rent(items.Length * 2);
+items = larger;
+items.AsSpan(0, count).CopyTo(larger);
+```
+
+```csharp
+// Patina.Runtime: growth is the list's job
+using var items = new PooledList<int>();
+items.Add(value);
+```
+
+### 5. Forgetting it on some path
+
+Without `try`/`finally`, an exception or early `return` skips the `Return`. The pool doesn't break; it just stops
+pooling, and the allocations you meant to avoid come back. With the types the release is a `using`, and Patina
+reports a buffer that isn't released on every path (PAT001).
+
+### 6. Secrets and object references left in the pool
+
+The pool doesn't clear arrays. A buffer that held a password or key stays readable by the next renter, and an array
+of references keeps every object in it alive until someone overwrites it.
+
+```csharp
+using var key = new ValueBuffer<byte>(32, clearOnReturn: true);   // zeroed before it goes back
+using var names = new PooledList<string>();                       // references are always cleared
+```
+
+### 7. `await` and fields
+
+`stackalloc` and `Span` can't cross an `await`, and a rented array stored in a field needs disposal plumbing. A
+`PooledBuffer<T>` crosses `await` through `Memory`, and as an `[Owns]` field of an `[Owned(AutoDispose = true)]` type
+it is returned by a generated `Dispose`:
+
+```csharp
+[Owned(AutoDispose = true)]
+sealed partial class FrameReader
+{
+    [Owns] private PooledBuffer<byte> _frame = new(64 * 1024);    // returned when the reader is disposed
+
+    public async ValueTask<int> ReadAsync(Stream stream) => await stream.ReadAsync(_frame.Memory);
+}
+```
+
+None of this costs anything: the types are the same idioms with the bookkeeping moved inside, and they allocate
+nothing on the fast path (see [Performance](#performance)).
+
 ## Types
 
 | Type | What it is |
