@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
     <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>

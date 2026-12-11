@@ -13,6 +13,7 @@ internal static class Code
         using System.Text;
         using System.Threading.Tasks;
         using Patina;
+        using Patina.Runtime;
 
         partial class C
         {

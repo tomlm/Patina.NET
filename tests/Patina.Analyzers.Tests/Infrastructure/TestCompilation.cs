@@ -14,6 +14,9 @@ internal static class TestCompilation
 
     public static MetadataReference AnnotationsReference { get; } = MetadataReference.CreateFromFile(typeof(Patina.Own).Assembly.Location);
 
+    /// <summary>Patina.Runtime, so tests can check the analyzer over its pooled buffer types.</summary>
+    public static MetadataReference RuntimeReference { get; } = MetadataReference.CreateFromFile(typeof(Patina.Runtime.ValueBuffer<>).Assembly.Location);
+
     private static ImmutableArray<MetadataReference>? s_references;
 
     public static async Task<ImmutableArray<MetadataReference>> GetReferencesAsync()

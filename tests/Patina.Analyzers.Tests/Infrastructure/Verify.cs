@@ -29,6 +29,7 @@ internal static class Verify
         {
             ReferenceAssemblies = TestCompilation.ReferenceAssemblies;
             TestState.AdditionalReferences.Add(TestCompilation.AnnotationsReference);
+            TestState.AdditionalReferences.Add(TestCompilation.RuntimeReference);
         }
 
         protected override CompilationOptions CreateCompilationOptions()
