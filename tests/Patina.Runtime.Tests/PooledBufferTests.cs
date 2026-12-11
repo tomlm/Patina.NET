@@ -114,3 +114,17 @@ public sealed partial class Parser
 
     public Span<byte> Scratch => _scratch.Span;
 }
+
+public class TakeTests
+{
+    private PooledBuffer<byte> _field = new(8);
+
+    [Fact]
+    public void Own_Take_Moves_A_Struct_Out_Of_A_Field_And_Resets_It()
+    {
+        var taken = Own.Take(ref _field);
+        Assert.Equal(8, taken.Length);
+        Assert.True(_field.IsEmpty);
+        taken.Dispose();
+    }
+}

@@ -348,6 +348,23 @@ public class RuntimeTypesTests
             public void Dispose() { }
         }
 
+        sealed class Swapping : IDisposable
+        {
+            [Owns] private PooledBuffer<byte> _current = new(4096);
+
+            [return: Owned]
+            public PooledBuffer<byte> Detach() => Own.Take(ref _current);
+
+            public void Replace(int n)
+            {
+                var old = Own.Take(ref _current);
+                old.Dispose();
+                _current = new PooledBuffer<byte>(n);
+            }
+
+            public void Dispose() => _current.Dispose();
+        }
+
         sealed class Storing
         {
             private static PooledBuffer<byte> s_cache;

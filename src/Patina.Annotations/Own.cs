@@ -12,15 +12,17 @@ public static class Own
     /// <returns><paramref name="value"/>, now owned by whoever receives it.</returns>
     public static T Move<T>(T value) => value;
 
-    /// <summary>Move that also clears the source, for fields and non-<c>using</c> locals.</summary>
+    /// <summary>
+    /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
+    /// (<c>Own.Take(ref _buffer)</c> on a <c>PooledBuffer&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
+    /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="location">The location to take the value from; set to <see langword="null"/>.</param>
+    /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
     /// <returns>The value previously stored in <paramref name="location"/>.</returns>
     public static T Take<T>(ref T? location)
-        where T : class
     {
         var value = location!;
-        location = null;
+        location = default;
         return value;
     }
 

@@ -134,6 +134,12 @@ public sealed class LeakFixer : PatinaFixer
         OwnershipModel model,
         CancellationToken cancellationToken)
     {
+        // An owned struct (PooledBuffer<T>) cannot be '?.'-disposed or made nullable without changing its type.
+        if (local.Type.IsValueType)
+        {
+            return null;
+        }
+
         var index = block.Statements.IndexOf(statement);
         var rest = block.Statements.Skip(index + 1).ToList();
         if (rest.Count == 0)

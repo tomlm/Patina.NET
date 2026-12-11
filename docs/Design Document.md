@@ -415,13 +415,11 @@ Writing the corpus for these types also found a general false positive, now fixe
 ### Limitations
 
 - These are structs: a by-value copy shares the rental. Patina catches copies into locals (PAT010) and hand-offs, but not a borrowed by-value parameter that mutates (the `PooledList` rule above).
-- `Own.Take(ref field)` is constrained to classes, so it cannot move a `PooledBuffer<T>` out of a field; assign the field to a local and reset it to `default` instead.
 - `ValueBuffer<T>`'s inline storage is for unmanaged `T` only.
 - `PooledList<T>.Span` (and a `ref` from its indexer) is invalidated by an `Add` that grows the list, as with `CollectionsMarshal.AsSpan`. Patina knows `Dispose` invalidates views, but no annotation says a method may reallocate, so a span used after growth is not reported.
 - `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `ValueBuffer<T>`.
 - The debug double-return check only sees arrays that went through `Patina.Runtime`.
 - `ValueBuffer<T>` carries 512 bytes of inline storage even when it rents. C# zeroes locals by default, so the rented path costs that zeroing (about 30 ns) unless the calling assembly uses `[SkipLocalsInit]`; then it matches the raw idiom.
-- Not specific to these types: a fire-and-forget `Task.Run(() => buffer…)` written as a bare statement is not seen as running later (only `_ = Task.Run(…)` and stored or returned tasks are), so releasing the buffer afterwards is not PAT021.
 
 ## Phase 2: Patina.Runtime
 
@@ -613,9 +611,9 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [ ] How should ownership flow through `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` on the parameter.
 - [x] Manifest from attributes in referenced assemblies: the analyzer matches Patina attributes by name on any symbol, so a library that references `Patina.Annotations` and annotates its API ships its ownership contract with no manifest.
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression) once Patina has real-world usage data?
-- [ ] Phase 1.5: should `Own.Take` gain a struct overload (`Take<T>(ref T location) where T : struct`, resetting to `default`) so `[Owns] PooledBuffer<T>` fields can be moved out without a two-step?
+- [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves a `PooledBuffer<T>` out of an `[Owns]` field.
 - [ ] Phase 1.5: should Patina warn when an `[Owned]` struct is passed by value to a borrowing parameter (the `PooledList<T>` hazard), or is the documented "pass by `ref`" rule enough?
-- [ ] Phase 1.5: should a bare `Task.Run(...)` statement count as running later, like `_ = Task.Run(...)`?
+- [x] Phase 1.5: a bare `Task.Run(...)` statement counts as running later, like `_ = Task.Run(...)`.
 - [ ] Phase 1.5: should `Patina.Runtime` version independently of `Patina.NET`/`Patina.Annotations` (today all three share `PatinaVersion`)?
 - [ ] Phase 1.5: offer a refactoring from rent/try/finally/return to `PooledBuffer<T>`? Not done: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
 - [ ] Phase 1.5: should the debug guards default on in Debug builds through the package's `buildTransitive` targets?
