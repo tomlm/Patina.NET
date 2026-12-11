@@ -47,6 +47,61 @@ silent to guessing. So in Debug builds the debug guards back it up at run time: 
 arrays are poisoned so a stale read shows up as obvious garbage instead of plausible data. Between the two, the
 common ways to get pooled memory wrong are caught before they ship.
 
+## Types
+
+| Type              | What it is                                                   |
+| ----------------- | ------------------------------------------------------------ |
+| `ValueBuffer<T>`  | A `ref struct` of exactly `Length` elements. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`. `Span` cannot be returned or stored: the compiler refuses. |
+| `PooledBuffer<T>` | A struct over an `ArrayPool<T>.Shared` rental of exactly `Length` usable elements: `Span`, `Memory`, `Segment`. Works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. |
+| `PooledList<T>`   | A growable list over pooled arrays. Growing rents a larger array and returns the old one. Supports collection expressions. |
+
+All three take `clearOnReturn: true` to clear elements before they go back to the pool (for secrets); rentals of
+types with references are always cleared, so the pool doesn't keep objects alive.
+
+## What Patina checks
+
+With [Patina.NET](https://www.nuget.org/packages/Patina.NET), these are ordinary owned types, checked by the same rules
+as any disposable:
+
+```csharp
+var buffer = new PooledBuffer<byte>(n);       // PAT001: may leak (no using, no Dispose)
+
+buffer.Dispose();
+buffer.Span[0] = 1;                           // PAT002: used after it was released
+
+var copy = buffer;                            // PAT010: both copies would return the same array
+
+using var b = new PooledBuffer<byte>(n);
+return b.Memory;                              // PAT021: the Memory outlives its buffer
+
+static void Grow(PooledList<int> xs) => xs.Add(1);
+Grow(ids);                                    // PAT024 (Info): the callee can grow a copy; pass it by ref
+```
+
+## Handing buffers around
+
+- **Keep it here:** `using var b = new ValueBuffer<byte>(n);`
+
+- **Hand it to a callee that keeps it:** declare it without `using` and pass it to an `[Owns]` parameter:
+
+  ```csharp
+  var chunk = new PooledBuffer<byte>(size);
+  Fill(chunk.Span);
+  Consume(chunk);                             // void Consume([Owns] PooledBuffer<byte> chunk)
+  ```
+
+- **Store it in a field:** an `[Owns]` field of an `[Owned(AutoDispose = true)]` type; `Own.Take(ref _field)` moves it out.
+
+- **Let a callee grow a list:** pass it by `ref`. C# can't pass a `using` variable by `ref`, so release it in `finally`.
+
+`PooledList<T>.Span` is valid until the list next grows, like `CollectionsMarshal.AsSpan`.
+
+## Debug guards
+
+In Debug builds, returned arrays are poisoned (unmanaged elements are filled with `0xDD`) and returning an array twice
+throws `InvalidOperationException`. Set `<PatinaRuntimeDebugGuards>` to `true` or `false` to override. Outside Debug the
+guards are off, the JIT folds the check away, and trimming removes the code.
+
 ## Before and after
 Before
 ```csharp
@@ -198,57 +253,7 @@ sealed partial class FrameReader
 None of this costs anything: the types are the same idioms with the bookkeeping moved inside, and they allocate
 nothing on the fast path (see [Performance](#performance)).
 
-## Types
 
-| Type | What it is |
-| --- | --- |
-| `ValueBuffer<T>` | A `ref struct` of exactly `Length` elements. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`. `Span` cannot be returned or stored: the compiler refuses. |
-| `PooledBuffer<T>` | A struct over an `ArrayPool<T>.Shared` rental of exactly `Length` usable elements: `Span`, `Memory`, `Segment`. Works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. |
-| `PooledList<T>` | A growable list over pooled arrays. Growing rents a larger array and returns the old one. Supports collection expressions. |
-
-All three take `clearOnReturn: true` to clear elements before they go back to the pool (for secrets); rentals of
-types with references are always cleared, so the pool doesn't keep objects alive.
-
-## What Patina checks
-
-With [Patina.NET](https://www.nuget.org/packages/Patina.NET), these are ordinary owned types, checked by the same rules
-as any disposable:
-
-```csharp
-var buffer = new PooledBuffer<byte>(n);       // PAT001: may leak (no using, no Dispose)
-
-buffer.Dispose();
-buffer.Span[0] = 1;                           // PAT002: used after it was released
-
-var copy = buffer;                            // PAT010: both copies would return the same array
-
-using var b = new PooledBuffer<byte>(n);
-return b.Memory;                              // PAT021: the Memory outlives its buffer
-
-static void Grow(PooledList<int> xs) => xs.Add(1);
-Grow(ids);                                    // PAT024 (Info): the callee can grow a copy; pass it by ref
-```
-
-## Handing buffers around
-
-- **Keep it here:** `using var b = new ValueBuffer<byte>(n);`
-- **Hand it to a callee that keeps it:** declare it without `using` and pass it to an `[Owns]` parameter:
-
-  ```csharp
-  var chunk = new PooledBuffer<byte>(size);
-  Fill(chunk.Span);
-  Consume(chunk);                             // void Consume([Owns] PooledBuffer<byte> chunk)
-  ```
-- **Store it in a field:** an `[Owns]` field of an `[Owned(AutoDispose = true)]` type; `Own.Take(ref _field)` moves it out.
-- **Let a callee grow a list:** pass it by `ref`. C# can't pass a `using` variable by `ref`, so release it in `finally`.
-
-`PooledList<T>.Span` is valid until the list next grows, like `CollectionsMarshal.AsSpan`.
-
-## Debug guards
-
-In Debug builds, returned arrays are poisoned (unmanaged elements are filled with `0xDD`) and returning an array twice
-throws `InvalidOperationException`. Set `<PatinaRuntimeDebugGuards>` to `true` or `false` to override. Outside Debug the
-guards are off, the JIT folds the check away, and trimming removes the code.
 
 ## Performance
 

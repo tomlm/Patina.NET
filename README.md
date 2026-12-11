@@ -20,18 +20,9 @@
 - **Pooled buffer misuse.** `ArrayPool<T>.Rent` without `Return`, use after `Return`, and double `Return` corrupt data far from the bug.
 - **Native lifetimes.** `NativeMemory.Alloc`, `Marshal.AllocHGlobal`, `SafeHandle`, and `IMemoryOwner<T>` are C-style lifetimes with no compiler help.
 
-Underneath all three is the same problem. .NET's garbage collector manages memory for you, but not everything else.
-Files, sockets, handles, and connections must be released on time, and fast code goes further: it rents buffers from
-pools, slices `Span`s instead of copying, and allocates native memory, all to keep the GC out of the hot path. Each of those hands a lifetime back to you, and
-with it the classic C bugs: leaks, use after free, double free, and dangling views into memory that was already
-returned. The compiler doesn't help, and these bugs rarely crash. They leak under load or corrupt data far from the
-cause.
+Underneath all three is the same problem. .NET's garbage collector manages memory for you, but not everything else. Files, sockets, handles, and connections must be released on time, and fast code goes further: it rents buffers from pools, slices `Span`s instead of copying, and allocates native memory, all to keep the GC out of the hot path. Each of those hands a lifetime back to you, and with it the classic C bugs: leaks, use after free, double free, and dangling views into memory that was already returned. The compiler doesn't help, and these bugs rarely crash. They leak under load or corrupt data far from the cause.
 
-Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value
-has exactly one owner, everyone else borrows it, and the owner releases it exactly once or moves it to a new owner.**
-Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can
-see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the
-editor and at build time.
+Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value has exactly one owner, everyone else borrows it, and the owner releases it exactly once or moves it to a new owner.** Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the editor and at build time.
 
 Patina makes ownership **stated and checked, not guessed**. Most code needs no annotations at all; where intent is ambiguous, one attribute says it.
 
