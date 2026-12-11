@@ -365,7 +365,7 @@ All three accept a `clearOnReturn` option: the rental is cleared before it goes 
 
 **`Span` cannot escape `ValueBuffer<T>`.** `ValueBuffer<T>.Span` is a `readonly` member marked `[UnscopedRef]`: the compiler ties the span's lifetime to the buffer variable, so `return buffer.Span;` is a compile error even on the rented path. Patina still checks the span *within* the method (a span used after `Dispose` is PAT002).
 
-**Debug guards.** The `Patina.Runtime.DebugGuards` feature switch (MSBuild property `PatinaRuntimeDebugGuards=true`, or `AppContext.SetSwitch` before first use) turns on:
+**Debug guards.** The `Patina.Runtime.DebugGuards` feature switch is on by default in Debug builds of projects that reference the package (its `buildTransitive` targets set it), and off otherwise; MSBuild `PatinaRuntimeDebugGuards=true|false` overrides that, and `AppContext.SetSwitch` before first use works too. It turns on:
 - poisoning: arrays are filled with a recognizable pattern (`0xDD` bytes for unmanaged `T`, `default` otherwise) before they return to the pool, so a stale `Span` or array reads garbage instead of plausible data;
 - double-return detection: arrays this library returned are remembered until it rents them again; returning one twice throws `InvalidOperationException`.
 
@@ -616,5 +616,5 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [x] Phase 1.5: a bare `Task.Run(...)` statement counts as running later, like `_ = Task.Run(...)`.
 - [ ] Phase 1.5: should `Patina.Runtime` version independently of `Patina.NET`/`Patina.Annotations` (today all three share `PatinaVersion`)?
 - [ ] Phase 1.5: offer a refactoring from rent/try/finally/return to `PooledBuffer<T>`? Not done: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
-- [ ] Phase 1.5: should the debug guards default on in Debug builds through the package's `buildTransitive` targets?
+- [x] Phase 1.5: the debug guards default on in Debug builds through the package's `buildTransitive` targets.
 - [ ] Phase 2: is `Shared<T>` needed in the first runtime release, or only `Own<T>`, `OwnArray<T>`, and `Gc<T>`?

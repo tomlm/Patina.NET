@@ -1,8 +1,13 @@
 <Project>
   <!--
-    PatinaRuntimeDebugGuards=true turns on Patina.Runtime's debug guards (poisoning returned arrays, double-return
-    detection). Off, or unset, the trimmer removes the guard code (ILLink.Substitutions.xml).
+    Patina.Runtime's debug guards: arrays are poisoned as they go back to the pool, and returning one twice throws.
+    On by default in Debug builds; set PatinaRuntimeDebugGuards=false to turn them off, or =true to turn them on in
+    other configurations. When off, the trimmer removes the guard code (ILLink.Substitutions.xml).
   -->
+  <PropertyGroup>
+    <PatinaRuntimeDebugGuards Condition="'$(PatinaRuntimeDebugGuards)' == '' and '$(Configuration)' == 'Debug'">true</PatinaRuntimeDebugGuards>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(PatinaRuntimeDebugGuards)' != ''">
     <RuntimeHostConfigurationOption Include="Patina.Runtime.DebugGuards" Value="$(PatinaRuntimeDebugGuards)" Trim="true" />
   </ItemGroup>

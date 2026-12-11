@@ -348,8 +348,9 @@ same array), and a `Memory`/`Segment` that outlives its buffer (PAT021). To hand
 `[Owns]`, declare it without `using` and pass it; to let a callee grow a `PooledList<T>`, pass it by `ref` (and release
 it in `finally`, because C# cannot pass a `using` variable by `ref`).
 
-Set `<PatinaRuntimeDebugGuards>true</PatinaRuntimeDebugGuards>` to poison arrays as they go back to the pool and to
-throw when one is returned twice; with the switch off the guard code is trimmed away. Benchmarks are in
+In Debug builds the package turns on debug guards: arrays are poisoned as they go back to the pool, and returning one
+twice throws. Set `<PatinaRuntimeDebugGuards>` to `false` or `true` to override; with the switch off (the default
+outside Debug) the guard code is trimmed away. Benchmarks are in
 [benchmarks/Patina.Benchmarks](https://github.com/tomlm/Patina.NET/tree/main/benchmarks/Patina.Benchmarks): the types
 cost the same as the hand-written idioms (`ValueBuffer` pays for zeroing its inline storage when it rents, unless the
 caller uses `[SkipLocalsInit]`).
