@@ -199,7 +199,7 @@ void Run(ILogger log)
 
 ## Diagnostics catalog
 
-Phase 1 ships twelve rules, prefix `PAT`, category `Ownership`. Severities are defaults; every rule is configurable through `.editorconfig`.
+Phase 1 ships the twelve core rules below (later additions are listed in [docs/rules](rules/README.md)), prefix `PAT`, category `Ownership`. Severities are defaults; every rule is configurable through `.editorconfig`.
 
 | ID | Title | Default | Fires when | Code fix |
 | --- | --- | --- | --- | --- |
@@ -385,6 +385,7 @@ No new attributes, move helpers, dataflow, or rules. Each type is `[Owned]` with
 | PAT009 using-move | `using var b = …; Sink(Own.Move(b));` |
 | PAT010 implicit copy | `var c = b;` copies the struct, which would return the array twice |
 | PAT021 view outlives owner | `using var b = …; return b.Memory;` |
+| PAT024 struct copied into a borrower (new, Info) | `Collect(list)` where `Collect(PooledList<int> copy)` may grow its copy |
 
 The one model change is general, not specific to these types: **a collection expression whose type is tracked creates a new owned value**, exactly like `new`. Without it `PooledList<int> xs = [1, 2, 3];` without `using` would not be seen as owned. (The analyzer builds against Roslyn 4.8, which has no `ICollectionExpressionOperation`, so it recognizes the expression by its syntax.)
 
@@ -414,7 +415,7 @@ Writing the corpus for these types also found a general false positive, now fixe
 
 ### Limitations
 
-- These are structs: a by-value copy shares the rental. Patina catches copies into locals (PAT010) and hand-offs, but not a borrowed by-value parameter that mutates (the `PooledList` rule above).
+- These are structs: a by-value copy shares the rental. Patina catches copies into locals (PAT010), hand-offs, and (PAT024, Info) a mutable owned struct such as `PooledList<T>` passed by value to a borrowing parameter of its type. It does not follow copies through `object` or generic parameters.
 - `ValueBuffer<T>`'s inline storage is for unmanaged `T` only.
 - `PooledList<T>.Span` (and a `ref` from its indexer) is invalidated by an `Add` that grows the list, as with `CollectionsMarshal.AsSpan`. Patina knows `Dispose` invalidates views, but no annotation says a method may reallocate, so a span used after growth is not reported.
 - `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `ValueBuffer<T>`.
@@ -606,15 +607,15 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 ## Open questions
 
 - [x] Package name: shipped as `Patina.NET` (analyzers, generator, code fixes) plus `Patina.Annotations` (the attributes alone, so libraries can declare contracts without making consumers run the analyzer).
-- [ ] Should PAT001 default to Warning or Info for `track_all_disposables` mode, where noise is likelier?
-- [ ] Do we infer `[Owns]` for constructor parameters stored directly into `[Owns]` fields, or require the annotation?
-- [ ] How should ownership flow through `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` on the parameter.
+- [x] PAT001 stays Warning under `track_all_disposables`: the mode is opt-in, and `.editorconfig` can lower it per rule if a real trial shows noise.
+- [x] `[Owns]` on constructor parameters is required, not inferred: it is the contract callers rely on, and inferring it from the body would let a refactor inside the constructor change every caller. The code fix adds it.
+- [ ] How should ownership flow through plain `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` and owned removals; `[Owns]` on an `out` parameter could mean "the caller receives ownership". Deferred until a real case needs it.
 - [x] Manifest from attributes in referenced assemblies: the analyzer matches Patina attributes by name on any symbol, so a library that references `Patina.Annotations` and annotates its API ships its ownership contract with no manifest.
-- [ ] Is `Own.Move` worth a C# language proposal (a `move` expression) once Patina has real-world usage data?
+- [ ] Is `Own.Move` worth a C# language proposal (a `move` expression)? Deferred until an open-source trial supplies usage data and the bugs a `move` would catch.
 - [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves a `PooledBuffer<T>` out of an `[Owns]` field.
-- [ ] Phase 1.5: should Patina warn when an `[Owned]` struct is passed by value to a borrowing parameter (the `PooledList<T>` hazard), or is the documented "pass by `ref`" rule enough?
+- [x] Phase 1.5: PAT024 (Info) reports an owned struct with mutating members passed by value to a borrowing parameter of its own type (the `PooledList<T>` hazard). Info because many such calls only read; teams can raise it.
 - [x] Phase 1.5: a bare `Task.Run(...)` statement counts as running later, like `_ = Task.Run(...)`.
-- [ ] Phase 1.5: should `Patina.Runtime` version independently of `Patina.NET`/`Patina.Annotations` (today all three share `PatinaVersion`)?
-- [ ] Phase 1.5: offer a refactoring from rent/try/finally/return to `PooledBuffer<T>`? Not done: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
+- [x] Phase 1.5: `Patina.Runtime` shares `PatinaVersion` with the other packages (the publish workflow assumes one version); split only if it ships on its own schedule.
+- [x] Phase 1.5: no refactoring from rent/try/finally/return to `PooledBuffer<T>` for now: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
 - [x] Phase 1.5: the debug guards default on in Debug builds through the package's `buildTransitive` targets.
-- [ ] Phase 2: is `Shared<T>` needed in the first runtime release, or only `Own<T>`, `OwnArray<T>`, and `Gc<T>`?
+- [x] Phase 2: `Shared<T>` stays out of the first runtime release; `Own<T>`, `OwnArray<T>`, and `Gc<T>` come first.

@@ -171,6 +171,13 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Storing a value in an [Owns] field or [Owns] collection of this object hands ownership to the object; the variable keeps a borrow, usable while the object holds the value. Releasing it, or handing it to another owner, releases it twice: here, and again when the object is disposed. Take it out of the owner first.");
 
+    public static readonly DiagnosticDescriptor PAT024_OwnedStructCopiedToBorrower = Create(
+        "PAT024",
+        "Owned struct copied into a borrowing parameter",
+        "'{0}' is copied into '{1}', which can change its copy; if the copy grows or is cleared there, '{0}' keeps pointing at storage that was given back. Pass it by ref, or with [Owns] to hand it over.",
+        DiagnosticSeverity.Info,
+        "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as PooledList<T>.Add growing into a new rental and returning the old one, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

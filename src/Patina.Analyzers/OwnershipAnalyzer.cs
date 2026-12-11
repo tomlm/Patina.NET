@@ -43,6 +43,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT019_UnverifiedAssertion,
         Descriptors.PAT021_ViewOutlivesOwner,
         Descriptors.PAT023_StoredValueGivenAway,
+        Descriptors.PAT024_OwnedStructCopiedToBorrower,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -67,9 +68,15 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             OperationKind.ObjectCreation,
             OperationKind.Invocation,
             OperationKind.Await);
+        context.RegisterSyntaxNodeAction(
+            syntaxContext => ProducerRules.AnalyzeCollectionExpression(syntaxContext, model, GetTracking(syntaxContext.Options, syntaxContext.Node.SyntaxTree)),
+            Microsoft.CodeAnalysis.CSharp.SyntaxKind.CollectionExpression);
         context.RegisterOperationAction(
             operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
+        context.RegisterOperationAction(
+            operationContext => StructCopyRules.AnalyzeArgument(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.Argument);
         context.RegisterOperationAction(
             operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);

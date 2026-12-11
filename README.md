@@ -344,7 +344,8 @@ ids.Add(4);
 
 What Patina reports on them: a forgotten `using` (PAT001), use after `Dispose` or after handing the buffer to an
 `[Owns]` parameter (PAT002), disposing twice (PAT004), `var copy = buffer;` (PAT010, since both copies would return the
-same array), and a `Memory`/`Segment` that outlives its buffer (PAT021). To hand a buffer to a callee that takes
+same array), a `Memory`/`Segment` that outlives its buffer (PAT021), and a `PooledList<T>` passed by value to a
+method that could grow its copy (PAT024, Info). To hand a buffer to a callee that takes
 `[Owns]`, declare it without `using` and pass it; to let a callee grow a `PooledList<T>`, pass it by `ref` (and release
 it in `finally`, because C# cannot pass a `using` variable by `ref`).
 
@@ -525,6 +526,7 @@ All rules are in category `Ownership` and configurable through `.editorconfig`. 
 | PAT019 | Info | Inventory of unverified assertions (`Own.Claim`, `Own.Move` into an unannotated parameter); raise it to review or forbid them |
 | PAT021 | Warning | A value is released while something borrowing it has escaped: a view into a buffer (`Span`, `Memory`, `ArraySegment`, pointer), or a lambda that captured it (returned, stored, or run later) |
 | PAT023 | Warning | A value stored in an `[Owns]` member or collection of this object is released, or handed to another owner, while the object still holds it |
+| PAT024 | Info | An owned struct with mutating members (such as `PooledList<T>`) is passed by value to a parameter that only borrows it; a copy that grows returns storage the caller still uses |
 | PAT900 | Warning | A line in a `*.patina.txt` manifest can't be parsed |
 
 ## Code fixes

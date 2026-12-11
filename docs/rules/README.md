@@ -23,4 +23,5 @@
 | [PAT019](PAT019.md) | Unverified ownership assertion | Info |  |
 | [PAT021](PAT021.md) | Borrow outlives its owner | Warning |  |
 | [PAT023](PAT023.md) | Value held by an owner released or moved | Warning |  |
+| [PAT024](PAT024.md) | Owned struct copied into a borrowing parameter | Info |  |
 | [PAT900](PAT900.md) | Invalid ownership manifest entry | Warning |  |

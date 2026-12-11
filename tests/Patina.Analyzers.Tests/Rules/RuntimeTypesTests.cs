@@ -486,4 +486,47 @@ public class RuntimeTypesTests
             Consume(Own.Move({|PAT009:xs|}));
         }
         """));
+
+    [Fact]
+    public Task PAT024_A_Mutable_Owned_Struct_Copied_Into_A_Borrower() => VerifyAnalyzerAsync(Code.Members("""
+        static void Grow(PooledList<int> copy) => copy.Add(1);
+        static void GrowIn(in PooledList<int> copy) { }
+        static void GrowRef(ref PooledList<int> list) => list.Add(1);
+        static int Read(PooledBuffer<byte> copy) => copy.Length;
+        static void Take([Owns] PooledList<int> list) => list.Dispose();
+        static int Count(object any) => any.GetHashCode();
+
+        static PooledList<int> s_field;
+
+        static void Copies()
+        {
+            using PooledList<int> xs = [1];
+            Grow({|PAT024:xs|});
+            GrowIn({|PAT024:xs|});
+            Grow({|PAT024:s_field|});
+        }
+
+        static void Fine()
+        {
+            PooledList<int> xs = [1];
+            try
+            {
+                GrowRef(ref xs);           // by ref: the callee changes the caller's list
+                Grow({|PAT008:[1, 2]|});   // not a copy (nobody else holds it), but nobody releases it either
+                Count(xs.Count);           // not the struct itself
+            }
+            finally
+            {
+                xs.Dispose();
+            }
+
+            PooledList<int> ys = [2];
+            Take(ys);                      // a hand-off, not a copy
+
+            using var buffer = new PooledBuffer<byte>(4);
+            Read(buffer);                  // only readonly members besides Dispose
+        }
+
+        static void Forward(PooledList<int> borrowed) => Grow({|PAT024:borrowed|});
+        """));
 }

@@ -1022,6 +1022,11 @@ public class HandleTests
             List<int> plain = [1, 2];
             return plain.Count;
         }
+
+        static int Count(Bag bag) => bag.Count();
+        static int Discarded() => Count({|PAT008:[1, 2]|});
+
+        static Bag s_bag = {|PAT005:[1]|};
         }
 
         [Owned, System.Runtime.CompilerServices.CollectionBuilder(typeof(BagBuilder), nameof(BagBuilder.Create))]

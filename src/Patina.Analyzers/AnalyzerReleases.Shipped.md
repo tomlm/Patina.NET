@@ -28,4 +28,5 @@ PAT018 | Ownership | Warning | OwnershipAnalyzer
 PAT019 | Ownership | Info | OwnershipAnalyzer
 PAT021 | Ownership | Warning | OwnershipAnalyzer
 PAT023 | Ownership | Warning | OwnershipAnalyzer
+PAT024 | Ownership | Info | OwnershipAnalyzer
 PAT900 | Ownership | Warning | OwnershipAnalyzer

@@ -1,4 +1,6 @@
+using System;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using Patina.Analyzers.Flow;
@@ -15,8 +17,31 @@ namespace Patina.Analyzers.Rules;
 internal static class ProducerRules
 {
     public static void AnalyzeProducer(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
+        => Analyze(context.Operation, context.ReportDiagnostic, model, tracking);
+
+    /// <summary>
+    /// <c>Grow([1, 2])</c>, <c>_cache = [x]</c>: a collection expression of a tracked type is a producer like <c>new</c>.
+    /// A syntax action, because the analyzer builds against Roslyn 4.8, which has no collection-expression operation kind.
+    /// </summary>
+    public static void AnalyzeCollectionExpression(SyntaxNodeAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
-        var producer = context.Operation;
+        if (context.SemanticModel.GetOperation(context.Node, context.CancellationToken) is not { } expression)
+        {
+            return;
+        }
+
+        // The type may sit on the conversion to the target rather than on the expression itself.
+        var producer = expression.Parent is IConversionOperation conversion && Producers.IsTrackedCollectionExpression(model, tracking, conversion)
+            ? conversion
+            : expression;
+        if (Producers.IsTrackedCollectionExpression(model, tracking, producer))
+        {
+            Analyze(producer, context.ReportDiagnostic, model, tracking);
+        }
+    }
+
+    private static void Analyze(IOperation producer, Action<Diagnostic> report, OwnershipModel model, DisposableTracking tracking)
+    {
 
         // _byId.TryRemove(id, out _) on an [Owns] collection: what it took out is dropped.
         if (producer is IInvocationOperation removal && Storage.IsOwnedOutRemoval(removal))
@@ -25,7 +50,7 @@ internal static class ProducerRules
             {
                 if (argument.Parameter?.RefKind == RefKind.Out && OperationHelpers.Unwrap(argument.Value) is IDiscardOperation)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
+                    report(Diagnostic.Create(
                         Descriptors.PAT008_OwnershipDiscarded,
                         argument.Syntax.GetLocation(),
                         Abbreviate(removal.Syntax.ToString())));
@@ -44,7 +69,7 @@ internal static class ProducerRules
         switch (verdict)
         {
             case Verdict.Escapes:
-                context.ReportDiagnostic(Diagnostic.Create(
+                report(Diagnostic.Create(
                     Descriptors.PAT005_EscapesToUnownedStorage,
                     producer.Syntax.GetLocation(),
                     Abbreviate(producer.Syntax.ToString()),
@@ -52,7 +77,7 @@ internal static class ProducerRules
                 break;
 
             case Verdict.Discarded:
-                context.ReportDiagnostic(Diagnostic.Create(
+                report(Diagnostic.Create(
                     Descriptors.PAT008_OwnershipDiscarded,
                     producer.Syntax.GetLocation(),
                     Abbreviate(producer.Syntax.ToString())));
