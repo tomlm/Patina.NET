@@ -316,6 +316,44 @@ sealed class Connection : IDisposable
 }
 ```
 
+## Patina.Runtime: pooled buffers in one line
+
+`Patina.Runtime` is a separate, optional package (net8.0, NativeAOT- and trim-safe, no allocations on the fast path)
+with three `[Owned]` types that replace the rent/try/finally/return ceremony. Patina checks them with its ordinary
+rules; there is nothing special about them.
+
+```csharp
+// Instead of stackalloc-if-small-else-rent with a try/finally:
+using var chars = new ValueBuffer<char>(utf8.Length);   // inline up to 512 bytes, rented above
+int written = Encoding.UTF8.GetChars(utf8, chars.Span);
+
+// Instead of ArrayPool<byte>.Shared.Rent + try/finally/Return (works across await):
+using var buffer = new PooledBuffer<byte>(81920);
+while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
+
+// A growable list over pooled arrays; growth returns the old array:
+using PooledList<int> ids = [1, 2, 3];
+ids.Add(4);
+```
+
+| Type | What it is |
+| --- | --- |
+| `ValueBuffer<T>` | `ref struct` scratch space of exactly `Length` elements; inline when `T` has no references and fits in 512 bytes, rented otherwise. Its `Span` cannot be returned (the compiler refuses). |
+| `PooledBuffer<T>` | A struct over an `ArrayPool<T>.Shared` rental: `Span`, `Memory`, `Segment`. Crosses `await`, and can be an `[Owns]` field (`[Owned(AutoDispose = true)]` releases it). |
+| `PooledList<T>` | A growable pooled list with collection-expression support. |
+
+What Patina reports on them: a forgotten `using` (PAT001), use after `Dispose` or after handing the buffer to an
+`[Owns]` parameter (PAT002), disposing twice (PAT004), `var copy = buffer;` (PAT010, since both copies would return the
+same array), and a `Memory`/`Segment` that outlives its buffer (PAT021). To hand a buffer to a callee that takes
+`[Owns]`, declare it without `using` and pass it; to let a callee grow a `PooledList<T>`, pass it by `ref` (and release
+it in `finally`, because C# cannot pass a `using` variable by `ref`).
+
+Set `<PatinaRuntimeDebugGuards>true</PatinaRuntimeDebugGuards>` to poison arrays as they go back to the pool and to
+throw when one is returned twice; with the switch off the guard code is trimmed away. Benchmarks are in
+[benchmarks/Patina.Benchmarks](https://github.com/tomlm/Patina.NET/tree/main/benchmarks/Patina.Benchmarks): the types
+cost the same as the hand-written idioms (`ValueBuffer` pays for zeroing its inline storage when it rents, unless the
+caller uses `[SkipLocalsInit]`).
+
 ## Generated dispose
 
 Declare the method and let Patina write it, like Rust's generated `Drop`:
@@ -637,7 +675,7 @@ docs/
 
 - **`patina` CLI:** package `patina manifest` (see above) as a `dotnet tool`, and add `patina annotate`, which applies
   the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
-- **Phase 2, Patina.Runtime:** GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
+- **Phase 2, Patina.Runtime:** beyond the pooled buffers above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
 The full design is in the [design document](https://github.com/tomlm/Patina.NET/blob/main/docs/Design%20Document.md).
 

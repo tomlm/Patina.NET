@@ -388,6 +388,8 @@ No new attributes, move helpers, dataflow, or rules. Each type is `[Owned]` with
 
 The one model change is general, not specific to these types: **a collection expression whose type is tracked creates a new owned value**, exactly like `new`. Without it `PooledList<int> xs = [1, 2, 3];` without `using` would not be seen as owned. (The analyzer builds against Roslyn 4.8, which has no `ICollectionExpressionOperation`, so it recognizes the expression by its syntax.)
 
+Writing the corpus for these types also found a general false positive, now fixed: a view reassigned through a conditional (`rest = c ? default : rest[1..]`) was treated as escaping, so releasing its owner reported PAT021. A conditional whose branches all view the same variable now views it.
+
 ### Usage patterns that never move out of a `using`
 
 - **The buffer stays here:** `using var b = new ValueBuffer<byte>(n);`. This is the common case.
@@ -418,6 +420,8 @@ The one model change is general, not specific to these types: **a collection exp
 - `PooledList<T>.Span` (and a `ref` from its indexer) is invalidated by an `Add` that grows the list, as with `CollectionsMarshal.AsSpan`. Patina knows `Dispose` invalidates views, but no annotation says a method may reallocate, so a span used after growth is not reported.
 - `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `ValueBuffer<T>`.
 - The debug double-return check only sees arrays that went through `Patina.Runtime`.
+- `ValueBuffer<T>` carries 512 bytes of inline storage even when it rents. C# zeroes locals by default, so the rented path costs that zeroing (about 30 ns) unless the calling assembly uses `[SkipLocalsInit]`; then it matches the raw idiom.
+- Not specific to these types: a fire-and-forget `Task.Run(() => buffer…)` written as a bare statement is not seen as running later (only `_ = Task.Run(…)` and stored or returned tasks are), so releasing the buffer afterwards is not PAT021.
 
 ## Phase 2: Patina.Runtime
 
@@ -611,5 +615,8 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression) once Patina has real-world usage data?
 - [ ] Phase 1.5: should `Own.Take` gain a struct overload (`Take<T>(ref T location) where T : struct`, resetting to `default`) so `[Owns] PooledBuffer<T>` fields can be moved out without a two-step?
 - [ ] Phase 1.5: should Patina warn when an `[Owned]` struct is passed by value to a borrowing parameter (the `PooledList<T>` hazard), or is the documented "pass by `ref`" rule enough?
+- [ ] Phase 1.5: should a bare `Task.Run(...)` statement count as running later, like `_ = Task.Run(...)`?
+- [ ] Phase 1.5: should `Patina.Runtime` version independently of `Patina.NET`/`Patina.Annotations` (today all three share `PatinaVersion`)?
+- [ ] Phase 1.5: offer a refactoring from rent/try/finally/return to `PooledBuffer<T>`? Not done: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
 - [ ] Phase 1.5: should the debug guards default on in Debug builds through the package's `buildTransitive` targets?
 - [ ] Phase 2: is `Shared<T>` needed in the first runtime release, or only `Own<T>`, `OwnArray<T>`, and `Gc<T>`?
