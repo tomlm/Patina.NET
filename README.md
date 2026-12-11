@@ -99,7 +99,7 @@ Build your project. Common BCL resources (streams, readers and writers, sockets,
 ### Leaks and early exits
 
 ```csharp
-var s = File.OpenRead(path);            // PAT001
+var s = File.OpenRead(path);            // PAT001: 's' may leak: not released on the early return
 if (s.Length == 0) return;
 s.Dispose();
 
@@ -160,8 +160,8 @@ Plain `new byte[n]` arrays, `stackalloc`, and spans over them need nothing: the 
 ```csharp
 byte* p = (byte*)NativeMemory.Alloc(64);
 NativeMemory.Free(p);
-p[0] = 1;                               // PAT002
-NativeMemory.Free(p);                   // PAT004
+p[0] = 1;                               // PAT002: 'p' is used after it was released
+NativeMemory.Free(p);                   // PAT004: 'p' may already have been released
 ```
 
 ### Passing ownership to another object
@@ -181,7 +181,7 @@ public sealed class LogTail : IDisposable
         _output = output;
     }
 
-    public void Dispose() => _stream.Dispose();  // PAT006 if this line is missing
+    public void Dispose() => _stream.Dispose();  // without this, PAT006: '_stream' is [Owns] but never released
 }
 
 var s = File.OpenRead(path);

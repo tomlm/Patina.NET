@@ -167,7 +167,7 @@ public sealed class PtySession : IDisposable
     public void Dispose()
     {
         _stream.Dispose();
-        _handle.Dispose();                                // PAT006 if either line is missing
+        _handle.Dispose();                                // without either line, PAT006: an [Owns] field is never released
     }
 }
 
@@ -221,29 +221,23 @@ Phase 1 ships the twelve core rules below (later additions are listed in [docs/r
 Each snippet below is independent.
 
 ```csharp
-// PAT001
 var s = File.OpenRead(path);
 if (s.Length == 0) return;                 // PAT001: 's' is not released on this path
 s.Dispose();
 
-// PAT002
 var s = File.OpenRead(path);
 using var r = new StreamReader(Own.Move(s)); // ok: manifest says StreamReader(Stream) takes ownership
 s.ReadByte();                              // PAT002: 's' used after move
 
-// PAT004
 var arr = ArrayPool<int>.Shared.Rent(16);
 if (flag) ArrayPool<int>.Shared.Return(arr);
 ArrayPool<int>.Shared.Return(arr);         // PAT004: possible double release
 
-// PAT005
 _cache.Add(File.OpenRead(path));           // PAT005: owned value stored in List<Stream>
 
-// PAT009
 using var conn = Open();
 return conn;                               // PAT009: returning a using variable
 
-// PAT007
 void Close(Stream s) => s.Dispose();       // PAT007: 's' is borrowed
 ```
 
