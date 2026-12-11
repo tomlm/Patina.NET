@@ -165,6 +165,34 @@ public class CaptureTests
             {|PAT021:s|}.Dispose();
         }
 
+        void FireAndForgetStatement(string p)
+        {
+            var s = File.OpenRead(p);
+            Task.Run(() => s.ReadByte());
+            {|PAT021:s|}.Dispose();
+        }
+
+        void QueuedStatement(string p)
+        {
+            var s = File.OpenRead(p);
+            System.Threading.ThreadPool.QueueUserWorkItem(_ => s.ReadByte());
+            {|PAT021:s|}.Dispose();
+        }
+
+        async Task Awaited(string p)
+        {
+            var s = File.OpenRead(p);
+            await Task.Run(() => s.ReadByte());
+            s.Dispose();
+        }
+
+        void Waited(string p)
+        {
+            var s = File.OpenRead(p);
+            Task.Run(() => s.ReadByte()).Wait();
+            s.Dispose();
+        }
+
         void Stored(string p)
         {
             var s = File.OpenRead(p);

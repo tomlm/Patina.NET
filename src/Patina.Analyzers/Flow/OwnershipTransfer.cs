@@ -410,6 +410,8 @@ internal sealed class OwnershipTransfer
                     return role != RootRole.Return && role != RootRole.Use;
                 case IReturnOperation:
                     return false;
+                case IExpressionStatementOperation:
+                    return false; // Task.Run(...); as a statement: fire-and-forget, like _ = Task.Run(...)
                 case ISimpleAssignmentOperation assignment when assignment.Value == child:
                     return OperationHelpers.Unwrap(assignment.Target) is ILocalReferenceOperation;
                 case IInvocationOperation { TargetMethod.Name: "ConfigureAwait" } configure when configure.Instance == child:

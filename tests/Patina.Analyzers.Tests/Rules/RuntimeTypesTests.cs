@@ -321,7 +321,7 @@ public class RuntimeTypesTests
         static void RunsLater(int n)
         {
             var buffer = new PooledBuffer<byte>(n);
-            _ = Task.Run(() => buffer.Span.Fill(1));
+            Task.Run(() => buffer.Span.Fill(1));
             {|PAT021:buffer|}.Dispose();
         }
         """));
