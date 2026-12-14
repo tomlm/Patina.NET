@@ -38,12 +38,17 @@
     <None Include="build\Patina.Strict.globalconfig" Pack="true" PackagePath="buildTransitive" />
   </ItemGroup>
 
-  <Target Name="_PatinaPackageFiles">
+  <!--
+    The DLLs come straight from the referenced projects' outputs (ReferencePath), not from this project's own output
+    folder: whether project references are copied there depends on the SDK (the .NET 11 SDK doesn't copy them), and a
+    stale copy left there from an earlier build would otherwise be packed silently.
+  -->
+  <Target Name="_PatinaPackageFiles" DependsOnTargets="ResolveReferences">
     <ItemGroup>
-      <TfmSpecificPackageFile Include="$(OutputPath)Patina.Analyzers.dll" PackagePath="analyzers/dotnet/cs" />
-      <TfmSpecificPackageFile Include="$(OutputPath)Patina.Generators.dll" PackagePath="analyzers/dotnet/cs" />
-      <TfmSpecificPackageFile Include="$(OutputPath)Patina.CodeFixes.dll" PackagePath="analyzers/dotnet/cs" />
+      <_PatinaAnalyzerDll Include="@(ReferencePath)" Condition="'%(Filename)' == 'Patina.Analyzers' or '%(Filename)' == 'Patina.Generators' or '%(Filename)' == 'Patina.CodeFixes'" />
+      <TfmSpecificPackageFile Include="@(_PatinaAnalyzerDll)" PackagePath="analyzers/dotnet/cs" />
     </ItemGroup>
+    <Error Condition="'@(_PatinaAnalyzerDll->Count())' != '3'" Text="Expected Patina.Analyzers, Patina.Generators and Patina.CodeFixes among the resolved references, found: @(_PatinaAnalyzerDll->'%(Filename)')" />
   </Target>
 
 </Project>
