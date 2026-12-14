@@ -1,0 +1,26 @@
+# Patina strict mode. Applied when a project sets <PatinaStrict>true</PatinaStrict>.
+#
+# Every Patina rule that defaults to Warning becomes an Error, so ownership mistakes fail the build
+# even in projects that don't treat warnings as errors. Rules that are already errors stay errors.
+# Info rules (PAT013, PAT019, PAT024) keep their default; raise PAT019 yourself to forbid unverified
+# assertions such as Own.Move to a parameter that doesn't declare [Owns].
+#
+# A project's own .editorconfig still wins for any rule it sets, so a single rule can be relaxed.
+is_global = true
+
+# Track every IDisposable, not only types Patina knows about.
+patina.track_all_disposables = true
+
+dotnet_diagnostic.PAT001.severity = error
+dotnet_diagnostic.PAT003.severity = error
+dotnet_diagnostic.PAT005.severity = error
+dotnet_diagnostic.PAT006.severity = error
+dotnet_diagnostic.PAT007.severity = error
+dotnet_diagnostic.PAT008.severity = error
+dotnet_diagnostic.PAT010.severity = error
+dotnet_diagnostic.PAT016.severity = error
+dotnet_diagnostic.PAT017.severity = error
+dotnet_diagnostic.PAT018.severity = error
+dotnet_diagnostic.PAT021.severity = error
+dotnet_diagnostic.PAT023.severity = error
+dotnet_diagnostic.PAT900.severity = error

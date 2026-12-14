@@ -5,6 +5,10 @@ All rules are in category `Ownership` and configurable through `.editorconfig`
 diagnostic links to its page. Code fixes support Fix All (document, project, solution) and add `using Patina;` when
 they need it.
 
+Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule below to Error (and track every
+`IDisposable`); Error and Info rules keep their defaults, and `.editorconfig` still overrides any rule. See
+[Strict mode](../../README.md#strict-mode).
+
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
 | [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value never moves) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |

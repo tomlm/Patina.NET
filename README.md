@@ -176,6 +176,20 @@ patina.track_all_disposables = true
 dotnet_diagnostic.PAT010.severity = suggestion
 ```
 
+### Strict mode
+
+Set `PatinaStrict` to turn every Patina warning into an error, so ownership mistakes fail the build even without
+`TreatWarningsAsErrors`. It also tracks every `IDisposable` (`patina.track_all_disposables = true`).
+
+```xml
+<PropertyGroup>
+  <PatinaStrict>true</PatinaStrict>
+</PropertyGroup>
+```
+
+Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, PAT024) keep their default. Your own
+`.editorconfig` still wins, so a single rule can be relaxed (`dotnet_diagnostic.PAT010.severity = warning`).
+
 ## Documentation
 
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits

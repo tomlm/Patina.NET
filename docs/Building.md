@@ -8,6 +8,10 @@ dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina
 # Prove the packed packages work end to end:
 dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
 
+# Strict mode end to end: the sample must still build with no errors (the analyzer test harness doesn't apply
+# configured severities to the flow-analysis rules, so PatinaStrict is checked with a real build):
+dotnet build samples/Patina.Samples -p:PatinaFromPackage=true -p:PatinaStrict=true
+
 # The sample under NativeAOT (no trim or AOT warnings allowed):
 dotnet publish samples/Patina.Samples -c Release -r linux-x64 -p:PatinaAot=true
 
