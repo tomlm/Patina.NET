@@ -1,6 +1,17 @@
 <Project>
 
   <!--
+    Strict mode: set PatinaStrict=true to turn every Patina warning into an error (see Patina.Strict.globalconfig).
+    The project's own .editorconfig still overrides individual rules.
+    Added to EditorConfigFiles (what the compiler receives as /analyzerconfig) rather than GlobalAnalyzerConfigFiles:
+    the SDK copies GlobalAnalyzerConfigFiles into EditorConfigFiles before NuGet imports package targets, so an item
+    added there from a package never reaches the compiler.
+  -->
+  <ItemGroup Condition="'$(PatinaStrict)' == 'true'">
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory)Patina.Strict.globalconfig" />
+  </ItemGroup>
+
+  <!--
     Ownership manifests that travel with libraries. For every referenced assembly Foo.dll, Patina reads:
       - patina/Foo.patina.txt at the root of the NuGet package Foo.dll came from (one file for every target framework);
       - Foo.patina.txt next to Foo.dll itself (a package's lib/<tfm>/ or ref/<tfm>/ folder, a plain DLL, or a referenced

@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The shipped strict-mode config, tested as-is. -->
+    <None Include="..\..\src\Patina.Package\build\Patina.Strict.globalconfig" Link="Patina.Strict.globalconfig" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 
