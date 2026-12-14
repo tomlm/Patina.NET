@@ -221,6 +221,7 @@ return () => s.ReadByte();                       // PAT021: 's' is disposed when
 - **Opt-in by type.** Field rules (PAT005 on fields, PAT007 on fields) apply only to ownership-aware types: those marked `[Owned]` or declaring an `[Owns]` member.
 - **`using` is trusted.** Compiler-generated disposal is never reported as a double release.
 - **Exceptions:** a `catch` block starts from the state at the beginning of its `try`; Patina doesn't add an exception edge from every call.
+- **Array elements and raw pointers:** Patina doesn't track owned values stored in array elements (`leases[i] = pool.New()`) or behind raw pointers (`*p = lease`). A lease leaked from an array slot, or overwritten in one, isn't reported. Use an `[Owns]` collection, which Patina does follow, when the elements must be released.
 - **Not covered:** soundness against `unsafe` code, reflection, or `Unsafe.As`; analyzing other assemblies' IL (use the manifest); callbacks run later by APIs Patina doesn't know (`Thread`, `Timer`); a span from a growable buffer used after the buffer reallocates; ownership through `out` parameters beyond try-patterns.
 
 A false-positive corpus of idiomatic code (BCL-style pooled buffers, `System.IO.Pipelines`-style segments, ASP.NET Core-style middleware and `HttpClient` use, standard dispose patterns) must produce zero diagnostics in CI. Any false positive found in the wild becomes a corpus test before it is fixed.

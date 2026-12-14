@@ -68,4 +68,5 @@ internal static class EquivalenceKeys
     public const string RemoveForgottenRelease = "Patina.RemoveForgottenRelease";
     public const string TakeField = "Patina.TakeField";
     public const string OwnsParameterInsteadOfClaim = "Patina.OwnsParameterInsteadOfClaim";
+    public const string RemoveConsumesThis = "Patina.RemoveConsumesThis";
 }

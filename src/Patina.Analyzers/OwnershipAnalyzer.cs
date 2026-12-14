@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -46,6 +47,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT024_OwnedStructCopiedToBorrower,
         Descriptors.PAT025_AllocationOutlivesAllocator,
         Descriptors.PAT026_OwnedTypeInCopyingGeneric,
+        Descriptors.PAT027_InvalidConsumesThis,
+        Descriptors.PAT028_ConsumedReceiverIsBorrowed,
+        Descriptors.PAT029_ReturnsThisViolated,
+        Descriptors.PAT030_ReturnsThisNotSatisfied,
+        Descriptors.PAT031_ConsumesThisAndReturnsThis,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -87,6 +93,13 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
         context.RegisterOperationAction(
             operationContext => MoveSafeRules.AnalyzeInvocation(operationContext, model),
+            OperationKind.Invocation);
+        context.RegisterSymbolAction(
+            symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
+            SymbolKind.Method);
+        context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
+        context.RegisterOperationAction(
+            operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
     }
 
@@ -139,11 +152,16 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             tracker?.RecordFacts(method, root, tracking);
             var isEntry = tracker is not null && tracker.IsEntry(method);
 
+            // A [ConsumesThis] method owns its receiver, and with it the receiver's [Owns] members.
+            var consumesThis = OwnershipModel.IsConsumesThis(method) && !OwnershipModel.IsReturnsThis(method) && model.IsTracked(type, tracking);
+
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
-            if (!isEntry && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
+            if (!isEntry && !consumesThis && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
             {
                 continue;
             }
+
+            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesThis ? OwnsMembers(type) : null;
 
             var graph = context.GetControlFlowGraph(block);
             var captured = CaptureAnalysis.Analyze(root, model, tracking);
@@ -154,7 +172,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                 tracking,
                 captured,
                 context.CancellationToken,
-                isEntry ? tracker!.Members : null,
+                members,
                 isEntry ? DisposeTracker.GetDisposingParameter(method) : null);
             FlowRules.Report(events, context.ReportDiagnostic);
             if (isEntry)
@@ -162,6 +180,20 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                 tracker!.RecordUnreleased(method, events);
             }
         }
+    }
+
+    /// <summary>The tracking level of the tree a symbol is declared in (the default when it has no source location).</summary>
+    private static DisposableTracking GetTracking(AnalyzerOptions options, ImmutableArray<Location> locations)
+    {
+        foreach (var location in locations)
+        {
+            if (location.SourceTree is { } tree)
+            {
+                return GetTracking(options, tree);
+            }
+        }
+
+        return DisposableTracking.Source;
     }
 
     /// <summary>
@@ -213,6 +245,24 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>The type's own instance <c>[Owns]</c> fields and properties (null when it has none).</summary>
+    private static IReadOnlyList<ISymbol>? OwnsMembers(INamedTypeSymbol type)
+    {
+        List<ISymbol>? members = null;
+        foreach (var member in type.GetMembers())
+        {
+            switch (member)
+            {
+                case IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field when OwnershipModel.IsOwnsMember(field):
+                case IPropertySymbol { IsStatic: false, IsIndexer: false } property when OwnershipModel.IsOwnsMember(property):
+                    (members ??= new List<ISymbol>()).Add(member.OriginalDefinition);
+                    break;
+            }
+        }
+
+        return members;
     }
 
     private static bool HasOwnsParameter(IMethodSymbol method)

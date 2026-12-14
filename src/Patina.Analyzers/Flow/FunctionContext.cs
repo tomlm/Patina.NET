@@ -84,6 +84,15 @@ internal sealed class FunctionContext
 
     public ISymbol GetVariable(int index) => _variables[index];
 
+    /// <summary>
+    /// In a <c>[ConsumesThis]</c> method of a tracked type: the index of the variable standing for <c>this</c> (keyed by the
+    /// method symbol), which starts Live like an <c>[Owns]</c> parameter. -1 otherwise.
+    /// </summary>
+    public int ThisIndex { get; private set; } = -1;
+
+    /// <summary>The name to report for a tracked variable: <c>this</c> for the receiver of a <c>[ConsumesThis]</c> method.</summary>
+    public static string DisplayName(ISymbol variable) => variable is IMethodSymbol ? "this" : variable.Name;
+
     /// <summary>A boolean parameter whose tests are treated as constant true.</summary>
     public IParameterSymbol? AssumeTrue { get; }
 
@@ -130,14 +139,14 @@ internal sealed class FunctionContext
     /// </summary>
     public int GuardSlot => _variables.Count;
 
-    /// <summary>The initial state at function entry: <c>[Owns]</c> parameters are Live, everything else Unassigned.</summary>
+    /// <summary>The initial state at function entry: <c>[Owns]</c> parameters (and a consumed <c>this</c>) are Live, everything else Unassigned.</summary>
     public FlowState CreateEntryState()
     {
         // With members, one extra slot records whether the path branched on a "disposed" flag (see GuardSlot).
         var state = new FlowState(_variables.Count + (HasMembers ? 1 : 0));
         for (var i = 0; i < _variables.Count; i++)
         {
-            state[i] = IsMember(i) || (_variables[i] is IParameterSymbol parameter && OwnershipModel.IsOwnsParameter(parameter))
+            state[i] = IsMember(i) || i == ThisIndex || (_variables[i] is IParameterSymbol parameter && OwnershipModel.IsOwnsParameter(parameter))
                 ? OwnState.Live
                 : OwnState.Unassigned;
         }
@@ -157,6 +166,8 @@ internal sealed class FunctionContext
                 return _variableIndex.TryGetValue(parameter.Parameter, out var parameterIndex) ? parameterIndex : -1;
             case IFlowCaptureReferenceOperation capture:
                 return GetCaptureInfo(capture.Id).Variable;
+            case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
+                return ThisIndex;
             case IFieldReferenceOperation or IPropertyReferenceOperation when _memberCount > 0:
                 var member = GetThisMember(operation);
                 return member is not null && _variableIndex.TryGetValue(member, out var memberIndex) ? memberIndex : -1;
@@ -266,6 +277,13 @@ internal sealed class FunctionContext
         // Owned parameters start Live.
         if (Function is IMethodSymbol method)
         {
+            // In a [ConsumesThis] method the receiver is owned, like an [Owns] parameter. The method symbol stands for 'this'.
+            if (OwnershipModel.IsConsumesThis(method) && !OwnershipModel.IsReturnsThis(method) && Model.IsTracked(method.ContainingType, Tracking))
+            {
+                ThisIndex = _variables.Count;
+                AddVariable(method);
+            }
+
             foreach (var parameter in method.Parameters)
             {
                 if (OwnershipModel.IsOwnsParameter(parameter))

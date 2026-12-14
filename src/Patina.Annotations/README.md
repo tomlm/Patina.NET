@@ -37,6 +37,8 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver: release it before the receiver |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every span or pointer into the receiver without releasing it (`Reset()`) |
 | `[MoveSafe]` | generic type parameter | The generic only moves values of this type, never copies them, so `[Owned]` types may be used for it |
+| `[ConsumesThis]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is moved |
+| `[ReturnsThis]` | instance method | The method returns its receiver: owned when called on an owned temporary, a borrow otherwise |
 
 ## Declaring a library's contract
 

@@ -8,3 +8,8 @@ Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 PAT025 | Ownership | Warning | OwnershipAnalyzer
 PAT026 | Ownership | Warning | OwnershipAnalyzer
+PAT027 | Ownership | Error | OwnershipAnalyzer
+PAT028 | Ownership | Warning | OwnershipAnalyzer
+PAT029 | Ownership | Error | OwnershipAnalyzer
+PAT030 | Ownership | Error | OwnershipAnalyzer
+PAT031 | Ownership | Error | OwnershipAnalyzer

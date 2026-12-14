@@ -13,6 +13,23 @@ public static class Own
     public static T Move<[MoveSafe] T>(T value) => value;
 
     /// <summary>
+    /// Clearing move: returns the value in <paramref name="location"/> and resets the variable to
+    /// <see langword="default"/>. Patina marks the variable moved: reading it afterwards is reported, as after
+    /// <see cref="Move{T}(T)"/>, until it is assigned again. Dropping what is left (<c>x?.Dispose()</c>, or
+    /// <c>x.Dispose()</c> on a struct) does nothing and is not reported, so a scope-end drop in a <c>finally</c> stays
+    /// quiet on paths where the value was moved.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="location">The variable to move from; set to <see langword="default"/>.</param>
+    /// <returns>The value previously stored in <paramref name="location"/>, now owned by whoever receives it.</returns>
+    public static T Move<[MoveSafe] T>(ref T location)
+    {
+        var value = location;
+        location = default!;
+        return value;
+    }
+
+    /// <summary>
     /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
     /// (<c>Own.Take(ref _buffer)</c> on a <c>PooledBuffer&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
     /// </summary>

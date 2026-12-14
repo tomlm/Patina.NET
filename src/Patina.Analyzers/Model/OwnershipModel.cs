@@ -272,14 +272,86 @@ internal sealed class OwnershipModel
             parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries));
         }
 
+        var returnsThis = IsReturnsThis(method);
         return new MethodOwnership(
-            returns,
-            awaited && returns != ReturnOwnership.Borrowed,
+            returnsThis ? ReturnOwnership.Borrowed : returns,
+            awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method),
-            !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows));
+            !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
+            consumesThis: !returnsThis && IsConsumesThis(method),
+            returnsThis: returnsThis);
+    }
+
+    /// <summary>
+    /// An instance method declared <c>[ConsumesThis]</c>, on itself, a method it overrides, or an interface method it
+    /// implements: calling it moves the receiver into the method.
+    /// </summary>
+    public static bool IsConsumesThis(IMethodSymbol method)
+        => !method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation && HasContractAttribute(method, PatinaNames.ConsumesThis);
+
+    /// <summary>
+    /// An instance method declared <c>[ReturnsThis]</c>, on itself, a method it overrides, or an interface method it
+    /// implements: the result is the receiver, with the receiver's ownership.
+    /// </summary>
+    public static bool IsReturnsThis(IMethodSymbol method)
+        => !method.IsStatic && !method.ReturnsVoid && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation
+           && HasContractAttribute(method, PatinaNames.ReturnsThis);
+
+    /// <summary>
+    /// The nearest declaration of a receiver contract above <paramref name="method"/>: a method it overrides, or an
+    /// interface method it implements, that carries the attribute. <see langword="null"/> when there is none.
+    /// </summary>
+    public static IMethodSymbol? FindInheritedContract(IMethodSymbol method, string name)
+    {
+        for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+        {
+            if (HasPatinaAttribute(current.GetAttributes(), name))
+            {
+                return current;
+            }
+        }
+
+        foreach (var implemented in ImplementedInterfaceMethods(method))
+        {
+            if (HasPatinaAttribute(implemented.GetAttributes(), name))
+            {
+                return implemented;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasContractAttribute(IMethodSymbol method, string name)
+        => HasPatinaAttribute(method.GetAttributes(), name) || FindInheritedContract(method, name) is not null;
+
+    /// <summary>The interface methods <paramref name="method"/> implements, explicitly or implicitly.</summary>
+    private static IEnumerable<IMethodSymbol> ImplementedInterfaceMethods(IMethodSymbol method)
+    {
+        foreach (var explicitImplementation in method.ExplicitInterfaceImplementations)
+        {
+            yield return explicitImplementation;
+        }
+
+        if (method.ContainingType is not { } type || method.MethodKind != MethodKind.Ordinary || method.DeclaredAccessibility != Accessibility.Public)
+        {
+            yield break;
+        }
+
+        foreach (var @interface in type.AllInterfaces)
+        {
+            foreach (var member in @interface.GetMembers(method.Name))
+            {
+                if (member is IMethodSymbol candidate
+                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method))
+                {
+                    yield return candidate;
+                }
+            }
+        }
     }
 
     /// <summary>An instance method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver, its allocator.</summary>
@@ -995,4 +1067,6 @@ internal static class PatinaNames
     public const string AllocatedFrom = "AllocatedFromAttribute";
     public const string InvalidatesBorrows = "InvalidatesBorrowsAttribute";
     public const string MoveSafe = "MoveSafeAttribute";
+    public const string ConsumesThis = "ConsumesThisAttribute";
+    public const string ReturnsThis = "ReturnsThisAttribute";
 }

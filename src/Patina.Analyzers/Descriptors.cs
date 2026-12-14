@@ -192,6 +192,41 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [MoveSafe] (it only moves values), or pass the value by ref.");
 
+    public static readonly DiagnosticDescriptor PAT027_InvalidConsumesThis = Create(
+        "PAT027",
+        "Invalid [ConsumesThis] method",
+        "[ConsumesThis] on '{0}' has no effect: {1}",
+        DiagnosticSeverity.Error,
+        "[ConsumesThis] moves the receiver into an instance method. A static method has no receiver, and a method of a type Patina does not track ([Owned], disposable, or a manifest type) has no owner to move from.");
+
+    public static readonly DiagnosticDescriptor PAT028_ConsumedReceiverIsBorrowed = Create(
+        "PAT028",
+        "[ConsumesThis] called on a borrowed receiver",
+        "'{0}' consumes its receiver ([ConsumesThis]), but {1}",
+        DiagnosticSeverity.Warning,
+        "A [ConsumesThis] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [ReturnsThis] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
+
+    public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
+        "PAT029",
+        "[ReturnsThis] method does not return its receiver",
+        "[ReturnsThis] method '{0}' {1}",
+        DiagnosticSeverity.Error,
+        "A [ReturnsThis] method must be an instance method whose return type is its containing type (or a base type or interface of it), and every return must be 'return this;' or '=> this'. Callers rely on the result being the receiver: an owned temporary stays owned through the call, and a variable's result is only a borrow.");
+
+    public static readonly DiagnosticDescriptor PAT030_ReturnsThisNotSatisfied = Create(
+        "PAT030",
+        "Override does not satisfy [ReturnsThis]",
+        "'{0}' {1} '{2}', which is [ReturnsThis], but returns '{3}'; mark it [ReturnsThis] and return 'this' on every path",
+        DiagnosticSeverity.Error,
+        "An override or interface implementation of a [ReturnsThis] method is called through the base declaration, so callers treat its result as the receiver. It must return 'this' on every path; mark it [ReturnsThis] to state the contract where it is implemented.");
+
+    public static readonly DiagnosticDescriptor PAT031_ConsumesThisAndReturnsThis = Create(
+        "PAT031",
+        "[ConsumesThis] and [ReturnsThis] on the same method",
+        "'{0}' is marked both [ConsumesThis] and [ReturnsThis]; a method that returns its receiver hands ownership straight back, so remove [ConsumesThis]",
+        DiagnosticSeverity.Error,
+        "[ConsumesThis] says the method takes ownership of its receiver, and [ReturnsThis] says it returns the receiver to the caller with the ownership it had. Both cannot hold; Patina applies [ReturnsThis] and ignores [ConsumesThis].");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

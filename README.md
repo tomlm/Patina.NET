@@ -135,7 +135,31 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[Owned]` | Track a type that isn't disposable, or a library type |
 | `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
 | `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
-| `Own.Move`, `Take`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+| `[ConsumesThis]` / `[ReturnsThis]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031) |
+| `Own.Move`, `Move(ref)`, `Take`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+
+A fluent builder needs only its receiver contracts:
+
+```csharp
+[Owned]
+public sealed class RequestBuilder : IDisposable
+{
+    [ReturnsThis] public RequestBuilder Url(string url) { _url = url; return this; }
+    [ConsumesThis] public Request Build() { var r = new Request(_url); Dispose(); return r; }
+    public void Dispose() { }
+}
+
+var request = new RequestBuilder().Url("x").Build();   // fine: the temporary flows through the chain
+
+var b = new RequestBuilder();
+b.Url("x");                                             // a borrow of b, not a second owner
+b.Build();                                              // b is moved into Build
+b.Url("y");                                             // PAT002: 'b' is used after it was consumed by 'Build()'
+```
+
+`Own.Move(x)` moves a value out of a variable; `Own.Move(ref x)` also resets the variable to `default`, so dropping it
+afterwards (`x?.Dispose()` in a `finally`) is quiet, while any other use is still PAT002. `Own.Take(ref x)` moves out
+and leaves the variable empty and usable.
 
 **[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
 
@@ -162,7 +186,7 @@ catch double returns at run time. **[Patina.Runtime →](src/Patina.Runtime)**
 
 ## Rules and configuration
 
-Patina reports 25 rules (PAT001–PAT026, PAT900); most have code fixes with Fix All.
+Patina reports 30 rules (PAT001–PAT031, PAT900); most have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini
@@ -195,6 +219,8 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 ## Documentation
 
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits
+  (Patina doesn't track owned values stored in array elements or behind raw pointers, so a lease leaked from an array
+  slot isn't reported)
 - [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
