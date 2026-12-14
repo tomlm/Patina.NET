@@ -58,6 +58,33 @@ common ways to get pooled memory wrong are caught before they ship.
 All three take `clearOnReturn: true` to clear elements before they go back to the pool (for secrets); rentals of
 types with references are always cleared, so the pool doesn't keep objects alive.
 
+### Native allocators
+
+For code that must not touch the GC heap at all, two allocators work in native memory. Both are owned structs:
+create them, use them, dispose them.
+
+| Type              | What it is                                                   |
+| ----------------- | ------------------------------------------------------------ |
+| `Pool<T>`         | A fixed number of fixed-length slots of an unmanaged `T`. `Rent()` (or `TryRent(out lease)`) hands out a zeroed slot as a `Lease<T>`. `InUse` and `Available` report occupancy. |
+| `Lease<T>`        | A rented slot: `Span`, `Value` (for a pool of single values), an indexer. It remembers its pool, so disposing it returns the slot wherever the lease was moved. Returning a slot twice throws, even through a copy. |
+| `Arena`           | Bump allocation in native chunks: `New<T>()` returns a `ref` to a zeroed value, `NewArray<T>(n)` a zeroed `Span<T>`. Nothing is freed one by one; `Reset()` frees everything and keeps the first chunk, `Dispose()` frees it all. |
+
+```csharp
+using var pool = new Pool<byte>(capacity: 64, slotLength: 4096);
+using var buffer = pool.Rent();              // a 4 KiB slot; returned at the end of the scope
+int read = socket.Receive(buffer.Span);
+
+using var arena = new Arena();               // 64 KiB chunks
+ref var header = ref arena.New<Header>();
+Span<Token> tokens = arena.NewArray<Token>(count);
+arena.Reset();                               // everything from the arena is gone
+```
+
+Patina checks leases like any owned value: a lease that isn't returned (PAT001), used after it was returned (PAT002),
+returned twice (PAT004) or copied (PAT010). Both types are single-threaded. A lease or an arena allocation must not
+outlive its allocator. With debug guards on, returned slots and reset arena memory are poisoned, and disposing a
+pool with leases still out throws.
+
 ## What Patina checks
 
 With [Patina.NET](https://www.nuget.org/packages/Patina.NET), these are ordinary owned types, checked by the same rules

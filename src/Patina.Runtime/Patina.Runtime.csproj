@@ -7,15 +7,15 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <RootNamespace>Patina.Runtime</RootNamespace>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- for [module: SkipLocalsInit] only; no unsafe code -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- [module: SkipLocalsInit], and the native memory behind Pool<T> and Arena -->
     <IsAotCompatible>true</IsAotCompatible>
     <IsTrimmable>true</IsTrimmable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <PackageId>Patina.Runtime</PackageId>
     <Title>Patina.Runtime</Title>
-    <Description>Pooled buffers checked by the Patina ownership analyzer: ValueBuffer&lt;T&gt; (inline or rented scratch space), PooledBuffer&lt;T&gt; (a storable ArrayPool rental) and PooledList&lt;T&gt; (a growable pooled list). One line with 'using var', no rent/try/finally/return.</Description>
-    <PackageTags>arraypool;pooling;buffers;span;ownership;idisposable;zero-allocation</PackageTags>
+    <Description>Pooled buffers and native allocators checked by the Patina ownership analyzer: ValueBuffer&lt;T&gt; (inline or rented scratch space), PooledBuffer&lt;T&gt; (a storable ArrayPool rental), PooledList&lt;T&gt; (a growable pooled list), and the GC-free Pool&lt;T&gt;/Lease&lt;T&gt; and Arena over native memory. One line with 'using var', no rent/try/finally/return.</Description>
+    <PackageTags>arraypool;pooling;buffers;span;ownership;idisposable;zero-allocation;arena;allocator;nogc</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>

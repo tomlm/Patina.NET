@@ -529,4 +529,79 @@ public class RuntimeTypesTests
 
         static void Forward(PooledList<int> borrowed) => Grow({|PAT024:borrowed|});
         """));
+    [Fact]
+    public Task Pool_And_Lease_Used_Correctly_Are_Quiet() => VerifyAnalyzerAsync(Code.Members("""
+        static int Sum(ReadOnlySpan<int> values)
+        {
+            var sum = 0;
+            foreach (var v in values) sum += v;
+            return sum;
+        }
+
+        static int Scoped()
+        {
+            using var pool = new Pool<int>(capacity: 4, slotLength: 16);
+            using var lease = pool.Rent();
+            lease.Span.Fill(2);
+            return Sum(lease.Span);
+        }
+
+        static int Try(Pool<int> pool)
+        {
+            if (!pool.TryRent(out var lease))
+                return 0;
+
+            using (lease)
+                return lease.Length;
+        }
+
+        static void HandOff(Pool<int> pool) => Keep(pool.Rent());
+        static void Keep([Owns] Lease<int> lease) => lease.Dispose();
+
+        static int Arena()
+        {
+            using var arena = new Arena();
+            var values = arena.NewArray<int>(8);
+            values.Fill(1);
+            arena.New<long>() = 2;
+            return Sum(values);
+        }
+        """));
+
+    [Fact]
+    public Task Lease_Misuse_Reports() => VerifyAnalyzerAsync(Code.Members("""
+        static void Leak(Pool<int> pool)
+        {
+            var {|PAT001:lease|} = pool.Rent();
+            lease.Span.Fill(1);
+        }
+
+        static int Discarded(Pool<int> pool) => {|PAT008:pool.Rent()|}.Length;
+
+        static void UseAfterReturn(Pool<int> pool)
+        {
+            var lease = pool.Rent();
+            lease.Dispose();
+            {|PAT002:lease|}.Span.Fill(1);
+        }
+
+        static void ReturnedTwice(Pool<int> pool)
+        {
+            var lease = pool.Rent();
+            lease.Dispose();
+            {|PAT004:lease|}.Dispose();
+        }
+
+        static void Copied(Pool<int> pool)
+        {
+            using var lease = pool.Rent();
+            var copy = {|PAT009:{|PAT010:lease|}|};
+        }
+
+        static void PoolLeak()
+        {
+            var {|PAT001:pool|} = new Pool<int>(4);
+            pool.Rent().Dispose();
+        }
+        """));
 }
