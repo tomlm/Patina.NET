@@ -31,6 +31,9 @@ internal static class Program
             Console.WriteLine($"{before.Length} words; both versions agree: {before.AsSpan().SequenceEqual(after)}");
         }
 
+        Console.WriteLine($"recycled trees: {RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one arena");
+        Console.WriteLine($"recycled box: the pool's object came back, constructed again: {RecycledTree.BoxTwice("patina")}");
+
         return 0;
     }
 }
