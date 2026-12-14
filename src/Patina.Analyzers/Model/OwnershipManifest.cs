@@ -30,6 +30,12 @@ internal sealed class ManifestEntry
 
     public bool ReleasesReceiver { get; set; }
 
+    /// <summary>
+    /// <c>movesafe=true</c> on a generic type or method: it never duplicates a value of any of its type parameters,
+    /// as if each were declared <c>[MoveSafe]</c> (PAT026).
+    /// </summary>
+    public bool? MoveSafe { get; set; }
+
     public Dictionary<int, ParameterOwnership> Arguments { get; } = new();
 
     public void MergeFrom(ManifestEntry other)
@@ -47,6 +53,11 @@ internal sealed class ManifestEntry
         if (other.Returns is { } returns)
         {
             Returns = returns;
+        }
+
+        if (other.MoveSafe is { } moveSafe)
+        {
+            MoveSafe = moveSafe;
         }
 
         ReleasesReceiver |= other.ReleasesReceiver;
@@ -221,34 +232,46 @@ internal sealed class OwnershipManifest
 
     private static string? ApplyTypeFact(ManifestEntry entry, string key, string value)
     {
-        if (key is not ("tracked" or "wrapper"))
+        if (key is not ("tracked" or "wrapper" or "movesafe"))
         {
-            return $"Unknown type key '{key}'; expected 'tracked' or 'wrapper'";
+            return $"Unknown type key '{key}'; expected 'tracked', 'wrapper', or 'movesafe'";
         }
 
-        bool flag;
+        if (ParseFlag(key, value, out var flag) is { } problem)
+        {
+            return problem;
+        }
+
+        switch (key)
+        {
+            case "tracked":
+                entry.Tracked = flag;
+                break;
+            case "wrapper":
+                entry.Wrapper = flag;
+                break;
+            default:
+                entry.MoveSafe = flag;
+                break;
+        }
+
+        return null;
+    }
+
+    private static string? ParseFlag(string key, string value, out bool flag)
+    {
         switch (value)
         {
             case "true":
                 flag = true;
-                break;
+                return null;
             case "false":
                 flag = false;
-                break;
+                return null;
             default:
+                flag = false;
                 return $"Unknown value '{value}' for '{key}'; expected 'true' or 'false'";
         }
-
-        if (key == "tracked")
-        {
-            entry.Tracked = flag;
-        }
-        else
-        {
-            entry.Wrapper = flag;
-        }
-
-        return null;
     }
 
     private static string? ApplyMethodFact(ManifestEntry entry, string key, string value)
@@ -269,6 +292,17 @@ internal sealed class OwnershipManifest
                 default:
                     return $"Unknown value '{value}' for 'returns'; expected 'owned', 'borrowed', or 'rental'";
             }
+        }
+
+        if (key == "movesafe")
+        {
+            if (ParseFlag(key, value, out var moveSafe) is { } problem)
+            {
+                return problem;
+            }
+
+            entry.MoveSafe = moveSafe;
+            return null;
         }
 
         if (key == "this")

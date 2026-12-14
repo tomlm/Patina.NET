@@ -178,6 +178,20 @@ internal static class Descriptors
         DiagnosticSeverity.Info,
         "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as PooledList<T>.Add growing into a new rental and returning the old one, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
 
+    public static readonly DiagnosticDescriptor PAT025_AllocationOutlivesAllocator = Create(
+        "PAT025",
+        "Allocation outlives its allocator",
+        "'{0}' is released while {1}",
+        DiagnosticSeverity.Warning,
+        "A value returned by an [AllocatedFrom] method (a pool's New()) lives in memory its allocator owns. Releasing the allocator while the value is still live, or after the value was returned, stored, or handed to another owner, leaves the value pointing into freed memory. Release the value first: 'using' declarations are disposed in reverse order, so declare the allocator before what is allocated from it.");
+
+    public static readonly DiagnosticDescriptor PAT026_OwnedTypeInCopyingGeneric = Create(
+        "PAT026",
+        "Owned type passed to a copying generic",
+        "'{0}' is {1}, but '{2}' may copy its '{3}'; use a generic whose type parameter is [MoveSafe]",
+        DiagnosticSeverity.Warning,
+        "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [MoveSafe] (it only moves values), or pass the value by ref.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

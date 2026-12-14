@@ -80,7 +80,7 @@ public sealed partial class Session            // Dispose is generated from the 
 
 | Part | What it does |
 | --- | --- |
-| Analyzer | The ownership analysis and rules PAT001–PAT024 |
+| Analyzer | The ownership analysis and rules PAT001–PAT026 |
 | Generator | `Dispose`/`DisposeAsync` from `[Owns]` fields: reverse order, idempotent, AOT safe |
 | Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Move`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |

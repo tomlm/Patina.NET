@@ -2,12 +2,14 @@
 #
 # One entry per line: a documentation comment ID followed by key=value pairs.
 #   T:<type>    tracked=true | false
+#               movesafe=true: a generic type that never duplicates a value of its type parameters (PAT026)
 #               wrapper=true: holds nothing of its own beyond what its constructor takes ownership of; built over
 #               a value it does not get to own (a 'using' local, a borrowed parameter, a field), it is a borrow
 #   M:<method>  returns=owned | borrowed | rental
 #               argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
 #                    | owns-when:true|false (ownership moves only when the method returns that value)
 #               this=releases
+#               movesafe=true: a generic method that never duplicates a value of its type parameters (PAT026)
 # An M: entry without a parameter list applies to every overload of that method.
 # Ownership of a Task<T>/ValueTask<T> return applies to the awaited result.
 # The nearest entry on a type's base-type chain wins, so a derived type can opt back out.
@@ -55,6 +57,23 @@ T:System.Data.Common.DbConnection tracked=true
 T:System.Data.Common.DbCommand tracked=true
 T:System.Data.Common.DbDataReader tracked=true
 T:System.Data.Common.DbTransaction tracked=true
+
+# ---------------------------------------------------------------------------
+# Move-safe generics: each value of the type parameter is borrowed or handed on once, never duplicated, so
+# [Owned] (move-only) types may be used with them (PAT026).
+# ---------------------------------------------------------------------------
+T:System.Span`1 movesafe=true
+T:System.ReadOnlySpan`1 movesafe=true
+T:System.Threading.Tasks.Task`1 movesafe=true
+T:System.Threading.Tasks.ValueTask`1 movesafe=true
+M:System.Threading.Tasks.Task.FromResult``1 movesafe=true
+M:System.Threading.Tasks.ValueTask.FromResult``1 movesafe=true
+T:System.Threading.Channels.Channel`1 movesafe=true
+T:System.Threading.Channels.Channel`2 movesafe=true
+T:System.Threading.Channels.ChannelReader`1 movesafe=true
+T:System.Threading.Channels.ChannelWriter`1 movesafe=true
+M:System.Threading.Channels.Channel.CreateUnbounded``1 movesafe=true
+M:System.Threading.Channels.Channel.CreateBounded``1 movesafe=true
 
 # ---------------------------------------------------------------------------
 # Factories that return owned values

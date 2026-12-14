@@ -12,7 +12,7 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
 | [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value never moves) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |
-| [PAT002](PAT002.md): Use after move or release | Error | A value is used after it was moved or released, on every path |  |
+| [PAT002](PAT002.md): Use after move or release | Error | A value is used after it was moved or released, on every path; or a view (span, memory, pointer) after its owner was released, moved, or reset by an `[InvalidatesBorrows]` method |  |
 | [PAT003](PAT003.md): Possible use after move or release | Warning | A value is used after it was moved or released, on some path |  |
 | [PAT004](PAT004.md): Double release | Error | A value is released again after a release on some path | Remove the second release (only when the first is unconditional) |
 | [PAT005](PAT005.md): Owned value escapes to unowned storage | Warning | An owned value escapes to storage that doesn't own it: a non-`[Owns]` field of an ownership-aware type, a static, a collection that is not `[Owns]`, a box, or a lambda that keeps it | Mark the destination field `[Owns]` (or the collection it was added to) · Hand off with `Own.Escape` |
@@ -33,4 +33,6 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT021](PAT021.md): Borrow outlives its owner | Warning | A value is released while something borrowing it has escaped: a view into a buffer (`Span`, `Memory`, `ArraySegment`, pointer), or a lambda that captured it (returned, stored, or run later) |  |
 | [PAT023](PAT023.md): Value held by an owner released or moved | Warning | A value stored in an `[Owns]` member or collection of this object is released, or handed to another owner, while the object still holds it |  |
 | [PAT024](PAT024.md): Owned struct copied into a borrowing parameter | Info | An owned struct with mutating members (such as `PooledList<T>`) is passed by value to a parameter that only borrows it; a copy that grows returns storage the caller still uses |  |
+| [PAT025](PAT025.md): Allocation outlives its allocator | Warning | An allocator this method owns (a pool) is released while a value allocated from it with an `[AllocatedFrom]` method is still live, or after that value escaped (returned, stored, handed to an owner) |  |
+| [PAT026](PAT026.md): Owned type passed to a copying generic | Warning | An `[Owned]` (move-only) type is used as a type argument for a type parameter that is not `[MoveSafe]` (`new List<Lease<int>>()`, `Enumerable.Repeat(lease, 3)`) |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

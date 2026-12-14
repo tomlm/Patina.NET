@@ -10,7 +10,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The owned value to move.</param>
     /// <returns><paramref name="value"/>, now owned by whoever receives it.</returns>
-    public static T Move<T>(T value) => value;
+    public static T Move<[MoveSafe] T>(T value) => value;
 
     /// <summary>
     /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
@@ -19,7 +19,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
     /// <returns>The value previously stored in <paramref name="location"/>.</returns>
-    public static T Take<T>(ref T? location)
+    public static T Take<[MoveSafe] T>(ref T? location)
     {
         var value = location!;
         location = default;
@@ -34,7 +34,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership leaves.</param>
     /// <returns><paramref name="value"/>, now owned elsewhere.</returns>
-    public static T Escape<T>(T value) => value;
+    public static T Escape<[MoveSafe] T>(T value) => value;
 
     /// <summary>
     /// Take ownership of a value from an API that does not declare it (no <c>[return: Owned]</c>, no manifest
@@ -44,7 +44,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership the caller takes.</param>
     /// <returns><paramref name="value"/>, now owned by the caller.</returns>
-    public static T Claim<T>(T value) => value;
+    public static T Claim<[MoveSafe] T>(T value) => value;
 
     /// <summary>
     /// Deliberate leak: nobody will release the value (a process-lifetime singleton, a handle the OS reclaims at
@@ -52,7 +52,7 @@ public static class Own
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value to leak.</param>
-    public static void Forget<T>(T value)
+    public static void Forget<[MoveSafe] T>(T value)
     {
     }
 }

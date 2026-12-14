@@ -28,6 +28,8 @@ internal sealed class OwnershipModel
         new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default),
     };
     private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _awareCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ITypeSymbol, bool> _moveOnlyCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ITypeParameterSymbol, bool> _moveSafeCache = new(SymbolEqualityComparer.Default);
 
     private readonly INamedTypeSymbol? _disposable;
     private readonly INamedTypeSymbol? _asyncDisposable;
@@ -275,7 +277,41 @@ internal sealed class OwnershipModel
             awaited && returns != ReturnOwnership.Borrowed,
             releasesReceiver,
             parameters.MoveToImmutable(),
-            IsDeclaredBorrowed(method, manifestEntries));
+            IsDeclaredBorrowed(method, manifestEntries),
+            IsAllocatedFrom(method),
+            !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows));
+    }
+
+    /// <summary>An instance method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver, its allocator.</summary>
+    private static bool IsAllocatedFrom(IMethodSymbol method)
+    {
+        if (method.IsStatic || method.MethodKind == MethodKind.Constructor || method.ReturnsVoid)
+        {
+            return false;
+        }
+
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            if (HasPatinaAttribute(candidate.GetReturnTypeAttributes(), PatinaNames.AllocatedFrom))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasMethodAttribute(IMethodSymbol method, string name)
+    {
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            if (HasPatinaAttribute(candidate.GetAttributes(), name))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the return is borrowed by an explicit attribute or manifest fact (same precedence as the return rules).</summary>
@@ -320,11 +356,12 @@ internal sealed class OwnershipModel
             return ReturnOwnership.Borrowed;
         }
 
-        // 1. Explicit attributes win.
+        // 1. Explicit attributes win. [return: AllocatedFrom] hands over ownership too.
         foreach (var candidate in SelfAndOverridden(method))
         {
             var returnAttributes = candidate.GetReturnTypeAttributes();
-            if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned))
+            if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned)
+                || (!method.IsStatic && HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)))
             {
                 return ReturnOwnership.Owned;
             }
@@ -585,6 +622,254 @@ internal sealed class OwnershipModel
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Move-only types and generics (PAT026)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether values of <paramref name="type"/> must never be duplicated: an <c>[Owned]</c> type (by the attribute on the
+    /// type, a base type, or an interface; types tracked only as disposables or through the manifest do not count),
+    /// a <c>[MoveSafe]</c> type parameter (it may stand for one), or a nullable or tuple holding one.
+    /// </summary>
+    public bool IsMoveOnly(ITypeSymbol? type)
+    {
+        if (type is null || type.TypeKind == TypeKind.Error)
+        {
+            return false;
+        }
+
+        if (_moveOnlyCache.TryGetValue(type, out var moveOnly))
+        {
+            return moveOnly;
+        }
+
+        moveOnly = ComputeMoveOnly(type, depth: 0);
+        _moveOnlyCache.TryAdd(type, moveOnly);
+        return moveOnly;
+    }
+
+    private static bool ComputeMoveOnly(ITypeSymbol type, int depth)
+    {
+        if (depth > 8)
+        {
+            return false;
+        }
+
+        switch (type)
+        {
+            case ITypeParameterSymbol typeParameter:
+                return HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.MoveSafe);
+
+            case INamedTypeSymbol named:
+                if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                {
+                    return ComputeMoveOnly(named.TypeArguments[0], depth + 1);
+                }
+
+                if (named.IsTupleType)
+                {
+                    foreach (var element in named.TupleElements)
+                    {
+                        if (ComputeMoveOnly(element.Type, depth + 1))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                for (var current = named; current is not null; current = current.BaseType)
+                {
+                    if (HasPatinaAttribute(current.OriginalDefinition.GetAttributes(), PatinaNames.Owned))
+                    {
+                        return true;
+                    }
+                }
+
+                foreach (var @interface in named.AllInterfaces)
+                {
+                    if (HasPatinaAttribute(@interface.OriginalDefinition.GetAttributes(), PatinaNames.Owned))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the generic declaring <paramref name="typeParameter"/> never duplicates a value of it: the parameter is
+    /// <c>[MoveSafe]</c>; its generic is marked <c>movesafe=true</c> in the manifest (the built-in one marks <c>Span&lt;T&gt;</c>,
+    /// <c>ReadOnlySpan&lt;T&gt;</c>, <c>Task&lt;T&gt;</c>, <c>ValueTask&lt;T&gt;</c>, and channels); it belongs to a <c>Patina.Own</c> helper;
+    /// or it belongs to a generic method or delegate type whose signature uses it only as by-reference parameters
+    /// (<c>ref</c>, <c>in</c>, <c>out</c>), directly or through other move-safe type parameters.
+    /// </summary>
+    public bool IsMoveSafe(ITypeParameterSymbol typeParameter)
+    {
+        typeParameter = typeParameter.OriginalDefinition;
+        if (_moveSafeCache.TryGetValue(typeParameter, out var safe))
+        {
+            return safe;
+        }
+
+        safe = ComputeMoveSafe(typeParameter, new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default));
+        _moveSafeCache.TryAdd(typeParameter, safe);
+        return safe;
+    }
+
+    private bool ComputeMoveSafe(ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting)
+    {
+        typeParameter = typeParameter.OriginalDefinition;
+        if (HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.MoveSafe))
+        {
+            return true;
+        }
+
+        if (!visiting.Add(typeParameter))
+        {
+            return true; // a recursive signature (delegate D<T>(ref T x, D<T> next)): decided by its other uses
+        }
+
+        try
+        {
+            if (typeParameter.DeclaringMethod is { } method)
+            {
+                if (GetOwnHelper(method) != OwnHelper.None)
+                {
+                    return true;
+                }
+
+                foreach (var entry in GetManifestEntries(method.OriginalDefinition))
+                {
+                    if (entry.MoveSafe is { } declared)
+                    {
+                        return declared;
+                    }
+                }
+
+                return UsedOnlyByReference(typeParameter, method, visiting);
+            }
+
+            if (typeParameter.DeclaringType is { } type)
+            {
+                var id = type.OriginalDefinition.GetDocumentationCommentId();
+                if (id is not null && Manifest.TryGet(id, out var entry) && entry.MoveSafe is { } declared)
+                {
+                    return declared;
+                }
+
+                return type.TypeKind == TypeKind.Delegate
+                       && type.DelegateInvokeMethod is { } invoke
+                       && UsedOnlyByReference(typeParameter, invoke, visiting);
+            }
+
+            return false;
+        }
+        finally
+        {
+            visiting.Remove(typeParameter);
+        }
+    }
+
+    /// <summary>
+    /// <c>static void Zero&lt;T&gt;(ref T state, RefAction&lt;T&gt; body)</c>: the signature never takes or returns a
+    /// <typeparamref name="T"/> by value, so the method can only reach the caller's value through a reference.
+    /// </summary>
+    private bool UsedOnlyByReference(ITypeParameterSymbol typeParameter, IMethodSymbol method, HashSet<ITypeParameterSymbol> visiting)
+    {
+        if (!method.ReturnsVoid && Mentions(method.ReturnType, typeParameter, depth: 0))
+        {
+            return false;
+        }
+
+        foreach (var parameter in method.Parameters)
+        {
+            if (SymbolEqualityComparer.Default.Equals(parameter.Type, typeParameter))
+            {
+                if (parameter.RefKind == RefKind.None)
+                {
+                    return false;
+                }
+            }
+            else if (Mentions(parameter.Type, typeParameter, depth: 0) && !OnlyInMoveSafePositions(parameter.Type, typeParameter, visiting, depth: 0))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether every occurrence of <paramref name="typeParameter"/> in <paramref name="type"/> is a type argument for a move-safe type parameter.</summary>
+    private bool OnlyInMoveSafePositions(ITypeSymbol type, ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting, int depth)
+    {
+        if (depth > 8 || type is not INamedTypeSymbol named)
+        {
+            return false; // arrays, pointers: their elements can be copied out freely
+        }
+
+        for (var current = named; current is not null; current = current.ContainingType)
+        {
+            var arguments = current.TypeArguments;
+            var parameters = current.TypeParameters;
+            for (var i = 0; i < arguments.Length && i < parameters.Length; i++)
+            {
+                var argument = arguments[i];
+                if (SymbolEqualityComparer.Default.Equals(argument, typeParameter))
+                {
+                    if (!ComputeMoveSafe(parameters[i], visiting))
+                    {
+                        return false;
+                    }
+                }
+                else if (Mentions(argument, typeParameter, depth + 1) && !OnlyInMoveSafePositions(argument, typeParameter, visiting, depth + 1))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol typeParameter, int depth)
+    {
+        if (depth > 8)
+        {
+            return true;
+        }
+
+        switch (type)
+        {
+            case ITypeParameterSymbol other:
+                return SymbolEqualityComparer.Default.Equals(other, typeParameter);
+            case IArrayTypeSymbol array:
+                return Mentions(array.ElementType, typeParameter, depth + 1);
+            case IPointerTypeSymbol pointer:
+                return Mentions(pointer.PointedAtType, typeParameter, depth + 1);
+            case INamedTypeSymbol named:
+                for (var current = named; current is not null; current = current.ContainingType)
+                {
+                    foreach (var argument in current.TypeArguments)
+                    {
+                        if (Mentions(argument, typeParameter, depth + 1))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Fields, parameters, and the Own helper
     // ---------------------------------------------------------------------------------------------
 
@@ -707,4 +992,7 @@ internal static class PatinaNames
     public const string Owns = "OwnsAttribute";
     public const string Releases = "ReleasesAttribute";
     public const string OwnsWhen = "OwnsWhenAttribute";
+    public const string AllocatedFrom = "AllocatedFromAttribute";
+    public const string InvalidatesBorrows = "InvalidatesBorrowsAttribute";
+    public const string MoveSafe = "MoveSafeAttribute";
 }

@@ -133,6 +133,8 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[OwnsWhen(bool)]` | Try-patterns: ownership moves only when the method returns that value |
 | `[Releases]` | Custom release methods and pools (`Close()`, `pool.Put(buffer)`) |
 | `[Owned]` | Track a type that isn't disposable, or a library type |
+| `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
+| `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
 | `Own.Move`, `Take`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 **[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
@@ -160,7 +162,7 @@ catch double returns at run time. **[Patina.Runtime →](src/Patina.Runtime)**
 
 ## Rules and configuration
 
-Patina reports 23 rules (PAT001–PAT024, PAT900); most have code fixes with Fix All.
+Patina reports 25 rules (PAT001–PAT026, PAT900); most have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini

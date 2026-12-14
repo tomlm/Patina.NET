@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -33,7 +34,15 @@ public class ManifestTests
             var type = lastDot > 2
                 ? DocumentationCommentId.GetFirstSymbolForDeclarationId("T:" + entry.Id.Substring(2, lastDot - 2), compilation) as INamedTypeSymbol
                 : null;
-            if (entry.Id.StartsWith("M:") && type is not null && type.GetMembers(entry.Id.Substring(lastDot + 1)).OfType<IMethodSymbol>().Any())
+            // A generic method's name ends with its arity (``1).
+            var name = lastDot > 2 ? entry.Id.Substring(lastDot + 1) : "";
+            var arity = name.IndexOf("``", StringComparison.Ordinal);
+            if (arity > 0)
+            {
+                name = name.Substring(0, arity);
+            }
+
+            if (entry.Id.StartsWith("M:") && type is not null && type.GetMembers(name).OfType<IMethodSymbol>().Any())
             {
                 continue;
             }

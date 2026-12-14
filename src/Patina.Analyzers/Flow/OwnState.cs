@@ -7,7 +7,7 @@ namespace Patina.Analyzers.Flow;
 /// "maybe moved" (<c>Live | Moved</c>) or "maybe released" (<c>Live | Released</c>).
 /// </summary>
 [Flags]
-internal enum OwnState : byte
+internal enum OwnState : ushort
 {
     None = 0,
 
@@ -37,6 +37,18 @@ internal enum OwnState : byte
     /// borrow, usable but not to be released or handed to another owner.
     /// </summary>
     Lent = 128,
+
+    /// <summary>
+    /// On a view: its owner was reset by an <c>[InvalidatesBorrows]</c> method (an arena's <c>Reset()</c>). The owner
+    /// lives on, but the memory the view points into does not.
+    /// </summary>
+    Invalidated = 256,
+
+    /// <summary>
+    /// On an allocator: a value allocated from it (<c>[return: AllocatedFrom]</c>) was returned, stored, or handed to
+    /// another owner, so it may outlive the allocator (PAT025 when the allocator is then released).
+    /// </summary>
+    AllocationEscaped = 512,
 
     /// <summary>The states that make any further use an error.</summary>
     Dead = Moved | Released,
@@ -71,7 +83,8 @@ internal sealed class FlowState
 
     /// <summary>
     /// For a view variable (a span or memory into an owned buffer): the owner's index plus one; 0 when it views
-    /// nothing tracked, <see cref="UnknownPool"/> when paths disagree. Same flat lattice as pool keys.
+    /// nothing tracked, <see cref="UnknownPool"/> when paths disagree. Same flat lattice as pool keys. For an owned
+    /// variable holding a value allocated from another (<c>[return: AllocatedFrom]</c>): the allocator's index plus one.
     /// </summary>
     public int GetLink(int variable) => _links[variable];
 

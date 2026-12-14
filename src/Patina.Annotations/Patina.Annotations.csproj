@@ -13,7 +13,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageId>Patina.Annotations</PackageId>
     <Title>Patina.Annotations</Title>
-    <Description>Ownership annotations for .NET ([Owned], [Owns], [Borrowed], [Releases], [OwnsWhen]) and the Own helper. Declare who owns disposables, pooled buffers, and native memory in your API. No dependencies; add Patina.NET to check them at compile time.</Description>
+    <Description>Ownership annotations for .NET ([Owned], [Owns], [Borrowed], [Releases], [OwnsWhen], [AllocatedFrom], [InvalidatesBorrows], [MoveSafe]) and the Own helper. Declare who owns disposables, pooled buffers, and native memory in your API. No dependencies; add Patina.NET to check them at compile time.</Description>
     <PackageTags>ownership;idisposable;dispose;annotations;contracts;borrow-checker</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
