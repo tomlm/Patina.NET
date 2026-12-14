@@ -54,6 +54,12 @@ internal enum FlowEventKind : byte
 
     /// <summary>An owner is released while a view into it has escaped; the variable is the owner, the detail the view.</summary>
     ViewOutlivesOwner,
+
+    /// <summary>
+    /// An allocator is released while a value allocated from it is still live, or after one escaped (reported where
+    /// it escaped); the variable is the allocator, the detail describes the allocation.
+    /// </summary>
+    AllocationOutlivesAllocator,
 }
 
 [Flags]

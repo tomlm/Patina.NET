@@ -112,6 +112,29 @@ Memory<byte> Payload()
 
 Plain `new byte[n]` arrays, `stackalloc`, and spans over them need nothing: the GC (or the stack) frees them.
 
+An `[InvalidatesBorrows]` method (an arena's `Reset()`) invalidates every view into its receiver without releasing
+it: using one afterwards is PAT002/PAT003 ("which was reset").
+
+### Allocators
+
+A value returned by an `[AllocatedFrom]` method (a pool's `New()`) is owned, and linked to the allocator it was
+allocated from when this method owns that allocator. The allocator must outlive it:
+
+```csharp
+var pool  = new Pool<int>(4);
+var lease = pool.New();
+pool.Dispose();                         // PAT025: 'pool' is released while 'lease', allocated from it, is still live
+
+Lease<int> Make()
+{
+    using var pool = new Pool<int>(4);
+    return pool.New();                  // PAT025: returned, and 'pool' is disposed as the method returns
+}
+```
+
+An allocator that is a parameter, field, or static outlives the call and is not judged. See
+[Annotations](Annotations.md#allocators).
+
 ### Native memory
 
 ```csharp

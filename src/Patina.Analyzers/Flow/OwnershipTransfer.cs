@@ -62,6 +62,12 @@ internal sealed class OwnershipTransfer
     /// <summary>For the PAT021 message: the escaped view expression per owner.</summary>
     private readonly Dictionary<int, string> _escapedViews = new();
 
+    /// <summary>For PAT025: per allocator, where values allocated from it escaped, and how to describe each.</summary>
+    private readonly Dictionary<int, List<(Location Location, string Description)>> _escapedAllocations = new();
+
+    /// <summary>Whether any variable was ever linked to an allocator: until then, allocation bookkeeping is skipped.</summary>
+    private bool _hasAllocations;
+
     /// <summary>The owner each variable was last lent to (an <c>[Owns]</c> member or collection of this object).</summary>
     private readonly Dictionary<int, ISymbol> _lentTo = new();
 
@@ -213,6 +219,12 @@ internal sealed class OwnershipTransfer
             Visit(child, role);
         }
 
+        if (operation is IInvocationOperation { Instance: { } allocatorInstance } allocation
+            && _context.Model.GetMethodOwnership(allocation.TargetMethod, _context.Tracking).AllocatedFromReceiver)
+        {
+            OnAllocation(allocation, allocatorInstance, role);
+        }
+
         switch (operation)
         {
             case ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation
@@ -268,6 +280,12 @@ internal sealed class OwnershipTransfer
             if (taken && (before & OwnState.Live) != 0 && !_context.IsUsingVariable(variable))
             {
                 _state[variable] = (before & ~OwnState.Live) | OwnState.Escaped;
+
+                // A value allocated from an allocator here goes with the lambda: if it escapes, so does the value (PAT025).
+                if (_state.GetLink(variable) > 0)
+                {
+                    (borrowed ??= new List<int>()).Add(variable);
+                }
             }
             else if (!taken || _context.IsUsingVariable(variable))
             {
@@ -304,6 +322,12 @@ internal sealed class OwnershipTransfer
                     {
                         _state[owner] |= OwnState.ViewEscaped;
                         _escapedViews[owner] = "a lambda that captured it";
+                    }
+
+                    if (_state.GetLink(owner) > 0 && (_state[owner] & (OwnState.Live | OwnState.Escaped)) != 0)
+                    {
+                        var name = _context.GetVariable(owner).Name;
+                        MarkAllocationEscape(_state.GetLink(owner) - 1, value.Syntax.GetLocation(), $"'{name}', allocated from it, is captured by a lambda that escapes (returned, stored, or run later)");
                     }
                 }
 
@@ -525,10 +549,22 @@ internal sealed class OwnershipTransfer
             }
         }
 
+        // A value allocated from an allocator of this method, handed somewhere that may outlive the allocator.
+        if (_state.GetLink(variable) is var allocator && allocator > 0 && (before & OwnState.Live) != 0
+            && AllocationEscapes(action, consumer, child, role))
+        {
+            MarkAllocationEscape(allocator - 1, location, $"'{symbol.Name}', allocated from it, has escaped (returned, stored, or handed to another owner)");
+        }
+
         InvalidateViews(variable, action, location, before);
         if (action == Action.Use)
         {
             TrackDirectViewEscape(variable, reference, role);
+            if (consumer is IInvocationOperation reset && reset.Instance == child
+                && _context.Model.GetMethodOwnership(reset.TargetMethod, _context.Tracking).InvalidatesBorrows)
+            {
+                ResetViews(variable);
+            }
         }
 
         switch (action)
@@ -650,6 +686,7 @@ internal sealed class OwnershipTransfer
             case Action.OutOwned:
                 _state[variable] = OwnState.Live;
                 _state.SetPool(variable, 0);
+                _state.SetLink(variable, 0);
                 break;
         }
     }
@@ -687,7 +724,7 @@ internal sealed class OwnershipTransfer
             case Action.Take:
             case Action.Escape:
             case Action.StoreEscape:
-                _state[view] = (before & OwnState.Dead) | OwnState.Escaped;
+                _state[view] = (before & (OwnState.Dead | OwnState.Invalidated)) | OwnState.Escaped;
                 break;
             case Action.OutWrite:
                 _state[view] = OwnState.Unassigned;
@@ -707,6 +744,8 @@ internal sealed class OwnershipTransfer
             _events.Add(FlowEventKind.ViewOutlivesOwner, _context.GetVariable(owner), location, before,
                 _escapedViews.TryGetValue(owner, out var escaped) ? escaped : "a view into it");
         }
+
+        ReleaseAllocations(owner, action, location, before);
 
         OwnState? invalidated = action switch
         {
@@ -742,6 +781,179 @@ internal sealed class OwnershipTransfer
             {
                 _state.SetLink(view, 0);
             }
+        }
+    }
+
+    /// <summary>
+    /// An <c>[InvalidatesBorrows]</c> call (an arena's <c>Reset()</c>): every view into the owner is invalid now, but the
+    /// owner itself lives on.
+    /// </summary>
+    private void ResetViews(int owner)
+    {
+        for (var view = 0; view < _context.VariableCount; view++)
+        {
+            if (_context.IsView(view) && _state.GetLink(view) == owner + 1)
+            {
+                _state[view] = OwnState.Invalidated;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Allocations (PAT025)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The allocator behind an <c>[AllocatedFrom]</c> call: a variable this method owns and still holds. A parameter,
+    /// field, or static allocator outlives the call, so nothing allocated from it is judged.
+    /// </summary>
+    private int ResolveAllocator(IOperation instance)
+    {
+        var allocator = _context.Resolve(instance);
+        return allocator >= 0 && !_context.IsView(allocator) && !_context.IsMember(allocator) && (_state[allocator] & OwnState.Live) != 0
+            ? allocator
+            : -1;
+    }
+
+    /// <summary>
+    /// <c>return pool.New();</c>, <c>_lease = pool.New();</c>: an allocation handed somewhere that can outlive this method
+    /// straight away, with no variable in between. Assigned to a variable, it is linked to its allocator instead
+    /// (see <see cref="OnAssignment"/>).
+    /// </summary>
+    private void OnAllocation(IInvocationOperation allocation, IOperation instance, RootRole role)
+    {
+        var allocator = ResolveAllocator(instance);
+        if (allocator < 0)
+        {
+            return;
+        }
+
+        var consumer = OperationHelpers.GetConsumer(allocation, out var child);
+        _pendingOwner = null;
+        var action = consumer is null ? RootAction(role) : Classify(consumer, child, role, out _);
+        _pendingOwner = null;
+        if (AllocationEscapes(action, consumer, child, role))
+        {
+            MarkAllocationEscape(allocator, allocation.Syntax.GetLocation(), $"'{allocation.Syntax}', allocated from it, has escaped (returned, stored, or handed to another owner)");
+        }
+    }
+
+    /// <summary>
+    /// Whether an owned value goes somewhere that may outlive this method: returned, stored in a field, static, or
+    /// collection, handed to an <c>[Owns]</c> parameter or member, or handed off with <c>Own.Escape</c>. Moving it into
+    /// another local (also through <c>Own.Move</c>) keeps it here; anything Patina cannot follow is not judged.
+    /// </summary>
+    private bool AllocationEscapes(Action action, IOperation? consumer, IOperation child, RootRole role)
+    {
+        // Own.Move(x), Own.Take(ref x), Own.Claim(x): where the result goes decides.
+        for (var depth = 0; depth < 8; depth++)
+        {
+            if (consumer is not IArgumentOperation { Parent: IInvocationOperation helper }
+                || OwnershipModel.GetOwnHelper(helper.TargetMethod) is not (OwnHelper.Move or OwnHelper.Take or OwnHelper.Claim))
+            {
+                break;
+            }
+
+            consumer = OperationHelpers.GetConsumer(helper, out child);
+            _pendingOwner = null;
+            action = consumer is null ? RootAction(role) : Classify(consumer, child, role, out _);
+            _pendingOwner = null;
+        }
+
+        switch (action)
+        {
+            case Action.HandOff:
+            case Action.StoreEscape:
+            case Action.Lend:
+                return true;
+
+            case Action.Move:
+                // Handed to a wrapper (or other call) whose result stays in a local: followed no further.
+                return !(consumer is IArgumentOperation { Parent: { } call } && ResultStaysLocal(call));
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool ResultStaysLocal(IOperation call)
+        => OperationHelpers.GetConsumer(call, out var child) switch
+        {
+            ISimpleAssignmentOperation assignment when assignment.Value == child => OperationHelpers.Unwrap(assignment.Target) is ILocalReferenceOperation,
+            IFlowCaptureOperation => true, // using (new Wrapper(x)) { } and other compiler-managed temporaries
+            _ => false,
+        };
+
+    /// <summary>A value allocated from <paramref name="allocator"/> escaped: releasing the allocator afterwards is PAT025, reported here.</summary>
+    private void MarkAllocationEscape(int allocator, Location location, string description)
+    {
+        if (allocator < 0 || allocator >= _context.VariableCount || (_state[allocator] & OwnState.Live) == 0)
+        {
+            return;
+        }
+
+        _hasAllocations = true;
+        _state[allocator] |= OwnState.AllocationEscaped;
+        if (!_escapedAllocations.TryGetValue(allocator, out var escapes))
+        {
+            _escapedAllocations[allocator] = escapes = new List<(Location, string)>();
+        }
+
+        foreach (var escape in escapes)
+        {
+            if (escape.Location.Equals(location))
+            {
+                return;
+            }
+        }
+
+        escapes.Add((location, description));
+    }
+
+    /// <summary>
+    /// The allocator is released: any value allocated from it that is still live, or that escaped, now points into
+    /// freed memory (PAT025). Moved or lost track of, the allocator lives on elsewhere: stop judging its allocations.
+    /// </summary>
+    private void ReleaseAllocations(int allocator, Action action, Location location, OwnState before)
+    {
+        var released = action == Action.Release;
+        if (!released && action is not (Action.Move or Action.ImplicitMove or Action.HandOff or Action.Take
+                or Action.Escape or Action.StoreEscape or Action.OutWrite))
+        {
+            return;
+        }
+
+        if (!_hasAllocations)
+        {
+            return;
+        }
+
+        var symbol = _context.GetVariable(allocator);
+        if (released && (before & OwnState.AllocationEscaped) != 0 && _events is not null
+            && _escapedAllocations.TryGetValue(allocator, out var escapes))
+        {
+            foreach (var (escapeLocation, description) in escapes)
+            {
+                _events.Add(FlowEventKind.AllocationOutlivesAllocator, symbol, escapeLocation, before, description);
+            }
+        }
+
+        for (var allocation = 0; allocation < _context.VariableCount; allocation++)
+        {
+            if (allocation == allocator || _context.IsView(allocation) || _state.GetLink(allocation) != allocator + 1)
+            {
+                continue;
+            }
+
+            var state = _state[allocation];
+            if (released && (state & OwnState.Live) != 0 && _events is not null)
+            {
+                var name = _context.GetVariable(allocation).Name;
+                _events.Add(FlowEventKind.AllocationOutlivesAllocator, symbol, location, state,
+                    state == OwnState.Live ? $"'{name}', allocated from it, is still live" : $"'{name}', allocated from it, may still be live");
+            }
+
+            _state.SetLink(allocation, 0);
         }
     }
 
@@ -964,6 +1176,7 @@ internal sealed class OwnershipTransfer
         }
 
         var before = _state[variable];
+        UnlinkAllocations(variable);
         if ((before & OwnState.Live) != 0 && _events is not null)
         {
             var symbol = _context.GetVariable(variable);
@@ -980,20 +1193,74 @@ internal sealed class OwnershipTransfer
 
         var value = OperationHelpers.Unwrap(assignment.Value);
         var pool = 0;
+        var link = 0;
         var owned = false;
         if (_context.ClassifyProducer(value) != ReturnOwnership.Borrowed)
         {
             owned = true;
             pool = value is IInvocationOperation producer ? _context.GetPoolKey(producer) : FlowState.UnknownPool;
+            link = AllocatorLink(value);
         }
         else if (value is not null && _ownedTemporaries.TryGetValue(value, out var source))
         {
             owned = true;
             pool = source >= 0 ? _state.GetPool(source) : FlowState.UnknownPool;
+            link = source >= 0 && !_context.IsView(source) ? _state.GetLink(source) : 0;
         }
 
         _state[variable] = owned ? OwnState.Live : OwnState.Unassigned;
         _state.SetPool(variable, pool);
+        _state.SetLink(variable, link);
+    }
+
+    /// <summary>
+    /// For a value produced by <c>allocator.New()</c> (an <c>[AllocatedFrom]</c> method, also through <c>Own.Move</c>) on an
+    /// allocator this method owns: the allocator's index plus one; otherwise 0.
+    /// </summary>
+    private int AllocatorLink(IOperation? value)
+    {
+        for (var depth = 0; depth < 8; depth++)
+        {
+            if (OperationHelpers.Unwrap(value) is not IInvocationOperation invocation)
+            {
+                return 0;
+            }
+
+            if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) == OwnHelper.Move && invocation.Arguments.Length == 1)
+            {
+                value = invocation.Arguments[0].Value;
+                continue;
+            }
+
+            if (invocation.Instance is { } instance
+                && _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).AllocatedFromReceiver
+                && ResolveAllocator(instance) is var allocator && allocator >= 0)
+            {
+                _hasAllocations = true;
+                return allocator + 1;
+            }
+
+            return 0;
+        }
+
+        return 0;
+    }
+
+    /// <summary>The variable gets a new value: what was allocated from its old one is no longer judged against it.</summary>
+    private void UnlinkAllocations(int allocator)
+    {
+        if (!_hasAllocations)
+        {
+            return;
+        }
+
+        for (var allocation = 0; allocation < _context.VariableCount; allocation++)
+        {
+            if (allocation != allocator && !_context.IsView(allocation) && _state.GetLink(allocation) == allocator + 1)
+            {
+                _state.SetLink(allocation, 0);
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------

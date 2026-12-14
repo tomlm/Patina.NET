@@ -27,6 +27,9 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Releases]` | method | Calling it releases the receiver (`Close()`, `Shutdown()`) |
 | `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
 | `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns) |
+| `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
+| `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
+| `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
 
 ## Passing ownership to another object
 
@@ -127,6 +130,64 @@ sealed class Connection : IDisposable
 }
 ```
 
+## Allocators
+
+An allocator hands out values that live in memory it owns: a pool's slots, an arena's chunks. Two attributes
+describe one:
+
+```csharp
+[Owned]
+public struct Pool<T> : IDisposable
+{
+    [return: AllocatedFrom] public Lease<T> New() { ... }   // owned by the caller, allocated from this pool
+    public void Dispose() { ... }                           // frees every slot
+}
+
+[Owned]
+public struct Arena : IDisposable
+{
+    public Span<T> NewArray<T>(int count) { ... }           // a view into the arena (already tracked as one)
+    [InvalidatesBorrows] public void Reset() { ... }        // frees every allocation, keeps the arena
+    public void Dispose() { ... }
+}
+```
+
+A value from an `[AllocatedFrom]` method is linked to the allocator it came from, when this method owns that
+allocator. Releasing the allocator while the value is live, or after the value was returned, stored, or handed to
+another owner, is PAT025. `using` declarations are disposed in reverse order, so declaring the allocator first is
+always right:
+
+```csharp
+using var pool = new Pool<int>(4);
+using var lease = pool.New();          // disposed before 'pool'
+
+var other = new Pool<int>(4);
+var early = other.New();
+other.Dispose();                       // PAT025: 'other' is released while 'early', allocated from it, is still live
+```
+
+A span from `arena.NewArray<int>(8)` is a view into `arena`. After `arena.Reset()` the arena is still usable, but
+using the span is PAT002 ("'values' points into 'arena', which was reset"), or PAT003 when the reset happens on
+some paths.
+
+## Move-only types and generics
+
+An `[Owned]` type is move-only: a copy would be a second owner. Generic code assumes it may copy its type
+parameters freely (`List<T>` copies elements when it grows, LINQ copies values into iterators), so using an
+`[Owned]` type as a type argument is PAT026, unless the type parameter is `[MoveSafe]`:
+
+```csharp
+public sealed class MoveList<[MoveSafe] T> { ... }  // moves elements on growth, never duplicates one
+
+var a = new List<Lease<int>>();      // PAT026: List<T> may copy its T
+var b = new MoveList<Lease<int>>();  // fine
+var c = new List<int>();             // fine: int is copyable
+```
+
+Generic methods and delegate types that take the type parameter only by reference (`ref`, `in`, `out`), and
+`Span<T>`/`ReadOnlySpan<T>`, never copy on their own and are accepted as they are. For a library generic, add
+`movesafe=true` to its manifest entry (see [Manifest](Manifest.md)).
+
 ## Generated `Dispose`
 
 `[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
@@ -137,11 +198,11 @@ sealed class Connection : IDisposable
 ```csharp
 public static class Own
 {
-    public static T Move<T>(T value);                 // move to a new owner; the source is dead afterward
-    public static T Take<T>(ref T? location);         // move that also clears the source (null, or default for a struct)
-    public static T Escape<T>(T value);               // move to an owner Patina can't see; the source is dead afterward
-    public static T Claim<T>(T value);                // take ownership from an API that doesn't declare it
-    public static void Forget<T>(T value);            // deliberate leak: still usable, never released
+    public static T Move<[MoveSafe] T>(T value);                 // move to a new owner; the source is dead afterward
+    public static T Take<[MoveSafe] T>(ref T? location);         // move that also clears the source (null, or default for a struct)
+    public static T Escape<[MoveSafe] T>(T value);               // move to an owner Patina can't see; the source is dead afterward
+    public static T Claim<[MoveSafe] T>(T value);                // take ownership from an API that doesn't declare it
+    public static void Forget<[MoveSafe] T>(T value);            // deliberate leak: still usable, never released
 }
 ```
 

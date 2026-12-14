@@ -44,6 +44,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT021_ViewOutlivesOwner,
         Descriptors.PAT023_StoredValueGivenAway,
         Descriptors.PAT024_OwnedStructCopiedToBorrower,
+        Descriptors.PAT025_AllocationOutlivesAllocator,
+        Descriptors.PAT026_OwnedTypeInCopyingGeneric,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -79,6 +81,12 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             OperationKind.Argument);
         context.RegisterOperationAction(
             operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.Invocation);
+        context.RegisterSyntaxNodeAction(
+            syntaxContext => MoveSafeRules.AnalyzeGenericName(syntaxContext, model),
+            Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
+        context.RegisterOperationAction(
+            operationContext => MoveSafeRules.AnalyzeInvocation(operationContext, model),
             OperationKind.Invocation);
     }
 

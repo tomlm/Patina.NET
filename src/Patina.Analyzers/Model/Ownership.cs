@@ -72,8 +72,12 @@ internal sealed class MethodOwnership
         bool returnIsAwaited,
         bool releasesReceiver,
         ImmutableArray<ParameterOwnership> parameters,
-        bool returnDeclaredBorrowed = false)
+        bool returnDeclaredBorrowed = false,
+        bool allocatedFromReceiver = false,
+        bool invalidatesBorrows = false)
     {
+        AllocatedFromReceiver = allocatedFromReceiver;
+        InvalidatesBorrows = invalidatesBorrows;
         Returns = returns;
         ReturnIsAwaited = returnIsAwaited;
         ReleasesReceiver = releasesReceiver;
@@ -86,6 +90,18 @@ internal sealed class MethodOwnership
     /// manifest <c>returns=borrowed</c>), not merely by convention. Claiming such a value contradicts the API (PAT018).
     /// </summary>
     public bool ReturnDeclaredBorrowed { get; }
+
+    /// <summary>
+    /// The return is <c>[AllocatedFrom]</c>: the caller owns a value allocated from the receiver, which must outlive
+    /// it (PAT025).
+    /// </summary>
+    public bool AllocatedFromReceiver { get; }
+
+    /// <summary>
+    /// The method is <c>[InvalidatesBorrows]</c>: every view into the receiver becomes invalid, but the receiver is
+    /// not released (an arena's <c>Reset()</c>).
+    /// </summary>
+    public bool InvalidatesBorrows { get; }
 
     /// <summary>Ownership of the returned value.</summary>
     public ReturnOwnership Returns { get; }

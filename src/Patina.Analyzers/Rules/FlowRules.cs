@@ -7,7 +7,7 @@ using Patina.Analyzers.Flow;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT001-PAT005, PAT009, PAT010, PAT012, PAT023: thin reporters over the shared <see cref="FlowEvents"/> of one
+/// PAT001-PAT005, PAT009, PAT010, PAT012, PAT021, PAT023, PAT025: thin reporters over the shared <see cref="FlowEvents"/> of one
 /// method body. Each event's state is the union over every path that reaches its location.
 /// </summary>
 internal static class FlowRules
@@ -107,16 +107,12 @@ internal static class FlowRules
                     break;
 
                 case FlowEventKind.ViewUse:
-                    var dead = state & OwnState.Dead;
+                    // Invalidated: the owner was reset by an [InvalidatesBorrows] method, which does not release it.
+                    var dead = state & (OwnState.Dead | OwnState.Invalidated);
                     if (dead != 0)
                     {
-                        var how = dead switch
-                        {
-                            OwnState.Moved => "moved",
-                            OwnState.Released => "released",
-                            _ => "moved or released",
-                        };
-                        var definiteView = (state & ~OwnState.Dead) == 0;
+                        var how = DescribeInvalidation(dead);
+                        var definiteView = (state & ~(OwnState.Dead | OwnState.Invalidated)) == 0;
                         Add(
                             definiteView ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
                             flowEvent.Location,
@@ -128,6 +124,10 @@ internal static class FlowRules
 
                 case FlowEventKind.ViewOutlivesOwner:
                     Add(Descriptors.PAT021_ViewOutlivesOwner, flowEvent.Location, name, flowEvent.Detail ?? "a view into it");
+                    break;
+
+                case FlowEventKind.AllocationOutlivesAllocator:
+                    Add(Descriptors.PAT025_AllocationOutlivesAllocator, flowEvent.Location, name, flowEvent.Detail ?? "a value allocated from it is still live");
                     break;
 
                 case FlowEventKind.ForgottenRelease:
@@ -157,6 +157,28 @@ internal static class FlowRules
                     break;
             }
         }
+    }
+
+    /// <summary>"moved", "released", "reset", or a combination of them, for a view's owner.</summary>
+    private static string DescribeInvalidation(OwnState dead)
+    {
+        var parts = new List<string>(3);
+        if ((dead & OwnState.Moved) != 0)
+        {
+            parts.Add("moved");
+        }
+
+        if ((dead & OwnState.Released) != 0)
+        {
+            parts.Add("released");
+        }
+
+        if ((dead & OwnState.Invalidated) != 0)
+        {
+            parts.Add("reset");
+        }
+
+        return string.Join(" or ", parts);
     }
 
     /// <summary>PAT002 when the variable is dead on every path to the use, PAT003 when on some.</summary>
