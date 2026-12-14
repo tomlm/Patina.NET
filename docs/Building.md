@@ -27,14 +27,16 @@ src/
   Patina.Generators/      incremental generator for Dispose/DisposeAsync
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
   Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
-  Patina.Runtime/         net8.0: ValueBuffer<T>, PooledBuffer<T>, PooledList<T> (the Patina.Runtime package)
+  Patina.Runtime/         net8.0: buffers, pools, arenas and owned arrays (the Patina.Runtime package)
+  Patina.Runtime.Native/  net8.0: NativePool<T>, NativeArena, NativeHeap, IAllocator (the Patina.Runtime.Native package)
   Patina.Cli/             the 'patina' command line (patina manifest), not packaged yet
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
   Patina.Corpus.Tests/        false-positive corpus: must stay at zero diagnostics
   Patina.Generators.Tests/    Verify snapshots, compile-and-run, diagnostics
   Patina.CodeFixes.Tests/     before/after for every fix, including Fix All
-  Patina.Runtime.Tests/       inline and pooled paths, growth, clear-on-return, debug guards
+  Patina.Runtime.Tests/       inline and pooled paths, growth, clear-on-return, pools, arenas, debug guards
+  Patina.Runtime.Native.Tests/  native pools, arenas and heap, and the analyzer over every allocator
   Patina.Cli.Tests/           manifest drafting from IL
 benchmarks/
   Patina.Benchmarks/          BenchmarkDotNet: raw ArrayPool idioms vs Patina.Runtime

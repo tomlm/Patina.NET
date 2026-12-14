@@ -103,7 +103,10 @@ dotnet_diagnostic.PAT010.severity = suggestion
 
 - [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): the attributes alone, for libraries that
   declare their ownership contract without making consumers run the analyzer.
-- [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): `ValueBuffer<T>`, `PooledBuffer<T>`, and
-  `PooledList<T>`, pooled buffers in one line, checked by these rules.
+- [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): a small allocation library checked by these rules:
+  buffers (`ValueBuffer<T>`, `OwnedBuffer<T>`, `PooledList<T>`), pools (`Pool<T>`, `InstancePool<T>`), arenas
+  (`Arena`) and owned arrays (`DisposingArray<T>`).
+- [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native
+  memory (`NativePool<T>`, `NativeArena`, `NativeHeap`, `IAllocator`).
 
 Full documentation, every rule with examples, and the design: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

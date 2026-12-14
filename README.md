@@ -58,7 +58,8 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, a `Dispose` generator, and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies) it lets a library declare its contract for consumers. |
-| **[Patina.Runtime](src/Patina.Runtime)** | Optional: `ValueBuffer<T>`, `PooledBuffer<T>`, and `PooledList<T>`, pooled buffers in one line, designed to be checked by Patina. |
+| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: buffers (`ValueBuffer<T>`, `OwnedBuffer<T>`, `PooledList<T>`), pools (`Pool<T>`, `InstancePool<T>`), arenas (`Arena`) and owned arrays (`DisposingArray<T>`). |
+| **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativePool<T>`, `NativeArena`, `NativeHeap`, and the low-level `IAllocator` layer. |
 
 ## 1. Patina.NET - Ownership analysis 
 
@@ -137,7 +138,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
 | `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031). Renamed in 1.4.1 from `[ConsumesThis]` / `[ReturnsThis]` |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
-| `Own.Move`, `Move(ref)`, `Take`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+| `Own.Move`, `Move(ref)`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 A fluent builder needs only its receiver contracts:
 
@@ -160,7 +161,7 @@ b.Url("y");                                             // PAT002: 'b' is used a
 
 `Own.Move(x)` moves a value out of a variable; `Own.Move(ref x)` also resets the variable to `default`, so dropping it
 afterwards (`x?.Dispose()` in a `finally`) is quiet, while any other use is still PAT002. `Own.Take(ref x)` moves out
-and leaves the variable empty and usable.
+and leaves the variable empty and usable, and `Own.Replace(ref _field, value)` stores a new value and disposes the old.
 
 **[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
 
@@ -169,21 +170,29 @@ things, and a library can ship its manifest in its package.
 
 ## 3. Patina.Runtime - Classes for high performance allocations
 
-Fast code avoids the GC by renting buffers, and every rental is a lifetime you manage by hand. Patina.Runtime replaces
-the stackalloc-or-rent and rent/try/finally/return idioms with three owned types the analyzer checks like any other:
+Fast code avoids the GC by renting buffers, pooling objects and allocating from arenas, and every one of those is a
+lifetime you manage by hand. Patina.Runtime replaces the stackalloc-or-rent and rent/try/finally/return idioms, and the
+hand-rolled pool, with owned types the analyzer checks like any other:
 
 ```csharp
 using var chars = new ValueBuffer<char>(utf8.Length);   // inline up to 512 bytes, rented above
 int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 
-using var buffer = new PooledBuffer<byte>(81920);       // exactly 81920 usable bytes; works across await
+using var buffer = OwnedBuffer<byte>.Rent(81920);       // exactly 81920 usable bytes; works across await
 while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
 
 using PooledList<int> ids = [1, 2, 3];                  // growable; growth returns the old array
+
+using var pool = new Pool<byte>(capacity: 64, slotLength: 4096);
+using var slot = pool.New();                            // a pooled OwnedBuffer<byte>; can't outlive the pool (PAT025)
+
+using var arena = new Arena();                          // values and objects freed all at once by Reset()
+Span<int> scratch = arena.NewArray<int>(256);
 ```
 
 Exact lengths, no manual returns, zero allocations on the fast path, NativeAOT and trim safe, and debug guards that
-catch double returns at run time. **[Patina.Runtime →](src/Patina.Runtime)**
+catch double returns at run time. Patina.Runtime.Native puts the same pools and arenas over native memory.
+**[Patina.Runtime →](src/Patina.Runtime)** · **[Patina.Runtime.Native →](src/Patina.Runtime.Native)**
 
 ## Rules and configuration
 
@@ -226,7 +235,8 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
-- [Patina.Runtime](src/Patina.Runtime): pooled buffers
+- [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays
+- [Patina.Runtime.Native](src/Patina.Runtime.Native): pools, arenas and a heap over native memory
 - [Design document](docs/Design%20Document.md): the full design, architecture, and open questions
 - [Building from source](docs/Building.md)
 
@@ -234,7 +244,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 
 - **`patina` CLI:** package [`patina manifest`](docs/Manifest.md) as a `dotnet tool`, and add `patina annotate`, which applies
   the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
-- **Phase 2, Patina.Runtime:** beyond the pooled buffers above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
+- **Phase 2, Patina.Runtime:** beyond the buffers, pools and arenas above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
 The full design is in the [design document](docs/Design%20Document.md).
 
