@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Pooled buffers that Patina checks with its existing rules: ValueBuffer<T>, PooledBuffer<T>, PooledList<T>.
+    A small allocation library that Patina checks with its existing rules: buffers (ValueBuffer<T>, OwnedBuffer<T>,
+    PooledList<T>), pools (Pool<T>, InstancePool<T>), arenas (Arena) and owned arrays (DisposingArray<T>), plus the
+    allocator interfaces (IArena, IBufferPool<T>, IInstancePool<T>) that Patina.Runtime.Native implements too.
     Separate package; Patina.NET does not depend on it. The Patina analyzer runs over this project too.
   -->
   <PropertyGroup>
@@ -14,8 +16,8 @@
     <IsPackable>true</IsPackable>
     <PackageId>Patina.Runtime</PackageId>
     <Title>Patina.Runtime</Title>
-    <Description>Pooled buffers checked by the Patina ownership analyzer: ValueBuffer&lt;T&gt; (inline or rented scratch space), PooledBuffer&lt;T&gt; (a storable ArrayPool rental) and PooledList&lt;T&gt; (a growable pooled list). One line with 'using var', no rent/try/finally/return.</Description>
-    <PackageTags>arraypool;pooling;buffers;span;ownership;idisposable;zero-allocation</PackageTags>
+    <Description>Allocation without the GC churn, checked by the Patina ownership analyzer: buffers (ValueBuffer&lt;T&gt; scratch space, OwnedBuffer&lt;T&gt; rented, pooled or GC-backed, PooledList&lt;T&gt;), pools (Pool&lt;T&gt; of buffers, InstancePool&lt;T&gt; of objects), arenas (Arena, freed all at once) and owned arrays (DisposingArray&lt;T&gt;). One line with 'using var', no rent/try/finally/return.</Description>
+    <PackageTags>arraypool;pooling;buffers;arena;object-pool;span;ownership;idisposable;zero-allocation</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
@@ -30,6 +32,8 @@
     <EmbeddedResource Include="ILLink.Substitutions.xml" LogicalName="ILLink.Substitutions.xml" />
     <None Include="build\Patina.Runtime.targets" Pack="true" PackagePath="build\;buildTransitive\" />
     <InternalsVisibleTo Include="Patina.Runtime.Tests" />
+    <!-- The generation table behind ArenaGeneration, which NativeArena moves on too, and PoolToken's slot. -->
+    <InternalsVisibleTo Include="Patina.Runtime.Native" />
   </ItemGroup>
 
 </Project>

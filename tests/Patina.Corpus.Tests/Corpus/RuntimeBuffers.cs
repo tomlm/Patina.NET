@@ -74,7 +74,7 @@ internal static class Rentals
 {
     public static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
     {
-        using var buffer = new PooledBuffer<byte>(81920);
+        using var buffer = OwnedBuffer<byte>.Rent(81920);
         long total = 0;
         int read;
         while ((read = await source.ReadAsync(buffer.Memory, cancellationToken).ConfigureAwait(false)) > 0)
@@ -87,9 +87,9 @@ internal static class Rentals
     }
 
     [return: Owned]
-    public static PooledBuffer<byte> ReadChunk(Stream stream, int size)
+    public static OwnedBuffer<byte> ReadChunk(Stream stream, int size)
     {
-        var chunk = new PooledBuffer<byte>(size);
+        var chunk = OwnedBuffer<byte>.Rent(size);
         try
         {
             stream.ReadExactly(chunk.Span);
@@ -107,7 +107,7 @@ internal static class Rentals
 /// <summary>A producer hands chunks to a consumer that owns them from then on.</summary>
 internal sealed class ChunkPipeline
 {
-    private readonly Channel<PooledBuffer<byte>> _channel = Channel.CreateUnbounded<PooledBuffer<byte>>();
+    private readonly Channel<OwnedBuffer<byte>> _channel = Channel.CreateUnbounded<OwnedBuffer<byte>>();
 
     public void Produce(Stream stream, int size)
     {
@@ -115,7 +115,7 @@ internal sealed class ChunkPipeline
         Enqueue(chunk);
     }
 
-    private void Enqueue([Owns] PooledBuffer<byte> chunk)
+    private void Enqueue([Owns] OwnedBuffer<byte> chunk)
     {
         if (!_channel.Writer.TryWrite(Own.Escape(chunk)))
         {
@@ -139,14 +139,14 @@ internal sealed class ChunkPipeline
 [Owned(AutoDispose = true)]
 internal sealed partial class LineReader
 {
-    [Owns] private PooledBuffer<char> _line;
+    [Owns] private OwnedBuffer<char> _line;
     [Owns] private PooledList<int> _breaks;
     private readonly TextReader _reader;
 
     public LineReader(TextReader reader, int maxLine)
     {
         _reader = reader;
-        _line = new PooledBuffer<char>(maxLine);
+        _line = OwnedBuffer<char>.Rent(maxLine);
         _breaks = new PooledList<int>(16);
     }
 
