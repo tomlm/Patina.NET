@@ -8,11 +8,11 @@ using Patina.Analyzers.Model;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// The receiver contracts <c>[ConsumesThis]</c> and <c>[ReturnsThis]</c>. PAT027: <c>[ConsumesThis]</c> where it cannot
-/// apply. PAT028: a <c>[ConsumesThis]</c> call on a receiver that is only borrowed. PAT029: a <c>[ReturnsThis]</c> method
-/// that does not return its receiver. PAT030: an override or implementation that breaks an inherited <c>[ReturnsThis]</c>.
+/// The receiver contracts <c>[Consuming]</c> and <c>[return: This]</c>. PAT027: <c>[Consuming]</c> where it cannot
+/// apply. PAT028: a <c>[Consuming]</c> call on a receiver that is only borrowed. PAT029: a <c>[return: This]</c> method
+/// that does not return its receiver. PAT030: an override or implementation that breaks an inherited <c>[return: This]</c>.
 /// PAT031: both attributes on one method. The moves themselves (use after consume, the obligation on <c>this</c> inside
-/// a <c>[ConsumesThis]</c> method) are judged by the dataflow.
+/// a <c>[Consuming]</c> method) are judged by the dataflow.
 /// </summary>
 internal static class ReceiverContractRules
 {
@@ -21,8 +21,8 @@ internal static class ReceiverContractRules
     {
         var method = (IMethodSymbol)context.Symbol;
         var attributes = method.GetAttributes();
-        var consumes = FindAttribute(attributes, PatinaNames.ConsumesThis);
-        var returns = FindAttribute(attributes, PatinaNames.ReturnsThis);
+        var consumes = FindAttribute(attributes, PatinaNames.Consuming);
+        var returns = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis);
         if (consumes is null && returns is null)
         {
             return;
@@ -31,7 +31,7 @@ internal static class ReceiverContractRules
         var location = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
         if (consumes is not null && returns is not null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT031_ConsumesThisAndReturnsThis, AttributeLocation(consumes, location), method.Name));
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT031_ConsumingAndReturnsThis, AttributeLocation(consumes, location), method.Name));
         }
         else if (consumes is not null)
         {
@@ -44,7 +44,7 @@ internal static class ReceiverContractRules
                         : null;
             if (reason is not null)
             {
-                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT027_InvalidConsumesThis, AttributeLocation(consumes, location), method.Name, reason));
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT027_InvalidConsuming, AttributeLocation(consumes, location), method.Name, reason));
             }
         }
 
@@ -65,7 +65,7 @@ internal static class ReceiverContractRules
     }
 
     /// <summary>
-    /// PAT029 (body) and PAT030: a return in a method that must return its receiver, by its own <c>[ReturnsThis]</c>
+    /// PAT029 (body) and PAT030: a return in a method that must return its receiver, by its own <c>[return: This]</c>
     /// or by one it overrides or implements. Abstract and interface methods have no returns to check.
     /// </summary>
     public static void AnalyzeReturn(OperationAnalysisContext context)
@@ -82,7 +82,7 @@ internal static class ReceiverContractRules
 
         var returned = operation.ReturnedValue is { } value ? Abbreviate(value.Syntax.ToString()) : "nothing";
         var location = operation.ReturnedValue?.Syntax.GetLocation() ?? operation.Syntax.GetLocation();
-        if (OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.ReturnsThis))
+        if (OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis))
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.PAT029_ReturnsThisViolated,
@@ -105,11 +105,11 @@ internal static class ReceiverContractRules
         }
     }
 
-    /// <summary>PAT028: a <c>[ConsumesThis]</c> call whose receiver is borrowed.</summary>
+    /// <summary>PAT028: a <c>[Consuming]</c> call whose receiver is borrowed.</summary>
     public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var invocation = (IInvocationOperation)context.Operation;
-        if (invocation.Instance is null || invocation.IsImplicit || !model.GetMethodOwnership(invocation.TargetMethod, tracking).ConsumesThis)
+        if (invocation.Instance is null || invocation.IsImplicit || !model.GetMethodOwnership(invocation.TargetMethod, tracking).Consuming)
         {
             return;
         }
@@ -134,7 +134,7 @@ internal static class ReceiverContractRules
         }
     }
 
-    /// <summary>Why the receiver (the root of a <c>[ReturnsThis]</c> chain, if <paramref name="through"/> is set) is a borrow; null when it is owned.</summary>
+    /// <summary>Why the receiver (the root of a <c>[return: This]</c> chain, if <paramref name="through"/> is set) is a borrow; null when it is owned.</summary>
     private static string? DescribeBorrow(IOperation? receiver, string? through, ISymbol containing)
     {
         switch (receiver)
@@ -172,9 +172,9 @@ internal static class ReceiverContractRules
                     return ChainBorrow(through, "this");
                 }
 
-                return containing is IMethodSymbol method && OwnershipModel.IsConsumesThis(method)
+                return containing is IMethodSymbol method && OwnershipModel.IsConsuming(method)
                     ? null
-                    : $"'this' is only borrowed in '{containing.Name}'; mark '{containing.Name}' [ConsumesThis] to take ownership of its receiver";
+                    : $"'this' is only borrowed in '{containing.Name}'; mark '{containing.Name}' [Consuming] to take ownership of its receiver";
 
             default:
                 return null; // a temporary: new, a call's result, Own.Move/Take
@@ -182,7 +182,7 @@ internal static class ReceiverContractRules
     }
 
     private static string ChainBorrow(string method, string root)
-        => $"'{method}' returns its receiver ([ReturnsThis]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Move({root})";
+        => $"'{method}' returns its receiver ([return: This]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Move({root})";
 
     private static string RefKindName(RefKind kind)
         => kind switch

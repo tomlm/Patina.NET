@@ -47,11 +47,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT024_OwnedStructCopiedToBorrower,
         Descriptors.PAT025_AllocationOutlivesAllocator,
         Descriptors.PAT026_OwnedTypeInCopyingGeneric,
-        Descriptors.PAT027_InvalidConsumesThis,
+        Descriptors.PAT027_InvalidConsuming,
         Descriptors.PAT028_ConsumedReceiverIsBorrowed,
         Descriptors.PAT029_ReturnsThisViolated,
         Descriptors.PAT030_ReturnsThisNotSatisfied,
-        Descriptors.PAT031_ConsumesThisAndReturnsThis,
+        Descriptors.PAT031_ConsumingAndReturnsThis,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -164,8 +164,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             tracker?.RecordFacts(method, root, tracking);
             var isEntry = tracker is not null && tracker.IsEntry(method);
 
-            // A [ConsumesThis] method owns its receiver, and with it the receiver's [Owns] members.
-            var consumesThis = OwnershipModel.IsConsumesThis(method) && !OwnershipModel.IsReturnsThis(method) && model.IsTracked(type, tracking);
+            // A [Consuming] method owns its receiver, and with it the receiver's [Owns] members.
+            var consumesThis = OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsThis(method) && model.IsTracked(type, tracking);
 
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
             if (!isEntry && !consumesThis && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))

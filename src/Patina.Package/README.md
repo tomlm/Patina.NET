@@ -74,7 +74,7 @@ public sealed partial class Session            // Dispose is generated from the 
 }
 ```
 
-`[ConsumesThis]` marks a method that takes ownership of its receiver (`Build()`), and `[ReturnsThis]` a fluent method
+`[Consuming]` marks a method that takes ownership of its receiver (`Build()`), and `[return: This]` a fluent method
 whose result carries the receiver's ownership, so `new RequestBuilder().Url("x").Build()` checks with no other
 annotations. `Own.Move`, the clearing `Own.Move(ref x)`, `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
 hand-offs explicit where a signature can't.

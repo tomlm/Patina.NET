@@ -8,8 +8,8 @@ using static Patina.Analyzers.Tests.Rules.Builders;
 namespace Patina.Analyzers.Tests.Rules;
 
 /// <summary>
-/// Receiver contracts: a fluent builder whose <c>[ReturnsThis]</c> setters return the receiver and whose
-/// <c>[ConsumesThis]</c> <c>Build()</c> takes it, plus an owned struct with a consuming <c>Complete()</c>.
+/// Receiver contracts: a fluent builder whose <c>[return: This]</c> setters return the receiver and whose
+/// <c>[Consuming]</c> <c>Build()</c> takes it, plus an owned struct with a consuming <c>Complete()</c>.
 /// </summary>
 internal static class Builders
 {
@@ -28,17 +28,17 @@ internal static class Builders
             private string _url = "";
             private int _body;
 
-            [ReturnsThis]
+            [return: This]
             public RequestBuilder Url(string url) { _url = url; return this; }
 
-            [ReturnsThis]
+            [return: This]
             public RequestBuilder Body(int body)
             {
                 _body = body;
                 return this;
             }
 
-            [ConsumesThis]
+            [Consuming]
             public Request Build()
             {
                 var request = new Request(_url, _body);
@@ -54,7 +54,7 @@ internal static class Builders
         {
             public readonly void Touch() { }
 
-            [ConsumesThis]
+            [Consuming]
             public void Complete() => Dispose();
 
             public void Dispose() { }
@@ -62,7 +62,7 @@ internal static class Builders
         """;
 }
 
-public class ConsumesThisCallSiteTests
+public class ConsumingCallSiteTests
 {
     [Fact]
     public Task Fluent_Chain_On_A_Temporary_Is_Clean() => VerifyAnalyzerAsync(Builders.Members("""
@@ -185,7 +185,7 @@ public class ConsumesThisCallSiteTests
             """),
         Diagnostic("PAT028").WithLocation(0).WithArguments(
             "Build",
-            "'Url' returns its receiver ([ReturnsThis]), so its result is a borrow of 'b'; consume 'b' itself, or start the chain from Own.Move(b)"),
+            "'Url' returns its receiver ([return: This]), so its result is a borrow of 'b'; consume 'b' itself, or start the chain from Own.Move(b)"),
         Diagnostic("PAT001").WithLocation(1).WithArguments("b"));
 
     [Fact]
@@ -193,10 +193,10 @@ public class ConsumesThisCallSiteTests
         [Owned]
         sealed class Job : IDisposable
         {
-            [ConsumesThis]
+            [Consuming]
             public void Finish() => Dispose();
 
-            [ConsumesThis]
+            [Consuming]
             public void Retire() => Finish();
 
             public void Cancel() => {|PAT028:Finish|}();
@@ -206,7 +206,7 @@ public class ConsumesThisCallSiteTests
         """));
 }
 
-public class ConsumesThisBodyTests
+public class ConsumingBodyTests
 {
     [Fact]
     public Task This_Must_Be_Released_Moved_Or_Emptied() => VerifyAnalyzerAsync(Code.Members("""
@@ -215,19 +215,19 @@ public class ConsumesThisBodyTests
         {
             private int _id;
 
-            [ConsumesThis]
+            [Consuming]
             public void Close() => Dispose();
 
-            [ConsumesThis]
+            [Consuming]
             public Connection Handover() => this;
 
-            [ConsumesThis]
+            [Consuming]
             public void HandOff() => Keep(this);
 
-            [ConsumesThis]
+            [Consuming]
             public int {|PAT001:Leak|}() => _id;
 
-            [ConsumesThis]
+            [Consuming]
             public int UseAfterRelease()
             {
                 Dispose();
@@ -246,7 +246,7 @@ public class ConsumesThisBodyTests
             [Owned]
             sealed class Connection : IDisposable
             {
-                [ConsumesThis]
+                [Consuming]
                 public void {|#0:Leak|}() { }
 
                 public void Dispose() { }
@@ -261,13 +261,13 @@ public class ConsumesThisBodyTests
         {
             [Owns] private Stream? _stream;
 
-            [ConsumesThis]
+            [Consuming]
             public Stream? TakeStream() => Own.Take(ref _stream);
 
-            [ConsumesThis]
+            [Consuming]
             public void ReleaseStream() => _stream?.Dispose();
 
-            [ConsumesThis]
+            [Consuming]
             public int {|PAT001:Peek|}() => _stream!.ReadByte();
 
             public void Dispose() => _stream?.Dispose();
@@ -279,10 +279,10 @@ public class ConsumesThisBodyTests
         [Owned]
         struct Slot : IDisposable
         {
-            [ConsumesThis]
+            [Consuming]
             public void Complete() => Dispose();
 
-            [ConsumesThis]
+            [Consuming]
             public void {|PAT001:Forget|}() { }
 
             public void Dispose() { }
@@ -290,14 +290,14 @@ public class ConsumesThisBodyTests
         """));
 }
 
-public class PAT027_InvalidConsumesThisTests
+public class PAT027_InvalidConsumingTests
 {
     [Fact]
     public Task Static_And_Untracked_Types() => VerifyAnalyzerAsync(Code.Members("""
         [Owned]
         sealed class Tracked : IDisposable
         {
-            [{|PAT027:ConsumesThis|}]
+            [{|PAT027:Consuming|}]
             public static void Make() { }
 
             public void Dispose() { }
@@ -305,7 +305,7 @@ public class PAT027_InvalidConsumesThisTests
 
         sealed class Plain
         {
-            [{|#0:ConsumesThis|}]
+            [{|#0:Consuming|}]
             public void Build() { }
         }
         """),
@@ -318,33 +318,33 @@ public class PAT029_ReturnsThisTests
     public Task Body_Must_Return_This() => VerifyAnalyzerAsync(Code.Members("""
         sealed class Fluent
         {
-            [ReturnsThis]
+            [return: This]
             public Fluent Good() => this;
 
-            [ReturnsThis]
+            [return: This]
             public Fluent Branches(bool flag)
             {
                 if (flag) return this;
                 return (this);
             }
 
-            [ReturnsThis]
+            [return: This]
             public object AsBase() => this;
 
-            [ReturnsThis]
+            [return: This]
             public Fluent Other() => {|#0:new Fluent()|};
 
-            [ReturnsThis]
+            [return: This]
             public Fluent SomePath(bool flag)
             {
                 if (flag) return {|PAT029:new Fluent()|};
                 return this;
             }
 
-            [ReturnsThis]
+            [return: This]
             public Fluent Throws() => throw new InvalidOperationException();
 
-            [ReturnsThis]
+            [return: This]
             public Fluent LambdaReturnsAreNotChecked()
             {
                 Func<Fluent> make = () => new Fluent();
@@ -358,19 +358,19 @@ public class PAT029_ReturnsThisTests
     public Task Signature_Must_Return_The_Receiver() => VerifyAnalyzerAsync(Code.Members("""
         sealed class Fluent
         {
-            [ReturnsThis]
+            [return: This]
             public void {|PAT029:Void|}() { }
 
-            [ReturnsThis]
+            [return: This]
             public static Fluent {|PAT029:Static|}() => new Fluent();
 
-            [ReturnsThis]
+            [return: This]
             public string {|#0:Text|}() => {|PAT029:""|};
         }
 
         abstract class Builder<TSelf> where TSelf : Builder<TSelf>
         {
-            [ReturnsThis]
+            [return: This]
             public TSelf Step() => (TSelf)this;
         }
         """),
@@ -383,7 +383,7 @@ public class PAT030_ReturnsThisOverrideTests
     public Task Overrides_And_Implementations_Must_Satisfy_It() => VerifyAnalyzerAsync(Code.Members("""
         interface IFluent
         {
-            [ReturnsThis]
+            [return: This]
             IFluent Step();
         }
 
@@ -394,7 +394,7 @@ public class PAT030_ReturnsThisOverrideTests
 
         sealed class Marked : IFluent
         {
-            [ReturnsThis]
+            [return: This]
             public IFluent Step() => {|PAT029:new Marked()|};
         }
 
@@ -410,7 +410,7 @@ public class PAT030_ReturnsThisOverrideTests
 
         abstract class Base
         {
-            [ReturnsThis]
+            [return: This]
             public abstract Base Step();
         }
 
@@ -432,7 +432,7 @@ public class PAT030_ReturnsThisOverrideTests
         [Owned]
         interface IStep : IDisposable
         {
-            [ReturnsThis]
+            [return: This]
             IStep Next();
         }
 
@@ -452,18 +452,18 @@ public class PAT030_ReturnsThisOverrideTests
         """));
 }
 
-public class PAT031_ConsumesThisAndReturnsThisTests
+public class PAT031_ConsumingAndReturnsThisTests
 {
     [Fact]
     public Task Both_Attributes_Are_Reported() => VerifyAnalyzerAsync(Code.Members("""
         [Owned]
         sealed class Fluent : IDisposable
         {
-            [{|#0:ConsumesThis|}, ReturnsThis]
+            [{|#0:Consuming|}][return: This]
             public Fluent Both() => this;
 
-            [{|PAT031:ConsumesThis|}]
-            [ReturnsThis]
+            [{|PAT031:Consuming|}]
+            [return: This]
             public Fluent Separate() => this;
 
             public void Dispose() { }

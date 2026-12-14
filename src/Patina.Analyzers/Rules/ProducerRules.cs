@@ -156,10 +156,10 @@ internal static class ProducerRules
 
             // A temporary used once and dropped: File.OpenRead(p).CopyTo(target), File.OpenRead(p).Length.
             case IInvocationOperation invocation when invocation.Instance == child:
-                // Released or consumed ([ConsumesThis]) by the call, or carried on by a fluent call: a [ReturnsThis] result is
+                // Released or consumed ([Consuming]) by the call, or carried on by a fluent call: a [return: This] result is
                 // the owned temporary itself, and is judged where it goes in turn.
                 var callOwnership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
-                var releases = callOwnership.ReleasesReceiver || callOwnership.ConsumesThis || callOwnership.ReturnsThis;
+                var releases = callOwnership.ReleasesReceiver || callOwnership.Consuming || callOwnership.ReturnsThis;
                 var fluent = invocation.Type is { } returned && child.Type is { } receiver
                              && (SymbolEqualityComparer.Default.Equals(returned, receiver) || InheritsFrom(receiver, returned));
                 return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);

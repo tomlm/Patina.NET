@@ -85,12 +85,12 @@ internal sealed class FunctionContext
     public ISymbol GetVariable(int index) => _variables[index];
 
     /// <summary>
-    /// In a <c>[ConsumesThis]</c> method of a tracked type: the index of the variable standing for <c>this</c> (keyed by the
+    /// In a <c>[Consuming]</c> method of a tracked type: the index of the variable standing for <c>this</c> (keyed by the
     /// method symbol), which starts Live like an <c>[Owns]</c> parameter. -1 otherwise.
     /// </summary>
     public int ThisIndex { get; private set; } = -1;
 
-    /// <summary>The name to report for a tracked variable: <c>this</c> for the receiver of a <c>[ConsumesThis]</c> method.</summary>
+    /// <summary>The name to report for a tracked variable: <c>this</c> for the receiver of a <c>[Consuming]</c> method.</summary>
     public static string DisplayName(ISymbol variable) => variable is IMethodSymbol ? "this" : variable.Name;
 
     /// <summary>A boolean parameter whose tests are treated as constant true.</summary>
@@ -277,8 +277,8 @@ internal sealed class FunctionContext
         // Owned parameters start Live.
         if (Function is IMethodSymbol method)
         {
-            // In a [ConsumesThis] method the receiver is owned, like an [Owns] parameter. The method symbol stands for 'this'.
-            if (OwnershipModel.IsConsumesThis(method) && !OwnershipModel.IsReturnsThis(method) && Model.IsTracked(method.ContainingType, Tracking))
+            // In a [Consuming] method the receiver is owned, like an [Owns] parameter. The method symbol stands for 'this'.
+            if (OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsThis(method) && Model.IsTracked(method.ContainingType, Tracking))
             {
                 ThisIndex = _variables.Count;
                 AddVariable(method);
