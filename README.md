@@ -60,7 +60,7 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies) it lets a library declare its contract for consumers. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: `ValueBuffer<T>`, `PooledBuffer<T>`, and `PooledList<T>`, pooled buffers in one line, designed to be checked by Patina. |
 
-## 1. With no annotations: Patina.NET
+## 1. Patina.NET - Ownership analysis 
 
 Out of the box, Patina tracks the disposable types declared in your own project, common BCL resources (streams,
 readers and writers, sockets, processes, HTTP responses, `CancellationTokenSource`, timers, `SafeHandle`, ADO.NET,
@@ -99,7 +99,7 @@ Also: double release of native memory, rentals returned to the wrong pool, owned
 release them, aliasing without `Own.Move`, moves inside loops, discarded results, and more.
 **[What Patina checks without annotations →](docs/Analysis.md)**
 
-## 2. Saying what you mean: Patina.Annotations
+## 2. Patina.Annotations - Ownership Annotations 
 
 When ownership crosses a boundary the defaults can't see, one attribute states it, and Patina checks both sides:
 
@@ -140,7 +140,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 For libraries you don't control, a one-line-per-API **[ownership manifest](docs/Manifest.md)** says the same
 things, and a library can ship its manifest in its package.
 
-## 3. Pooled buffers in one line: Patina.Runtime
+## 3. Patina.Runtime - Classes for high performance allocations
 
 Fast code avoids the GC by renting buffers, and every rental is a lifetime you manage by hand. Patina.Runtime replaces
 the stackalloc-or-rent and rent/try/finally/return idioms with three owned types the analyzer checks like any other:
