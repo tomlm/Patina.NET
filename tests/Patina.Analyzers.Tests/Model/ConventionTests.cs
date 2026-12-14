@@ -190,7 +190,8 @@ public class ConventionTests
     {
         var (_, compilation) = await CreateAsync();
         var own = compilation.GetTypeByMetadataName("Patina.Own")!;
-        Assert.Equal(OwnHelper.Move, OwnershipModel.GetOwnHelper((IMethodSymbol)own.GetMembers("Move").Single()));
+        Assert.Equal(2, own.GetMembers("Move").Length); // Own.Move(x) and the clearing Own.Move(ref x)
+        Assert.All(own.GetMembers("Move"), move => Assert.Equal(OwnHelper.Move, OwnershipModel.GetOwnHelper((IMethodSymbol)move)));
         Assert.Equal(OwnHelper.Take, OwnershipModel.GetOwnHelper((IMethodSymbol)own.GetMembers("Take").Single()));
         Assert.Equal(OwnHelper.Escape, OwnershipModel.GetOwnHelper((IMethodSymbol)own.GetMembers("Escape").Single()));
         Assert.Equal(OwnHelper.Forget, OwnershipModel.GetOwnHelper((IMethodSymbol)own.GetMembers("Forget").Single()));

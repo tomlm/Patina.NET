@@ -45,7 +45,15 @@ internal static class Producers
                 {
                     case OwnHelper.Move:
                         // Own.Move(File.OpenRead(p)) is as owned as its argument; Own.Move(local) is decided by flow.
-                        return invocation.Arguments.Length == 1 ? Classify(model, tracking, invocation.Arguments[0].Value, captures) : ReturnOwnership.Borrowed;
+                        // Own.Move(ref _field) clears owned storage, as Own.Take does.
+                        if (invocation.Arguments.Length != 1)
+                        {
+                            return ReturnOwnership.Borrowed;
+                        }
+
+                        return invocation.Arguments[0].Parameter?.RefKind == RefKind.Ref && IsOwnedStorage(model, tracking, invocation.Arguments[0].Value)
+                            ? ReturnOwnership.Owned
+                            : Classify(model, tracking, invocation.Arguments[0].Value, captures);
                     case OwnHelper.Claim:
                         return ReturnOwnership.Owned;
                     case OwnHelper.Take:

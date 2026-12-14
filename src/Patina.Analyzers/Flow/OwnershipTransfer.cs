@@ -245,11 +245,36 @@ internal sealed class OwnershipTransfer
     /// </summary>
     public static void RefineNullCheck(FunctionContext context, IOperation condition, bool conditionValue, FlowState state)
     {
-        if (TryGetNullTest(context, condition, out var variable, out var nullWhenTrue) && nullWhenTrue == conditionValue)
+        if (!TryGetNullTest(context, condition, out var variable, out var nullWhenTrue))
+        {
+            return;
+        }
+
+        if (nullWhenTrue == conditionValue)
         {
             state[variable] = OwnState.Unassigned;
         }
+        else if ((state[variable] & OwnState.Vacated) != 0 && VariableType(context.GetVariable(variable)) is { IsReferenceType: true })
+        {
+            // Own.Move(ref x) left null behind: the non-null side (x?.Dispose(), if (x != null)) is not reached that way.
+            var rest = state[variable] & ~OwnState.Vacated;
+            state[variable] = rest == OwnState.None ? OwnState.Unassigned : rest;
+        }
     }
+
+    /// <summary>The type of a tracked local or parameter (null for 'this' and members).</summary>
+    public static ITypeSymbol? VariableType(ISymbol variable)
+        => variable switch
+        {
+            ILocalSymbol local => local.Type,
+            IParameterSymbol parameter => parameter.Type,
+            _ => null,
+        };
+
+    /// <summary><c>Own.Move(ref x)</c>: the move that also resets the variable to its default.</summary>
+    private static bool IsClearingMove(IOperation? consumer)
+        => consumer is IArgumentOperation { Parameter.RefKind: RefKind.Ref, Parent: IInvocationOperation helper }
+           && OwnershipModel.GetOwnHelper(helper.TargetMethod) == OwnHelper.Move;
 
     // ---------------------------------------------------------------------------------------------
     // Walk
@@ -697,7 +722,7 @@ internal sealed class OwnershipTransfer
                     MarkOwnedTemporary(consumer, reference, variable);
                 }
 
-                _state[variable] = OwnState.Moved;
+                _state[variable] = IsClearingMove(consumer) ? OwnState.Vacated : OwnState.Moved;
                 break;
 
             case Action.Take:

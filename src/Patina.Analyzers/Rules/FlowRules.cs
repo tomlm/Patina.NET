@@ -45,7 +45,7 @@ internal static class FlowRules
                             properties = properties.Add(Descriptors.ExitProperty, "true");
                         }
 
-                        if ((state & (OwnState.Moved | OwnState.Escaped | OwnState.Forgotten | OwnState.Lent)) != 0)
+                        if ((state & (OwnState.Moved | OwnState.Vacated | OwnState.Escaped | OwnState.Forgotten | OwnState.Lent)) != 0)
                         {
                             properties = properties.Add(Descriptors.MovedProperty, "true");
                         }
@@ -66,6 +66,13 @@ internal static class FlowRules
                     break;
 
                 case FlowEventKind.Release:
+                    // Dropping what Own.Move(ref x) left behind (a default struct; a null class is only reached through
+                    // x?.Dispose(), which the null check filters) does nothing: not a use after move.
+                    if ((state & OwnState.Vacated) != 0 && OwnershipTransfer.VariableType(flowEvent.Variable) is { IsValueType: true })
+                    {
+                        state &= ~OwnState.Vacated;
+                    }
+
                     // PAT004: released again after a release on some path.
                     if ((state & OwnState.Released) != 0)
                     {
@@ -163,7 +170,7 @@ internal static class FlowRules
     private static string DescribeInvalidation(OwnState dead)
     {
         var parts = new List<string>(3);
-        if ((dead & OwnState.Moved) != 0)
+        if ((dead & (OwnState.Moved | OwnState.Vacated)) != 0)
         {
             parts.Add("moved");
         }
@@ -191,6 +198,11 @@ internal static class FlowRules
         if (dead == 0)
         {
             return;
+        }
+
+        if ((dead & OwnState.Vacated) != 0)
+        {
+            dead = (dead & ~OwnState.Vacated) | OwnState.Moved; // Own.Move(ref x) is a move like any other
         }
 
         var what = dead switch
