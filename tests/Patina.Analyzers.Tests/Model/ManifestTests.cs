@@ -85,12 +85,13 @@ public class ManifestTests
             M:My.Conn.Shutdown this=releases
             M:My.Factory.Make returns=owned
             M:My.Queue.TryEnqueue(System.IO.Stream) arg0=owns-when:true
+            M:My.Work.Each borrowed=body,init
             """);
         var errors = new List<ManifestError>();
         var entries = OwnershipManifest.Parse(text, "test.patina.txt", errors).ToDictionary(e => e.Id);
 
         Assert.Empty(errors);
-        Assert.Equal(8, entries.Count);
+        Assert.Equal(9, entries.Count);
         var ownsWhen = entries["M:My.Queue.TryEnqueue(System.IO.Stream)"].Arguments[0];
         Assert.Equal(ParameterOwnershipKind.OwnsWhen, ownsWhen.Kind);
         Assert.True(ownsWhen.WhenReturns);
@@ -105,6 +106,8 @@ public class ManifestTests
         Assert.Equal(ParameterOwnershipKind.Borrows, ownsIf.Arguments[1].Kind);
         Assert.True(entries["M:My.Conn.Shutdown"].ReleasesReceiver);
         Assert.Equal(ReturnOwnership.Owned, entries["M:My.Factory.Make"].Returns);
+        Assert.Equal(new[] { "body", "init" }, entries["M:My.Work.Each"].BorrowedNames.OrderBy(n => n));
+        Assert.Equal(new[] { 1 }, ownsIf.BorrowedOrdinals);
     }
 
     [Theory]
@@ -118,6 +121,7 @@ public class ManifestTests
     [InlineData("M:My.Type.M this=frees", "Unknown value 'frees' for 'this'")]
     [InlineData("M:My.Type.M owned", "is not a key=value pair")]
     [InlineData("M:My.Type.M arg0=owns-unless:", "Unknown value 'owns-unless:'")]
+    [InlineData("M:My.Type.M borrowed=body,", "Empty parameter name in 'borrowed=body,'")]
     public void Parse_Reports_Invalid_Lines(string line, string message)
     {
         var errors = new List<ManifestError>();

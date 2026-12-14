@@ -12,7 +12,7 @@ internal static class Producers
 {
     /// <summary>
     /// <c>new</c> of a tracked type, a collection expression of a tracked type, an owned-returning call, an awaited owned-returning async call,
-    /// <c>Own.Move</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[ReturnsThis]</c> call on any of these.
+    /// <c>Own.Move</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[return: This]</c> call on any of these.
     /// </summary>
     /// <param name="captures">Resolves flow captures when classifying control-flow-graph operations.</param>
     public static ReturnOwnership Classify(OwnershipModel model, DisposableTracking tracking, IOperation? operation, Func<CaptureId, ReturnOwnership>? captures = null)

@@ -4,7 +4,7 @@
 
 readonly partial struct Frozen
 {
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.3.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.4.1.0")]
     public partial void Dispose()
     {
         OnDisposing();

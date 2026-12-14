@@ -190,7 +190,7 @@ internal static class FlowRules
 
     /// <summary>
     /// PAT002 when the variable is dead on every path to the use, PAT003 when on some. <paramref name="consumed"/> describes
-    /// a move by a <c>[ConsumesThis]</c> call ("consumed by 'Build()'").
+    /// a move by a <c>[Consuming]</c> call ("consumed by 'Build()'").
     /// </summary>
     private static void ReportUseAfter(OwnState state, Location location, string name, string? consumed, Action<DiagnosticDescriptor, Location, object[]> add)
     {

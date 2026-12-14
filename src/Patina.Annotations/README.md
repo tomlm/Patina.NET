@@ -37,8 +37,11 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver: release it before the receiver |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every span or pointer into the receiver without releasing it (`Reset()`) |
 | `[MoveSafe]` | generic type parameter | The generic only moves values of this type, never copies them, so `[Owned]` types may be used for it |
-| `[ConsumesThis]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is moved |
-| `[ReturnsThis]` | instance method | The method returns its receiver: owned when called on an owned temporary, a borrow otherwise |
+| `[Consuming]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is moved |
+| `[return: This]` | instance method | The method returns its receiver: owned when called on an owned temporary, a borrow otherwise |
+| `[ArenaObject]` | class, struct | Instances live in an arena's region: shared freely inside it, never outliving it |
+| `[return: RegionOf]` | method | The result lives in the region of the receiver, or of the named argument (`nameof(arena)`) |
+| `[StoredIn]` | parameter | The method may keep the argument in its receiver, or in an object from the named argument's region |
 
 ## Declaring a library's contract
 

@@ -75,12 +75,12 @@ internal sealed class OwnershipTransfer
     private readonly HashSet<int> _handedOff = new();
 
     /// <summary>
-    /// Per variable, the <c>[ConsumesThis]</c> method that moved it (null when different methods did), for the PAT002
+    /// Per variable, the <c>[Consuming]</c> method that moved it (null when different methods did), for the PAT002
     /// message "consumed by 'Build()'". Not used for a variable that is also moved some other way.
     /// </summary>
     private readonly Dictionary<int, string?> _consumedBy = new();
 
-    /// <summary>Variables moved other than by a <c>[ConsumesThis]</c> call.</summary>
+    /// <summary>Variables moved other than by a <c>[Consuming]</c> call.</summary>
     private readonly HashSet<int> _movedOtherwise = new();
 
     /// <summary>Set by classification when the consumer stores into an owner: the owning member.</summary>
@@ -134,7 +134,7 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
-    /// <c>this</c> in a <c>[ConsumesThis]</c> method is discharged by releasing or moving it, or by moving (or releasing)
+    /// <c>this</c> in a <c>[Consuming]</c> method is discharged by releasing or moving it, or by moving (or releasing)
     /// every <c>[Owns]</c> member out of it: what is left owns nothing.
     /// </summary>
     private OwnState ThisExitState(FlowState state)
@@ -168,7 +168,7 @@ internal sealed class OwnershipTransfer
         }
     }
 
-    /// <summary>"consumed by 'Build()'" when the variable was only ever moved by one [ConsumesThis] method.</summary>
+    /// <summary>"consumed by 'Build()'" when the variable was only ever moved by one [Consuming] method.</summary>
     private string? DeadDetail(int variable)
         => !_movedOtherwise.Contains(variable) && _consumedBy.TryGetValue(variable, out var method) && method is not null
             ? $"consumed by '{method}()'"
@@ -300,7 +300,7 @@ internal sealed class OwnershipTransfer
             OnAllocation(allocation, allocatorInstance, role);
         }
 
-        // Own.Move(b).Url("x"): a [ReturnsThis] call on a moved value carries that value on.
+        // Own.Move(b).Url("x"): a [return: This] call on a moved value carries that value on.
         if (operation is IInvocationOperation { Instance: { } fluentReceiver } fluent
             && _ownedTemporaries.TryGetValue(OperationHelpers.Unwrap(fluentReceiver)!, out var carried)
             && _context.Model.GetMethodOwnership(fluent.TargetMethod, _context.Tracking).ReturnsThis)
@@ -1413,8 +1413,8 @@ internal sealed class OwnershipTransfer
                 var receiverOwnership = _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking);
                 return receiverOwnership.ReleasesReceiver
                     ? Action.Release
-                    : receiverOwnership.ConsumesThis
-                        ? Action.Move // [ConsumesThis]: the method takes the receiver
+                    : receiverOwnership.Consuming
+                        ? Action.Move // [Consuming]: the method takes the receiver
                         : Action.Use;
 
             case IArgumentOperation argument:

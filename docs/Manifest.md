@@ -17,6 +17,7 @@ Each line is a documentation comment ID followed by facts:
 # tracked=true | false
 # wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
 # movesafe=true  (on a generic type or method: never duplicates a value of its type parameters; see PAT026)
+# borrowed=<param>[,<param>...]  (on a method: these parameters only borrow, as if declared [Borrowed]; see PAT032)
 T:MyLib.Handle tracked=true
 T:MyLib.LineReader wrapper=true
 T:MyLib.Collections.Ring`1 movesafe=true
@@ -35,6 +36,12 @@ manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dr
 `[Owned]` (move-only) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
 built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, and the channel
 types.
+
+`borrowed=body,localInit` marks parameters by name, as if each were declared `[Borrowed]`: an arena object (PAT032) may
+be passed to them, and a lambda that captures one may be passed to a delegate parameter among them. Naming parameters
+lets one entry cover every overload. (`argN=borrows` marks one by position.) The built-in manifest marks
+`Parallel.For`, `Parallel.ForEach` and `Parallel.Invoke` (which return only after every call of their delegates),
+`List<T>.ForEach`, `Array.ForEach`, `Object.Equals` and `Object.ReferenceEquals`.
 
 An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` moves ownership only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
 

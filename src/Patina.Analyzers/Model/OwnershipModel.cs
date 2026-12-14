@@ -281,19 +281,19 @@ internal sealed class OwnershipModel
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
-            consumesThis: !returnsThis && IsConsumesThis(method),
+            consumesThis: !returnsThis && IsConsuming(method),
             returnsThis: returnsThis);
     }
 
     /// <summary>
-    /// An instance method declared <c>[ConsumesThis]</c>, on itself, a method it overrides, or an interface method it
+    /// An instance method declared <c>[Consuming]</c>, on itself, a method it overrides, or an interface method it
     /// implements: calling it moves the receiver into the method.
     /// </summary>
-    public static bool IsConsumesThis(IMethodSymbol method)
-        => !method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation && HasContractAttribute(method, PatinaNames.ConsumesThis);
+    public static bool IsConsuming(IMethodSymbol method)
+        => !method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation && HasContractAttribute(method, PatinaNames.Consuming);
 
     /// <summary>
-    /// An instance method declared <c>[ReturnsThis]</c>, on itself, a method it overrides, or an interface method it
+    /// An instance method declared <c>[return: This]</c>, on itself, a method it overrides, or an interface method it
     /// implements: the result is the receiver, with the receiver's ownership.
     /// </summary>
     public static bool IsReturnsThis(IMethodSymbol method)
@@ -308,7 +308,7 @@ internal sealed class OwnershipModel
     {
         for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
         {
-            if (HasPatinaAttribute(current.GetAttributes(), name))
+            if (HasPatinaAttribute(ContractAttributes(current, name), name))
             {
                 return current;
             }
@@ -316,7 +316,7 @@ internal sealed class OwnershipModel
 
         foreach (var implemented in ImplementedInterfaceMethods(method))
         {
-            if (HasPatinaAttribute(implemented.GetAttributes(), name))
+            if (HasPatinaAttribute(ContractAttributes(implemented, name), name))
             {
                 return implemented;
             }
@@ -326,7 +326,13 @@ internal sealed class OwnershipModel
     }
 
     private static bool HasContractAttribute(IMethodSymbol method, string name)
-        => HasPatinaAttribute(method.GetAttributes(), name) || FindInheritedContract(method, name) is not null;
+        => HasPatinaAttribute(ContractAttributes(method, name), name) || FindInheritedContract(method, name) is not null;
+
+    /// <summary>
+    /// Where a receiver contract is written: <c>[return: This]</c> on the return value, <c>[Consuming]</c> on the method.
+    /// </summary>
+    public static ImmutableArray<AttributeData> ContractAttributes(IMethodSymbol method, string name)
+        => name == PatinaNames.ReturnsThis ? method.GetReturnTypeAttributes() : method.GetAttributes();
 
     /// <summary>The interface methods <paramref name="method"/> implements, explicitly or implicitly.</summary>
     private static IEnumerable<IMethodSymbol> ImplementedInterfaceMethods(IMethodSymbol method)
@@ -571,7 +577,7 @@ internal sealed class OwnershipModel
     }
 
     /// <summary>Manifest entries for the method and the methods it overrides, nearest first.</summary>
-    private List<ManifestEntry> GetManifestEntries(IMethodSymbol method)
+    internal List<ManifestEntry> GetManifestEntries(IMethodSymbol method)
     {
         var result = new List<ManifestEntry>();
         foreach (var candidate in SelfAndOverridden(method))
@@ -1025,7 +1031,7 @@ internal sealed class OwnershipModel
     // Attribute matching (by name, so users may declare their own copies, as with nullable attributes)
     // ---------------------------------------------------------------------------------------------
 
-    private static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
+    internal static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
     {
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
@@ -1067,6 +1073,9 @@ internal static class PatinaNames
     public const string AllocatedFrom = "AllocatedFromAttribute";
     public const string InvalidatesBorrows = "InvalidatesBorrowsAttribute";
     public const string MoveSafe = "MoveSafeAttribute";
-    public const string ConsumesThis = "ConsumesThisAttribute";
-    public const string ReturnsThis = "ReturnsThisAttribute";
+    public const string Consuming = "ConsumingAttribute";
+    public const string ReturnsThis = "ThisAttribute";
+    public const string ArenaObject = "ArenaObjectAttribute";
+    public const string RegionOf = "RegionOfAttribute";
+    public const string StoredIn = "StoredInAttribute";
 }

@@ -9,7 +9,8 @@ namespace Patina;
 /// (PAT002/PAT003). Inside the method <c>this</c> is owned like an <c>[Owns]</c> parameter: release it, move it, or
 /// move its <c>[Owns]</c> fields out on every path (PAT001).
 /// </summary>
+/// <remarks>Named <c>[ConsumesThis]</c> before Patina 1.4.1.</remarks>
 [AttributeUsage(AttributeTargets.Method, Inherited = true, AllowMultiple = false)]
-public sealed class ConsumesThisAttribute : Attribute
+public sealed class ConsumingAttribute : Attribute
 {
 }

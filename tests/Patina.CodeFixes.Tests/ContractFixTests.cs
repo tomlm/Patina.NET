@@ -3,7 +3,7 @@ using Patina.CodeFixes.Infrastructure;
 
 namespace Patina.CodeFixes.Tests;
 
-/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018, PAT031.</summary>
+/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018, PAT031, PAT032.</summary>
 public class ContractFixTests
 {
     [Fact]
@@ -261,41 +261,45 @@ public class ContractFixTests
         """,
         EquivalenceKeys.MakePartial);
     [Fact]
-    public Task Removes_ConsumesThis_Sharing_A_List_With_ReturnsThis() => VerifyFix<ConsumesThisAndReturnsThisFixer>.RunAsync(
+    public Task Removes_Consuming_Sharing_A_List_With_Another_Attribute() => VerifyFix<ConsumingAndReturnsThisFixer>.RunAsync(
         """
+        using System;
         using Patina;
 
         class Fluent
         {
-            [{|PAT031:ConsumesThis|}, ReturnsThis]
+            [{|PAT031:Consuming|}, Obsolete]
+            [return: This]
             public Fluent Step() => this;
         }
         """,
         """
+        using System;
         using Patina;
 
         class Fluent
         {
-            [ReturnsThis]
+            [Obsolete]
+            [return: This]
             public Fluent Step() => this;
         }
         """,
-        EquivalenceKeys.RemoveConsumesThis);
+        EquivalenceKeys.RemoveConsuming);
 
     [Fact]
-    public Task Removes_A_ConsumesThis_List_Of_Its_Own() => VerifyFix<ConsumesThisAndReturnsThisFixer>.RunAsync(
+    public Task Removes_A_Consuming_List_Of_Its_Own() => VerifyFix<ConsumingAndReturnsThisFixer>.RunAsync(
         """
         using Patina;
 
         class Fluent
         {
             /// <summary>One step.</summary>
-            [{|PAT031:ConsumesThis|}]
-            [ReturnsThis]
+            [{|PAT031:Consuming|}]
+            [return: This]
             public Fluent Step() => this;
 
-            [ReturnsThis]
-            [{|PAT031:ConsumesThis|}]
+            [return: This]
+            [{|PAT031:Consuming|}]
             public Fluent Other() => this;
         }
         """,
@@ -305,12 +309,80 @@ public class ContractFixTests
         class Fluent
         {
             /// <summary>One step.</summary>
-            [ReturnsThis]
+            [return: This]
             public Fluent Step() => this;
 
-            [ReturnsThis]
+            [return: This]
             public Fluent Other() => this;
         }
         """,
-        EquivalenceKeys.RemoveConsumesThis);
+        EquivalenceKeys.RemoveConsuming);
+
+    [Fact]
+    public Task Arena_Object_Passed_To_A_Parameter_That_May_Keep_It_Marks_It_Borrowed() => VerifyFix<RegionFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            static int Count(Node node) => 1;
+
+            static void Run(Action action) => action();
+
+            static void M(Arena arena)
+            {
+                var node = arena.NewObject<Node>();
+                Count({|PAT032:node|});
+                Run(() => Count({|PAT032:node|}));
+            }
+        }
+
+        [Owned]
+        sealed class Arena : IDisposable
+        {
+            [return: RegionOf]
+            public T NewObject<T>() where T : class, new() => new T();
+
+            public void Dispose() { }
+        }
+
+        [ArenaObject]
+        sealed class Node
+        {
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            static int Count([Borrowed] Node node) => 1;
+
+            static void Run([Borrowed] Action action) => action();
+
+            static void M(Arena arena)
+            {
+                var node = arena.NewObject<Node>();
+                Count(node);
+                Run(() => Count(node));
+            }
+        }
+
+        [Owned]
+        sealed class Arena : IDisposable
+        {
+            [return: RegionOf]
+            public T NewObject<T>() where T : class, new() => new T();
+
+            public void Dispose() { }
+        }
+
+        [ArenaObject]
+        sealed class Node
+        {
+        }
+        """,
+        EquivalenceKeys.MarkBorrowed);
 }

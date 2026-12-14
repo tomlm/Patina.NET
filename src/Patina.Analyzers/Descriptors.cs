@@ -192,40 +192,68 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [MoveSafe] (it only moves values), or pass the value by ref.");
 
-    public static readonly DiagnosticDescriptor PAT027_InvalidConsumesThis = Create(
+    public static readonly DiagnosticDescriptor PAT027_InvalidConsuming = Create(
         "PAT027",
-        "Invalid [ConsumesThis] method",
-        "[ConsumesThis] on '{0}' has no effect: {1}",
+        "Invalid [Consuming] method",
+        "[Consuming] on '{0}' has no effect: {1}",
         DiagnosticSeverity.Error,
-        "[ConsumesThis] moves the receiver into an instance method. A static method has no receiver, and a method of a type Patina does not track ([Owned], disposable, or a manifest type) has no owner to move from.");
+        "[Consuming] moves the receiver into an instance method. A static method has no receiver, and a method of a type Patina does not track ([Owned], disposable, or a manifest type) has no owner to move from.");
 
     public static readonly DiagnosticDescriptor PAT028_ConsumedReceiverIsBorrowed = Create(
         "PAT028",
-        "[ConsumesThis] called on a borrowed receiver",
-        "'{0}' consumes its receiver ([ConsumesThis]), but {1}",
+        "[Consuming] called on a borrowed receiver",
+        "'{0}' consumes its receiver ([Consuming]), but {1}",
         DiagnosticSeverity.Warning,
-        "A [ConsumesThis] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [ReturnsThis] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
+        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
 
     public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
         "PAT029",
-        "[ReturnsThis] method does not return its receiver",
-        "[ReturnsThis] method '{0}' {1}",
+        "[return: This] method does not return its receiver",
+        "[return: This] method '{0}' {1}",
         DiagnosticSeverity.Error,
-        "A [ReturnsThis] method must be an instance method whose return type is its containing type (or a base type or interface of it), and every return must be 'return this;' or '=> this'. Callers rely on the result being the receiver: an owned temporary stays owned through the call, and a variable's result is only a borrow.");
+        "A [return: This] method must be an instance method whose return type is its containing type (or a base type or interface of it), and every return must be 'return this;' or '=> this'. Callers rely on the result being the receiver: an owned temporary stays owned through the call, and a variable's result is only a borrow.");
 
     public static readonly DiagnosticDescriptor PAT030_ReturnsThisNotSatisfied = Create(
         "PAT030",
-        "Override does not satisfy [ReturnsThis]",
-        "'{0}' {1} '{2}', which is [ReturnsThis], but returns '{3}'; mark it [ReturnsThis] and return 'this' on every path",
+        "Override does not satisfy [return: This]",
+        "'{0}' {1} '{2}', which is [return: This], but returns '{3}'; mark it [return: This] and return 'this' on every path",
         DiagnosticSeverity.Error,
-        "An override or interface implementation of a [ReturnsThis] method is called through the base declaration, so callers treat its result as the receiver. It must return 'this' on every path; mark it [ReturnsThis] to state the contract where it is implemented.");
+        "An override or interface implementation of a [return: This] method is called through the base declaration, so callers treat its result as the receiver. It must return 'this' on every path; mark it [return: This] to state the contract where it is implemented.");
 
-    public static readonly DiagnosticDescriptor PAT031_ConsumesThisAndReturnsThis = Create(
+    public static readonly DiagnosticDescriptor PAT031_ConsumingAndReturnsThis = Create(
         "PAT031",
-        "[ConsumesThis] and [ReturnsThis] on the same method",
-        "'{0}' is marked both [ConsumesThis] and [ReturnsThis]; a method that returns its receiver hands ownership straight back, so remove [ConsumesThis]",
+        "[Consuming] and [return: This] on the same method",
+        "'{0}' is marked both [Consuming] and [return: This]; a method that returns its receiver hands ownership straight back, so remove [Consuming]",
         DiagnosticSeverity.Error,
-        "[ConsumesThis] says the method takes ownership of its receiver, and [ReturnsThis] says it returns the receiver to the caller with the ownership it had. Both cannot hold; Patina applies [ReturnsThis] and ignores [ConsumesThis].");
+        "[Consuming] says the method takes ownership of its receiver, and [return: This] says it returns the receiver to the caller with the ownership it had. Both cannot hold; Patina applies [return: This] and ignores [Consuming].");
+
+    public static readonly DiagnosticDescriptor PAT032_ArenaObjectEscapes = Create(
+        "PAT032",
+        "Arena object escapes its region",
+        "{0} belongs to {1} and can't {2}",
+        DiagnosticSeverity.Error,
+        "An [ArenaObject] value lives in its arena's region: the block that owns the arena (or the try block whose finally resets it), the lifetime of the instance that owns a class-scoped arena, or, for a parameter, its caller's region. Arena objects can be shared freely, but they can't leave their arena: storing one in a static, in a heap object, or in an object from an outer region, returning it past its region, passing it to a parameter that may keep it, or letting a lambda that may run later capture it leaves a reference to memory the arena reuses or frees. Objects from an inner region may point to objects from an outer one, never the reverse.");
+
+    public static readonly DiagnosticDescriptor PAT033_ArenaObjectUsedAfterAwait = Create(
+        "PAT033",
+        "Borrowed arena object used after await",
+        "{0} belongs to {1} and is used after the 'await' on line {2}: the caller may reset or release its arena while this method is suspended. Use it before the first 'await', or allocate from an arena this method owns",
+        DiagnosticSeverity.Error,
+        "An async method returns to its caller at its first 'await' that doesn't complete synchronously. The caller then goes on, and may reset or dispose the arena that an [ArenaObject] parameter (or 'this') came from before the method resumes. Arenas the method owns itself stay alive across its awaits.");
+
+    public static readonly DiagnosticDescriptor PAT034_InvalidRegionAnnotation = Create(
+        "PAT034",
+        "Invalid region annotation",
+        "{0}",
+        DiagnosticSeverity.Error,
+        "[return: RegionOf] and [StoredIn] name the receiver (no argument) or a parameter of the method (nameof(parameter)). A static method has no receiver, and a name that matches no parameter ties the value to nothing.");
+
+    public static readonly DiagnosticDescriptor PAT035_ArenaObjectUsedAfterReset = Create(
+        "PAT035",
+        "Arena object used after its arena was reset",
+        "{0} belongs to {1} and is used after '{2}' on line {3} freed it. Use it before the reset, or allocate it again after",
+        DiagnosticSeverity.Error,
+        "A call to an [InvalidatesBorrows] method of an arena (its Reset()), or its release (Dispose()), ends the arena's region early: every object allocated from it before the call is freed and may be handed out again. Using such an object afterwards reads memory that now belongs to something else. The check follows the code's order within a method, including a loop's next iteration.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

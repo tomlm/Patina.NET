@@ -78,7 +78,7 @@ internal sealed class MethodOwnership
         bool consumesThis = false,
         bool returnsThis = false)
     {
-        ConsumesThis = consumesThis;
+        Consuming = consumesThis;
         ReturnsThis = returnsThis;
         AllocatedFromReceiver = allocatedFromReceiver;
         InvalidatesBorrows = invalidatesBorrows;
@@ -108,13 +108,13 @@ internal sealed class MethodOwnership
     public bool InvalidatesBorrows { get; }
 
     /// <summary>
-    /// The method is <c>[ConsumesThis]</c>: calling it moves the receiver into the method, which becomes responsible
-    /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[ReturnsThis]</c> wins).
+    /// The method is <c>[Consuming]</c>: calling it moves the receiver into the method, which becomes responsible
+    /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[return: This]</c> wins).
     /// </summary>
-    public bool ConsumesThis { get; }
+    public bool Consuming { get; }
 
     /// <summary>
-    /// The method is <c>[ReturnsThis]</c>: the result is the receiver, owned when the receiver is an owned temporary
+    /// The method is <c>[return: This]</c>: the result is the receiver, owned when the receiver is an owned temporary
     /// and a borrow of it otherwise. <see cref="Returns"/> is then <see cref="ReturnOwnership.Borrowed"/>; the call
     /// site decides.
     /// </summary>

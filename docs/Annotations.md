@@ -30,8 +30,14 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
-| `[ConsumesThis]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
-| `[ReturnsThis]` | instance method | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
+| `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
+| `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
+| `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). For a struct, the values are pointers to it |
+| `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
+| `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
+
+**Renamed in 1.4.1:** `[ConsumesThis]` is now `[Consuming]`, and `[ReturnsThis]` is now `[return: This]` (`ThisAttribute`,
+on the return value). The rules (PAT027-PAT031) are unchanged; Patina 1.3.0 code needs the new names to compile.
 
 ## Passing ownership to another object
 
@@ -134,8 +140,8 @@ sealed class Connection : IDisposable
 
 ## Methods that consume or return their receiver
 
-`[ConsumesThis]` is Rust's `self` (Swift's `consuming`): the method takes ownership of the object it is called on, as
-a builder's `Build()` or a handle's `Complete()` does. `[ReturnsThis]` marks a fluent method that returns its own
+`[Consuming]` is Rust's `self` (Swift's `consuming`): the method takes ownership of the object it is called on, as
+a builder's `Build()` or a handle's `Complete()` does. `[return: This]` marks a fluent method that returns its own
 receiver, so the result carries whatever ownership the receiver had. Together they let a builder chain need no other
 annotations:
 
@@ -143,8 +149,8 @@ annotations:
 [Owned]
 public sealed class RequestBuilder : IDisposable
 {
-    [ReturnsThis] public RequestBuilder Url(string url) { _url = url; return this; }   // must return 'this' (PAT029)
-    [ConsumesThis] public Request Build() { var r = new Request(_url); Dispose(); return r; }  // must release or move 'this'
+    [return: This] public RequestBuilder Url(string url) { _url = url; return this; }   // must return 'this' (PAT029)
+    [Consuming] public Request Build() { var r = new Request(_url); Dispose(); return r; }  // must release or move 'this'
     public void Dispose() { ... }
 }
 
@@ -156,17 +162,17 @@ b.Build();                   // b is moved into Build
 b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Build()'
 ```
 
-- **Call sites of `[ConsumesThis]`:** the receiver must be owned: an owned local, a temporary, or a field moved out
+- **Call sites of `[Consuming]`:** the receiver must be owned: an owned local, a temporary, or a field moved out
   first (`Own.Take(ref _builder).Build()`). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
   `this` in a method that only borrows it) is PAT028. So is `b.Url("x").Build()`: `Url` returns a borrow of `b`; write
   `b.Build()` or start the chain from `Own.Move(b)`.
-- **Inside a `[ConsumesThis]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), move it
+- **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), move it
   (`return this`, pass it to an `[Owns]` parameter), or move its `[Owns]` fields out, on every path (PAT001). Owned
-  structs work the same way (`[ConsumesThis] public void Complete()` on a `Lease<T>`). The containing type must be
+  structs work the same way (`[Consuming] public void Complete()` on a `Lease<T>`). The containing type must be
   tracked, and the method must not be static (PAT027).
-- **`[ReturnsThis]`:** every return must be `return this;` or `=> this`, and the return type must be the containing
+- **`[return: This]`:** every return must be `return this;` or `=> this`, and the return type must be the containing
   type, a base type or interface of it, or a `TSelf` type parameter constrained to it (PAT029). Overrides and interface
-  implementations inherit the contract: they must return `this` too, and should say so with `[ReturnsThis]` (PAT030).
+  implementations inherit the contract: they must return `this` too, and should say so with `[return: This]` (PAT030).
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
 
@@ -209,6 +215,54 @@ other.Dispose();                       // PAT025: 'other' is released while 'ear
 A span from `arena.NewArray<int>(8)` is a view into `arena`. After `arena.Reset()` the arena is still usable, but
 using the span is PAT002 ("'values' points into 'arena', which was reset"), or PAT003 when the reset happens on
 some paths.
+
+## Arena regions
+
+An arena frees everything it handed out at once, so its objects don't need owners: they can be copied and shared
+freely, as long as none of them outlives the arena. `[ArenaObject]` marks such a type, and three facts tie its values
+to a region:
+
+```csharp
+[Owned]
+public sealed class Arena : IDisposable
+{
+    [return: RegionOf] public T NewObject<T>() where T : class, new() { ... }   // from this arena's region
+    [InvalidatesBorrows] public void Reset() { ... }
+    public void Dispose() { ... }
+}
+
+[ArenaObject]
+public sealed class Node
+{
+    public Node? Left, Right;
+
+    public Node Init([StoredIn] Node? left, [StoredIn] Node? right) { Left = left; Right = right; return this; }
+
+    [return: RegionOf(nameof(arena))]                                          // from the caller's arena
+    public static Node New(Arena arena, [StoredIn(nameof(arena))] Node? left, [StoredIn(nameof(arena))] Node? right)
+        => arena.NewObject<Node>().Init(left, right);
+
+    public int Check() => Left is null ? 1 : 1 + Left.Check() + Right!.Check();
+}
+```
+
+A value's region is the block of the arena local it came from (or the `try` block whose `finally` resets that arena),
+the instance's lifetime for an arena field of `this`, or the caller's region for a parameter. Regions nest as blocks
+do, and an object from an inner region may point to one from an outer region, never the reverse. Storing an arena
+object in a static, a heap object or an outer region's object, returning it past its region, passing it to a parameter
+that isn't `[Borrowed]` (or `[StoredIn]` a holder it outlives), or capturing it in a lambda that may run later
+(`Task.Run`, a thread, an event) is PAT032:
+
+```csharp
+using var arena = new Arena();
+var node = Node.New(arena, null, null);
+Parallel.For(0, 4, i => node.Check());   // fine: Parallel.For's body is borrowed (built-in manifest)
+Task.Run(() => node.Check());            // PAT032: 'node' ... can't be captured by a task that outlives it
+```
+
+`[Borrowed]` on an arena-object parameter is a promise Patina checks in the method: it can use, pass on to other
+borrows, and return the argument (a result without `[return: RegionOf]` lives as long as the shortest-lived arena-object
+argument or receiver), but not keep it. An async method can't use such a parameter after an `await` (PAT033).
 
 ## Move-only types and generics
 

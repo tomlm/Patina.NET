@@ -38,6 +38,16 @@ internal sealed class ManifestEntry
 
     public Dictionary<int, ParameterOwnership> Arguments { get; } = new();
 
+    /// <summary>
+    /// Parameters the method only uses during the call, as if each were declared <c>[Borrowed]</c>: named by
+    /// <c>borrowed=name,name</c>, or numbered by <c>argN=borrows</c>. An arena object (PAT032) may be passed to them, and
+    /// a lambda that captures one may be passed to a delegate parameter among them (<c>Parallel.For</c>'s <c>body</c>).
+    /// </summary>
+    public HashSet<string> BorrowedNames { get; } = new(StringComparer.Ordinal);
+
+    /// <inheritdoc cref="BorrowedNames"/>
+    public HashSet<int> BorrowedOrdinals { get; } = new();
+
     public void MergeFrom(ManifestEntry other)
     {
         if (other.Tracked is { } tracked)
@@ -61,6 +71,8 @@ internal sealed class ManifestEntry
         }
 
         ReleasesReceiver |= other.ReleasesReceiver;
+        BorrowedNames.UnionWith(other.BorrowedNames);
+        BorrowedOrdinals.UnionWith(other.BorrowedOrdinals);
         foreach (var pair in other.Arguments)
         {
             Arguments[pair.Key] = pair.Value;
@@ -305,6 +317,21 @@ internal sealed class OwnershipManifest
             return null;
         }
 
+        if (key == "borrowed")
+        {
+            foreach (var name in value.Split(','))
+            {
+                if (name.Length == 0)
+                {
+                    return $"Empty parameter name in 'borrowed={value}'; expected 'borrowed=name' or 'borrowed=name1,name2'";
+                }
+
+                entry.BorrowedNames.Add(name);
+            }
+
+            return null;
+        }
+
         if (key == "this")
         {
             if (value != "releases")
@@ -340,10 +367,15 @@ internal sealed class OwnershipManifest
             }
 
             entry.Arguments[ordinal] = ownership.Value;
+            if (value == "borrows")
+            {
+                entry.BorrowedOrdinals.Add(ordinal);
+            }
+
             return null;
         }
 
-        return $"Unknown method key '{key}'; expected 'returns', 'this', or 'argN'";
+        return $"Unknown method key '{key}'; expected 'returns', 'this', 'argN', 'borrowed', or 'movesafe'";
     }
 
     /// <summary>A comment starts at a '#' that begins the line or follows whitespace, so '#ctor' in an ID survives.</summary>
