@@ -595,7 +595,10 @@ public class PAT035_ArenaObjectUsedAfterResetTests
                     arena.Reset();
                 }
 
-                return total;
+                var seen = new List<Node>();
+                seen.Add(Node.New(arena, null, null));
+                arena.Reset();
+                return total + seen.Count;          // fine: the list's count, not an arena object
             }
             """),
             AfterReset(0, "'kept'", "the arena 'arena' declared on line 42", "arena.Reset()", 48));

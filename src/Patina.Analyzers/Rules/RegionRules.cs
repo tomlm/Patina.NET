@@ -1187,7 +1187,7 @@ internal sealed class RegionRules
     // -------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// A value allocated from an arena (a local of its region, or of an arena parameter's) used after a call that resets
+    /// An arena object allocated from an arena (a local of its region, or of an arena parameter's) used after a call that resets
     /// or releases that arena, in the method's own order: a reference after the call while the value it holds was
     /// assigned before it, or a reference earlier in a loop that runs the call, holding a value from before the loop.
     /// </summary>
@@ -1247,7 +1247,16 @@ internal sealed class RegionRules
         {
             var variable = pair.Key;
             var atoms = pair.Value;
-            if (!references.TryGetValue(variable, out var uses))
+            var type = variable switch
+            {
+                ILocalSymbol local => local.Type,
+                IParameterSymbol parameter => parameter.Type,
+                _ => null,
+            };
+
+            // An arena object (or a native one's pointer) held in the variable itself. A collection that held one is a
+            // store PAT032 judges; reading its count after a reset reads no arena memory.
+            if (!_facts.IsArenaObject(type) || !references.TryGetValue(variable, out var uses))
             {
                 continue;
             }
