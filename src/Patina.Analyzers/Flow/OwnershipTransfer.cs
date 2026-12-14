@@ -74,6 +74,15 @@ internal sealed class OwnershipTransfer
     /// <summary>Variables handed off with <c>Own.Escape</c>: a lambda capturing them afterwards is the owner they went to.</summary>
     private readonly HashSet<int> _handedOff = new();
 
+    /// <summary>
+    /// Per variable, the <c>[ConsumesThis]</c> method that moved it (null when different methods did), for the PAT002
+    /// message "consumed by 'Build()'". Not used for a variable that is also moved some other way.
+    /// </summary>
+    private readonly Dictionary<int, string?> _consumedBy = new();
+
+    /// <summary>Variables moved other than by a <c>[ConsumesThis]</c> call.</summary>
+    private readonly HashSet<int> _movedOtherwise = new();
+
     /// <summary>Set by classification when the consumer stores into an owner: the owning member.</summary>
     private ISymbol? _pendingOwner;
     private FlowState _state = null!;
@@ -119,10 +128,51 @@ internal sealed class OwnershipTransfer
             }
             else
             {
-                events.Add(FlowEventKind.Exit, variable, DeclarationLocation(variable), state[i]);
+                events.Add(FlowEventKind.Exit, variable, DeclarationLocation(variable), i == _context.ThisIndex ? ThisExitState(state) : state[i]);
             }
         }
     }
+
+    /// <summary>
+    /// <c>this</c> in a <c>[ConsumesThis]</c> method is discharged by releasing or moving it, or by moving (or releasing)
+    /// every <c>[Owns]</c> member out of it: what is left owns nothing.
+    /// </summary>
+    private OwnState ThisExitState(FlowState state)
+    {
+        var self = state[_context.ThisIndex];
+        if (!_context.HasMembers || (self & OwnState.Live) == 0)
+        {
+            return self;
+        }
+
+        for (var i = 0; i < _context.VariableCount; i++)
+        {
+            if (_context.IsMember(i) && (state[i] & OwnState.Live) != 0)
+            {
+                return self;
+            }
+        }
+
+        return (self & ~OwnState.Live) | OwnState.Moved;
+    }
+
+    /// <summary>'this' left the method (released, moved, lost track of): its [Owns] members went with it.</summary>
+    private void ReleaseThisMembers()
+    {
+        for (var i = 0; i < _context.VariableCount; i++)
+        {
+            if (_context.IsMember(i) && (_state[i] & OwnState.Live) != 0)
+            {
+                _state[i] = (_state[i] & ~OwnState.Live) | OwnState.Escaped;
+            }
+        }
+    }
+
+    /// <summary>"consumed by 'Build()'" when the variable was only ever moved by one [ConsumesThis] method.</summary>
+    private string? DeadDetail(int variable)
+        => !_movedOtherwise.Contains(variable) && _consumedBy.TryGetValue(variable, out var method) && method is not null
+            ? $"consumed by '{method}()'"
+            : null;
 
     /// <summary>
     /// Along a branch on a call with <c>[OwnsWhen(v)]</c> parameters (<c>if (!queue.TryAdd(s))</c>), those
@@ -225,10 +275,22 @@ internal sealed class OwnershipTransfer
             OnAllocation(allocation, allocatorInstance, role);
         }
 
+        // Own.Move(b).Url("x"): a [ReturnsThis] call on a moved value carries that value on.
+        if (operation is IInvocationOperation { Instance: { } fluentReceiver } fluent
+            && _ownedTemporaries.TryGetValue(OperationHelpers.Unwrap(fluentReceiver)!, out var carried)
+            && _context.Model.GetMethodOwnership(fluent.TargetMethod, _context.Tracking).ReturnsThis)
+        {
+            _ownedTemporaries[fluent] = carried;
+        }
+
         switch (operation)
         {
             case ILocalReferenceOperation or IParameterReferenceOperation or IFlowCaptureReferenceOperation
                 or IFieldReferenceOperation or IPropertyReferenceOperation:
+                OnReference(operation, role);
+                break;
+
+            case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when _context.ThisIndex >= 0:
                 OnReference(operation, role);
                 break;
 
@@ -474,7 +536,7 @@ internal sealed class OwnershipTransfer
             OnDelegate(reference, borrowedBy, role);
         }
 
-        if (_context.HasMembers && _context.TryGetElementRelease(reference.Syntax, out var collection))
+        if (_context.HasMembers && reference is not IInstanceReferenceOperation && _context.TryGetElementRelease(reference.Syntax, out var collection))
         {
             // foreach (var x in _items) x.Dispose(); releases the elements. The collection itself stays usable
             // (_items.Clear()), so it is no longer judged rather than marked released.
@@ -556,6 +618,20 @@ internal sealed class OwnershipTransfer
             MarkAllocationEscape(allocator - 1, location, $"'{symbol.Name}', allocated from it, has escaped (returned, stored, or handed to another owner)");
         }
 
+        if (action is Action.Move or Action.ImplicitMove or Action.HandOff or Action.Take)
+        {
+            if (action == Action.Move && consumer is IInvocationOperation consuming && consuming.Instance == child)
+            {
+                var name = consuming.TargetMethod.Name;
+                _consumedBy[variable] = _consumedBy.TryGetValue(variable, out var previous) && previous != name ? null : name;
+            }
+            else
+            {
+                _movedOtherwise.Add(variable);
+            }
+        }
+
+        var deadDetail = DeadDetail(variable);
         InvalidateViews(variable, action, location, before);
         if (action == Action.Use)
         {
@@ -572,7 +648,7 @@ internal sealed class OwnershipTransfer
             case Action.Use:
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Use, symbol, location, before);
+                    _events!.Add(FlowEventKind.Use, symbol, location, before, deadDetail);
                 }
 
                 break;
@@ -580,7 +656,7 @@ internal sealed class OwnershipTransfer
             case Action.Release:
                 if (report)
                 {
-                    _events!.Add(FlowEventKind.Release, symbol, location, before);
+                    _events!.Add(FlowEventKind.Release, symbol, location, before, deadDetail);
                     CheckPool(variable, symbol, location, consumer);
                     if ((before & OwnState.Forgotten) != 0)
                     {
@@ -602,7 +678,7 @@ internal sealed class OwnershipTransfer
                     var flags = (before & OwnState.Dead) != 0 && OwnershipSyntax.IsInLoopWithoutAssignment(reference.Syntax, symbol.Name)
                         ? FlowEventFlags.InLoop
                         : FlowEventFlags.None;
-                    _events!.Add(action == Action.ImplicitMove ? FlowEventKind.ImplicitMove : FlowEventKind.Move, symbol, location, before, flags: flags);
+                    _events!.Add(action == Action.ImplicitMove ? FlowEventKind.ImplicitMove : FlowEventKind.Move, symbol, location, before, deadDetail, flags);
                     if (outOfUsing)
                     {
                         _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
@@ -688,6 +764,11 @@ internal sealed class OwnershipTransfer
                 _state.SetPool(variable, 0);
                 _state.SetLink(variable, 0);
                 break;
+        }
+
+        if (variable == _context.ThisIndex && _context.HasMembers && (_state[variable] & OwnState.Live) == 0)
+        {
+            ReleaseThisMembers();
         }
     }
 
@@ -1304,9 +1385,12 @@ internal sealed class OwnershipTransfer
                 }
 
             case IInvocationOperation invocation when invocation.Instance == child:
-                return _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).ReleasesReceiver
+                var receiverOwnership = _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking);
+                return receiverOwnership.ReleasesReceiver
                     ? Action.Release
-                    : Action.Use;
+                    : receiverOwnership.ConsumesThis
+                        ? Action.Move // [ConsumesThis]: the method takes the receiver
+                        : Action.Use;
 
             case IArgumentOperation argument:
                 return ClassifyArgument(argument, role, out detail);

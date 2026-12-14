@@ -3,7 +3,7 @@ using Patina.CodeFixes.Infrastructure;
 
 namespace Patina.CodeFixes.Tests;
 
-/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018.</summary>
+/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018, PAT031.</summary>
 public class ContractFixTests
 {
     [Fact]
@@ -260,4 +260,57 @@ public class ContractFixTests
         }
         """,
         EquivalenceKeys.MakePartial);
+    [Fact]
+    public Task Removes_ConsumesThis_Sharing_A_List_With_ReturnsThis() => VerifyFix<ConsumesThisAndReturnsThisFixer>.RunAsync(
+        """
+        using Patina;
+
+        class Fluent
+        {
+            [{|PAT031:ConsumesThis|}, ReturnsThis]
+            public Fluent Step() => this;
+        }
+        """,
+        """
+        using Patina;
+
+        class Fluent
+        {
+            [ReturnsThis]
+            public Fluent Step() => this;
+        }
+        """,
+        EquivalenceKeys.RemoveConsumesThis);
+
+    [Fact]
+    public Task Removes_A_ConsumesThis_List_Of_Its_Own() => VerifyFix<ConsumesThisAndReturnsThisFixer>.RunAsync(
+        """
+        using Patina;
+
+        class Fluent
+        {
+            /// <summary>One step.</summary>
+            [{|PAT031:ConsumesThis|}]
+            [ReturnsThis]
+            public Fluent Step() => this;
+
+            [ReturnsThis]
+            [{|PAT031:ConsumesThis|}]
+            public Fluent Other() => this;
+        }
+        """,
+        """
+        using Patina;
+
+        class Fluent
+        {
+            /// <summary>One step.</summary>
+            [ReturnsThis]
+            public Fluent Step() => this;
+
+            [ReturnsThis]
+            public Fluent Other() => this;
+        }
+        """,
+        EquivalenceKeys.RemoveConsumesThis);
 }

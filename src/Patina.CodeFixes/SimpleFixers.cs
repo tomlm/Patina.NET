@@ -396,3 +396,46 @@ public sealed class ClaimFixer : PatinaFixer
             Argument(field.WithoutTrivia()).WithRefKindKeyword(Token(SyntaxKind.RefKeyword).WithTrailingTrivia(Space)))));
     }
 }
+
+/// <summary>PAT031: a method that returns its receiver cannot also consume it; keep [ReturnsThis] and remove [ConsumesThis].</summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ConsumesThisAndReturnsThisFixer)), Shared]
+public sealed class ConsumesThisAndReturnsThisFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT031_ConsumesThisAndReturnsThis.Id);
+
+    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        if (node.FirstAncestorOrSelf<AttributeSyntax>() is not { Parent: AttributeListSyntax list } attribute)
+        {
+            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
+        }
+
+        var fix = new PatinaFix(
+            "Remove [ConsumesThis] (keep [ReturnsThis])",
+            EquivalenceKeys.RemoveConsumesThis,
+            c =>
+            {
+                if (list.Attributes.Count > 1)
+                {
+                    return FixHelpers.ReplaceAsync(document, list, list.WithAttributes(list.Attributes.Remove(attribute)), c);
+                }
+
+                // The attribute is alone in its list: remove the whole '[ConsumesThis]' line, keeping the member's
+                // leading trivia (doc comment, indentation) when the list came first.
+                if (list.Parent is not MemberDeclarationSyntax member)
+                {
+                    return Task.FromResult(document.Project.Solution);
+                }
+
+                var first = member.GetFirstToken() == list.GetFirstToken();
+                var removed = member.RemoveNode(list, SyntaxRemoveOptions.KeepNoTrivia)!;
+                if (first)
+                {
+                    removed = removed.WithLeadingTrivia(list.GetLeadingTrivia());
+                }
+
+                return FixHelpers.ReplaceAsync(document, member, removed, c);
+            });
+        return Task.FromResult(ImmutableArray.Create(fix));
+    }
+}

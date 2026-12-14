@@ -29,7 +29,7 @@ internal static class FlowRules
 
         foreach (var flowEvent in events.All)
         {
-            var name = flowEvent.Variable.Name;
+            var name = FunctionContext.DisplayName(flowEvent.Variable);
             var state = flowEvent.State;
             var live = (state & OwnState.Live) != 0;
             switch (flowEvent.Kind)
@@ -77,13 +77,13 @@ internal static class FlowRules
                     }
                     else
                     {
-                        ReportUseAfter(state & ~OwnState.Released, flowEvent.Location, name, Add);
+                        ReportUseAfter(state & ~OwnState.Released, flowEvent.Location, name, flowEvent.Detail, Add);
                     }
 
                     break;
 
                 case FlowEventKind.Use:
-                    ReportUseAfter(state, flowEvent.Location, name, Add);
+                    ReportUseAfter(state, flowEvent.Location, name, flowEvent.Detail, Add);
                     break;
 
                 case FlowEventKind.Move:
@@ -95,7 +95,7 @@ internal static class FlowRules
                     }
                     else
                     {
-                        ReportUseAfter(state, flowEvent.Location, name, Add);
+                        ReportUseAfter(state, flowEvent.Location, name, flowEvent.Detail, Add);
                     }
 
                     // PAT010: a real move that was not written as Own.Move.
@@ -181,8 +181,11 @@ internal static class FlowRules
         return string.Join(" or ", parts);
     }
 
-    /// <summary>PAT002 when the variable is dead on every path to the use, PAT003 when on some.</summary>
-    private static void ReportUseAfter(OwnState state, Location location, string name, Action<DiagnosticDescriptor, Location, object[]> add)
+    /// <summary>
+    /// PAT002 when the variable is dead on every path to the use, PAT003 when on some. <paramref name="consumed"/> describes
+    /// a move by a <c>[ConsumesThis]</c> call ("consumed by 'Build()'").
+    /// </summary>
+    private static void ReportUseAfter(OwnState state, Location location, string name, string? consumed, Action<DiagnosticDescriptor, Location, object[]> add)
     {
         var dead = state & OwnState.Dead;
         if (dead == 0)
@@ -192,7 +195,7 @@ internal static class FlowRules
 
         var what = dead switch
         {
-            OwnState.Moved => "moved",
+            OwnState.Moved => consumed ?? "moved",
             OwnState.Released => "released",
             _ => "moved or released",
         };

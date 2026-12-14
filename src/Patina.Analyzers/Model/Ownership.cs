@@ -74,8 +74,12 @@ internal sealed class MethodOwnership
         ImmutableArray<ParameterOwnership> parameters,
         bool returnDeclaredBorrowed = false,
         bool allocatedFromReceiver = false,
-        bool invalidatesBorrows = false)
+        bool invalidatesBorrows = false,
+        bool consumesThis = false,
+        bool returnsThis = false)
     {
+        ConsumesThis = consumesThis;
+        ReturnsThis = returnsThis;
         AllocatedFromReceiver = allocatedFromReceiver;
         InvalidatesBorrows = invalidatesBorrows;
         Returns = returns;
@@ -102,6 +106,19 @@ internal sealed class MethodOwnership
     /// not released (an arena's <c>Reset()</c>).
     /// </summary>
     public bool InvalidatesBorrows { get; }
+
+    /// <summary>
+    /// The method is <c>[ConsumesThis]</c>: calling it moves the receiver into the method, which becomes responsible
+    /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[ReturnsThis]</c> wins).
+    /// </summary>
+    public bool ConsumesThis { get; }
+
+    /// <summary>
+    /// The method is <c>[ReturnsThis]</c>: the result is the receiver, owned when the receiver is an owned temporary
+    /// and a borrow of it otherwise. <see cref="Returns"/> is then <see cref="ReturnOwnership.Borrowed"/>; the call
+    /// site decides.
+    /// </summary>
+    public bool ReturnsThis { get; }
 
     /// <summary>Ownership of the returned value.</summary>
     public ReturnOwnership Returns { get; }

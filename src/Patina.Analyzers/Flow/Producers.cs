@@ -12,7 +12,7 @@ internal static class Producers
 {
     /// <summary>
     /// <c>new</c> of a tracked type, a collection expression of a tracked type, an owned-returning call, an awaited owned-returning async call,
-    /// <c>Own.Move</c> of a producer, or <c>Own.Take</c> of owned storage.
+    /// <c>Own.Move</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[ReturnsThis]</c> call on any of these.
     /// </summary>
     /// <param name="captures">Resolves flow captures when classifying control-flow-graph operations.</param>
     public static ReturnOwnership Classify(OwnershipModel model, DisposableTracking tracking, IOperation? operation, Func<CaptureId, ReturnOwnership>? captures = null)
@@ -57,6 +57,12 @@ internal static class Producers
                         }
 
                         var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
+                        if (ownership.ReturnsThis)
+                        {
+                            // new Builder().Url("x") is the owned temporary itself; b.Url("x") is a borrow of b.
+                            return invocation.Instance is { } receiver ? Classify(model, tracking, receiver, captures) : ReturnOwnership.Borrowed;
+                        }
+
                         return ownership.ReturnIsAwaited ? ReturnOwnership.Borrowed : ownership.Returns;
                     default:
                         return ReturnOwnership.Borrowed;
