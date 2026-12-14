@@ -3,7 +3,7 @@ using Patina.CodeFixes.Infrastructure;
 
 namespace Patina.CodeFixes.Tests;
 
-/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018, PAT031.</summary>
+/// <summary>PAT009, PAT011, PAT013, PAT014, PAT017, PAT018, PAT031, PAT032.</summary>
 public class ContractFixTests
 {
     [Fact]
@@ -313,4 +313,72 @@ public class ContractFixTests
         }
         """,
         EquivalenceKeys.RemoveConsumesThis);
+
+    [Fact]
+    public Task Arena_Object_Passed_To_A_Parameter_That_May_Keep_It_Marks_It_Borrowed() => VerifyFix<RegionFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            static int Count(Node node) => 1;
+
+            static void Run(Action action) => action();
+
+            static void M(Arena arena)
+            {
+                var node = arena.NewObject<Node>();
+                Count({|PAT032:node|});
+                Run(() => Count({|PAT032:node|}));
+            }
+        }
+
+        [Owned]
+        sealed class Arena : IDisposable
+        {
+            [return: RegionOf]
+            public T NewObject<T>() where T : class, new() => new T();
+
+            public void Dispose() { }
+        }
+
+        [ArenaObject]
+        sealed class Node
+        {
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            static int Count([Borrowed] Node node) => 1;
+
+            static void Run([Borrowed] Action action) => action();
+
+            static void M(Arena arena)
+            {
+                var node = arena.NewObject<Node>();
+                Count(node);
+                Run(() => Count(node));
+            }
+        }
+
+        [Owned]
+        sealed class Arena : IDisposable
+        {
+            [return: RegionOf]
+            public T NewObject<T>() where T : class, new() => new T();
+
+            public void Dispose() { }
+        }
+
+        [ArenaObject]
+        sealed class Node
+        {
+        }
+        """,
+        EquivalenceKeys.MarkBorrowed);
 }
