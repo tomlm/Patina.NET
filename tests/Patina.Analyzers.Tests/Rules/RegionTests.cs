@@ -565,3 +565,18 @@ public class PAT034_InvalidRegionAnnotationTests
         new DiagnosticResult("PAT034", DiagnosticSeverity.Error).WithLocation(2).WithArguments("[StoredIn] on 'n' names the receiver, and static method 'C' has none; name a parameter: [StoredIn(nameof(arena))]"),
         new DiagnosticResult("PAT034", DiagnosticSeverity.Error).WithLocation(3).WithArguments("[StoredIn(\"n\")] on 'n' names no other parameter of 'D'"));
 }
+
+public class ParallelBorrowTests
+{
+    [Fact]
+    public Task Parallel_Lambdas_Borrow_Owned_Values_Only_For_The_Call() => VerifyAnalyzerAsync(Code.Members("""
+        static void M(string path, int[] items)
+        {
+            var log = File.OpenWrite(path);
+            Parallel.For(0, 4, i => log.WriteByte((byte)i));
+            Parallel.ForEach(items, i => log.WriteByte((byte)i));
+            Parallel.Invoke(() => log.WriteByte(1), () => log.WriteByte(2));
+            log.Dispose();                                   // no PAT021: every lambda has finished
+        }
+        """));
+}
