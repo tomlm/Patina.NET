@@ -606,7 +606,7 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [ ] How should ownership flow through plain `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` and owned removals; `[Owns]` on an `out` parameter could mean "the caller receives ownership". Deferred until a real case needs it.
 - [x] Manifest from attributes in referenced assemblies: the analyzer matches Patina attributes by name on any symbol, so a library that references `Patina.Annotations` and annotates its API ships its ownership contract with no manifest.
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression)? Deferred until an open-source trial supplies usage data and the bugs a `move` would catch.
-- [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves a `OwnedBuffer<T>` out of an `[Owns]` field.
+- [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves an `OwnedBuffer<T>` out of an `[Owns]` field.
 - [x] Phase 1.5: PAT024 (Info) reports an owned struct with mutating members passed by value to a borrowing parameter of its own type (the `PooledList<T>` hazard). Info because many such calls only read; teams can raise it.
 - [x] Phase 1.5: a bare `Task.Run(...)` statement counts as running later, like `_ = Task.Run(...)`.
 - [x] Phase 1.5: `Patina.Runtime` shares `PatinaVersion` with the other packages (the publish workflow assumes one version); split only if it ships on its own schedule.
