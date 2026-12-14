@@ -13,7 +13,7 @@
 
   <!-- Package metadata shared by Patina.Annotations and Patina.NET. -->
   <PropertyGroup>
-    <PatinaVersion>1.1.0</PatinaVersion>
+    <PatinaVersion>1.2.0</PatinaVersion>
     <Version>$(PatinaVersion)</Version>
     <Company>Iciclecreek</Company>
     <Authors>Tom Laird-McConnell</Authors>
