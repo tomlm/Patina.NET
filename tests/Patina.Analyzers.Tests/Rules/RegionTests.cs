@@ -248,6 +248,8 @@ public class PAT032_ArenaObjectEscapesTests
             using var arena = new Arena();
             var node = Node.New(arena, null, null);
             Look(node);
+            node.Equals(node);                               // borrowed (built-in manifest)
+            ReferenceEquals(node, node);
             Keep({|#0:node|});
             new Holder { Node = {|#1:node|} };
         }

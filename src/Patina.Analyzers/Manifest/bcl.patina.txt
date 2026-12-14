@@ -89,6 +89,8 @@ M:System.Threading.Tasks.Parallel.ForEach``2 borrowed=body,localInit,localFinall
 M:System.Threading.Tasks.Parallel.Invoke borrowed=actions
 M:System.Collections.Generic.List`1.ForEach borrowed=action
 M:System.Array.ForEach``1 borrowed=action
+M:System.Object.Equals borrowed=obj,objA,objB
+M:System.Object.ReferenceEquals borrowed=objA,objB
 
 # ---------------------------------------------------------------------------
 # Factories that return owned values
