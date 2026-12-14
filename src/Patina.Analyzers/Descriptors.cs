@@ -255,6 +255,41 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A call to an [InvalidatesBorrows] method of an arena (its Reset()), or its release (Dispose()), ends the arena's region early: every object allocated from it before the call is freed and may be handed out again. Using such an object afterwards reads memory that now belongs to something else. The check follows the code's order within a method, including a loop's next iteration.");
 
+    public static readonly DiagnosticDescriptor PAT036_InvalidRecyclable = Create(
+        "PAT036",
+        "Invalid [Recyclable] type",
+        "[Recyclable] type '{0}' {1}",
+        DiagnosticSeverity.Error,
+        "[Recyclable] makes Patina generate the factories that take a recycled object from an arena or a pool and run the class's constructor on it. It applies to a concrete partial class (every containing type partial too) that code outside it can name: not a struct or ref struct (a value isn't handed out again), not an abstract or static class (the allocator creates objects of it), not a private or file-local type (the factories are top-level classes). The constructor runs through [UnsafeAccessor], which needs .NET 8, and .NET 9 for a generic class.");
+
+    public static readonly DiagnosticDescriptor PAT037_RecyclableBaseHasFields = Create(
+        "PAT037",
+        "[Recyclable] base class has instance fields",
+        "[Recyclable] type '{0}' derives from '{1}', which declares instance fields and isn't [Recyclable]; mark '{1}' [Recyclable] (and partial) too, or derive from a class without fields",
+        DiagnosticSeverity.Error,
+        "A recycled object isn't zeroed again: before each construction the generated code sets every field the class declares to default, so a field the constructor doesn't assign doesn't keep the last user's value. It can do that for a base class only when the base is [Recyclable] too (its reset runs first). A base class with fields of its own that isn't [Recyclable] would leave them as the last user left them.");
+
+    public static readonly DiagnosticDescriptor PAT038_RecyclableHasNoConstructor = Create(
+        "PAT038",
+        "[Recyclable] type has no accessible constructor",
+        "[Recyclable] type '{0}' has no public or internal constructor for the generated factories to run",
+        DiagnosticSeverity.Error,
+        "The generated arena.New<T>(...) and pool.New(...) factories run a constructor of the class on each recycled object, one pair per public or internal constructor, with the constructor's accessibility. A class whose constructors are all private or protected gets none.");
+
+    public static readonly DiagnosticDescriptor PAT039_NewObjectSkipsConstructor = Create(
+        "PAT039",
+        "NewObject on a [Recyclable] type skips its constructor",
+        "'{0}' hands out a {1} as its last user left it and skips the constructor; use '{2}'",
+        DiagnosticSeverity.Warning,
+        "NewObject is the allocator's low-level entry point: it returns a recycled object (or a blank one) without running any constructor, so readonly fields, field initializers and constructor checks don't run, and every field keeps the last user's value until the caller sets it. For a [Recyclable] class, the generated arena.New<T>(...) and pool.New(...) reset the fields and run a real constructor.");
+
+    public static readonly DiagnosticDescriptor PAT040_RecyclableFactoryTypeMismatch = Create(
+        "PAT040",
+        "Recycled object factory called for a different class",
+        "'New<{0}>' resolves to {1}'s factory, which builds a {1} with {1}'s constructor; '{0}' has no constructor taking these arguments",
+        DiagnosticSeverity.Error,
+        "A [Recyclable] class's arena factory, New<T>(...), is generic so that arena.New<Node>(...) reads like a constructor call. A [Recyclable] subclass satisfies its base's factory too, and when the subclass has no constructor of its own taking the same arguments, the call resolves to the base's factory, which would build a base object and fail at run time. Pass arguments that match one of the subclass's constructors.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

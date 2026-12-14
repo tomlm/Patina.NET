@@ -46,6 +46,7 @@ internal static class VerifyFix<TFixer>
         {
             ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
             TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Patina.Own).Assembly.Location));
+            TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Patina.Runtime.Arena).Assembly.Location));
         }
 
         protected override CompilationOptions CreateCompilationOptions()

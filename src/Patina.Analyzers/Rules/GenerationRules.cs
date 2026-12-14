@@ -6,8 +6,8 @@ using Patina.Generation;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT013-PAT016 for generated destruction. Runs the generator's own model builder over each type that asks
-/// for a generated Dispose, so the diagnostics describe exactly what the generator does.
+/// PAT013-PAT016 for generated destruction and PAT036-PAT038 for [Recyclable]. Runs the generators' own model builders
+/// over each type that asks for generated code, so the diagnostics describe exactly what the generators do.
 /// </summary>
 internal static class GenerationRules
 {
@@ -15,6 +15,7 @@ internal static class GenerationRules
     {
         var problems = new List<GenerationProblem>();
         DisposeModelBuilder.Build(type, context.Compilation, problems, context.CancellationToken);
+        RecyclableModelBuilder.Build(type, context.Compilation, problems, context.CancellationToken);
         if (problems.Count == 0)
         {
             return;
@@ -29,6 +30,9 @@ internal static class GenerationRules
                     GenerationProblemKind.AsyncReleasedSynchronously => Descriptors.PAT013_AsyncReleasedSynchronously,
                     GenerationProblemKind.CannotGenerate => Descriptors.PAT014_CannotGenerateDispose,
                     GenerationProblemKind.InvalidReleaseMember => Descriptors.PAT015_InvalidReleaseMember,
+                    GenerationProblemKind.RecyclableInvalidType => Descriptors.PAT036_InvalidRecyclable,
+                    GenerationProblemKind.RecyclableBaseHasFields => Descriptors.PAT037_RecyclableBaseHasFields,
+                    GenerationProblemKind.RecyclableNoConstructor => Descriptors.PAT038_RecyclableHasNoConstructor,
                     _ => Descriptors.PAT016_NoReleaseMethod,
                 };
 
