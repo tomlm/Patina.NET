@@ -37,7 +37,7 @@ public interface IArena
     /// holds, never on its own: it lives in the arena's region (Patina's <c>[return: RegionOf]</c>, PAT032).
     /// </summary>
     [return: RegionOf]
-    T NewObject<T>()
+    T NewObject<[MoveSafe] T>()
         where T : class, IRecyclable<T>;
 
     /// <summary>
@@ -114,7 +114,7 @@ public readonly struct PoolToken
 /// <see cref="InstancePool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
 /// </summary>
 /// <typeparam name="T">The class: a <c>.ks</c> class the compiler made poolable (<see cref="IRecyclable{TSelf}"/>).</typeparam>
-public interface IInstancePool<T>
+public interface IInstancePool<[MoveSafe] T>
     where T : class, IRecyclable<T>
 {
     /// <summary>

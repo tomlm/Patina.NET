@@ -200,7 +200,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
     /// </summary>
     /// <exception cref="NotSupportedException">Always.</exception>
     [return: RegionOf]
-    public readonly T NewObject<T>()
+    public readonly T NewObject<[MoveSafe] T>()
         where T : class, IRecyclable<T>
         => throw new NotSupportedException($"A NativeArena doesn't hold managed objects: '{typeof(T).Name}' needs Patina.Runtime's managed Arena.");
 

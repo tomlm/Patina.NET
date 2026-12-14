@@ -108,8 +108,10 @@ public struct Arena : IArena, IDisposable
 
     /// <summary>
     /// Hands out an object of the class <typeparamref name="T"/>: one the arena holds, as its last user left it, or a
-    /// new one while the arena grows. The caller sets every field; the Keen# compiler's lowering of <c>new T(...)</c>
-    /// from an arena runs the constructor body on it. The object is released with everything else at
+    /// new one while the arena grows. The caller sets every field: for a <see cref="RecyclableAttribute"/> class, use the
+    /// generated <c>arena.New&lt;T&gt;(args)</c>, which runs its constructor on the object (Patina reports
+    /// <c>NewObject</c> on one, PAT039); the Keen# compiler's lowering of <c>new T(...)</c> from an arena runs the
+    /// constructor body on it. The object is released with everything else at
     /// <see cref="Reset"/> or <see cref="Dispose"/>, and kept for reuse until <see cref="Dispose"/>.
     /// </summary>
     /// <remarks>
@@ -133,7 +135,7 @@ public struct Arena : IArena, IDisposable
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: RegionOf]
-    public readonly T NewObject<T>()
+    public readonly T NewObject<[MoveSafe] T>()
         where T : class, IRecyclable<T>
     {
         var state = State;
@@ -236,7 +238,7 @@ public struct Arena : IArena, IDisposable
 
         /// <summary>The first object of class <typeparamref name="T"/> from this arena: a list for its slot.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public ObjectArena<T> AddObjectList<T>(int slot)
+        public ObjectArena<T> AddObjectList<[MoveSafe] T>(int slot)
             where T : class, IRecyclable<T>
         {
             if (slot >= _objects.Length)

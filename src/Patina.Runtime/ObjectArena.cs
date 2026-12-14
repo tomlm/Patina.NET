@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using Patina;
 
 namespace Patina.Runtime;
 
@@ -32,7 +33,7 @@ internal abstract class ObjectArena
 /// every field, the way a constructor run on recycled memory would. References a recycled object still holds keep their
 /// targets alive until they are overwritten or the arena is disposed.
 /// </remarks>
-internal sealed class ObjectArena<T> : ObjectArena
+internal sealed class ObjectArena<[MoveSafe] T> : ObjectArena
     where T : class, IRecyclable<T>
 {
     public const int InitialCapacity = 64;
@@ -46,7 +47,7 @@ internal sealed class ObjectArena<T> : ObjectArena
         if (Created == Items.Length)
         {
             var larger = new T[checked(Items.Length * 2)];
-            Items.AsSpan().CopyTo(larger);
+            Array.Copy(Items, larger, Items.Length);    // not AsSpan: T is [MoveSafe], and the old list is dropped
             Items = larger;
         }
 

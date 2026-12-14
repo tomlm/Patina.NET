@@ -35,7 +35,7 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">A <c>.ks</c> class allocated with <c>new(pool)</c>; the compiler implements <see cref="IRecyclable{TSelf}"/> on it.</typeparam>
 [Owned]
-public struct InstancePool<T> : IInstancePool<T>, IDisposable
+public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     where T : class, IRecyclable<T>
 {
     /// <summary>The returned objects a pool keeps by default.</summary>
@@ -89,8 +89,10 @@ public struct InstancePool<T> : IInstancePool<T>, IDisposable
 
     /// <summary>
     /// Hands out an object: a returned one, as its last user left it, or a new one from
-    /// <see cref="IRecyclable{TSelf}.CreateBlank"/>. The caller owns it and sets every field before using it (the Keen#
-    /// compiler's lowering of <c>new(pool) C(args)</c> runs the constructor on it); its drop returns it here.
+    /// <see cref="IRecyclable{TSelf}.CreateBlank"/>. The caller owns it and sets every field before using it: for a
+    /// <see cref="RecyclableAttribute"/> class, use the generated <c>pool.New(args)</c>, which runs its constructor on the
+    /// object (Patina reports <c>NewObject</c> on one, PAT039); the Keen# compiler's lowering of <c>new(pool) C(args)</c>
+    /// runs the constructor on it. Its drop returns it here.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -113,15 +115,24 @@ public struct InstancePool<T> : IInstancePool<T>, IDisposable
     /// Does nothing for an object that didn't come from a pool (or was already returned), and lets the GC have an object
     /// whose pool is full or disposed.
     /// </summary>
+    /// <remarks>
+    /// The object may be of a class derived from <typeparamref name="T"/> that came from its own pool (a <c>[Recyclable]</c>
+    /// base's generated <c>Dispose</c> returns a derived object): it goes back to that pool.
+    /// </remarks>
     public static void ReturnToPool([Borrowed] T item)
     {
-        if (item.Home is not InstancePoolState<T> home)
+        switch (item.Home)
         {
-            return;
-        }
+            case InstancePoolState<T> home:
+                item.Home = null;
+                home.Return(item);
+                return;
 
-        item.Home = null;
-        home.Return(item);
+            case IInstancePoolHome other:
+                item.Home = null;
+                other.Return(item);
+                return;
+        }
     }
 
     /// <summary>
@@ -146,11 +157,17 @@ public struct InstancePool<T> : IInstancePool<T>, IDisposable
     private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(InstancePool<T>));
 }
 
+/// <summary>A pool, without its class: what <see cref="InstancePool{T}.ReturnToPool"/> finds in a derived class's object.</summary>
+internal interface IInstancePoolHome
+{
+    void Return(object item);
+}
+
 /// <summary>
 /// A pool's store of returned objects: a bounded stack. The shared pool puts a small per-thread cache in front of it and
 /// takes a lock for the stack itself, as <see cref="System.Buffers.ArrayPool{T}.Shared"/> does per size.
 /// </summary>
-internal sealed class InstancePoolState<T>
+internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
     where T : class, IRecyclable<T>
 {
     /// <summary>The objects each thread's cache holds for the shared pool.</summary>
@@ -254,6 +271,8 @@ internal sealed class InstancePoolState<T>
             }
         }
     }
+
+    void IInstancePoolHome.Return(object item) => Return((T)item);
 
     public void Dispose()
     {

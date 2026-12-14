@@ -1,0 +1,27 @@
+using System;
+
+namespace Patina.Runtime;
+
+/// <summary>
+/// A class whose objects come from an <see cref="Arena"/> or an <see cref="InstancePool{T}"/> and are built by its real
+/// constructors: Patina's generator (in the Patina.NET package) implements <see cref="IRecyclable{TSelf}"/> on the
+/// <c>partial</c> class and writes, per constructor, <c>arena.New&lt;T&gt;(args)</c> and <c>pool.New(args)</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each factory takes an object from the allocator (a recycled one, or a new one while the allocator grows), sets every
+/// instance field the class declares to <c>default</c> (<c>readonly</c> ones too), and then runs the constructor on it
+/// through <c>[UnsafeAccessor]</c>: field initializers, <c>readonly</c> fields and constructor checks work as with
+/// <c>new</c>, with no reflection and the cost of an ordinary call. Plain <c>new T(args)</c> still allocates on the GC heap.
+/// </para>
+/// <para>
+/// A base class must be <c>[Recyclable]</c> too (its fields are reset first, and its constructor runs through the
+/// derived one), or declare no instance fields. With <c>[Owned(AutoDispose = true)]</c> the generated <c>Dispose</c>
+/// releases the <c>[Owns]</c> fields and then returns the object to the pool it came from. Patina reports a class it
+/// can't generate for (PAT036-PAT038) and a <c>NewObject</c> call that skips the constructor (PAT039).
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+public sealed class RecyclableAttribute : Attribute
+{
+}
