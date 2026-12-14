@@ -13,7 +13,7 @@ using Patina.Analyzers;
 
 namespace Patina.Generators.Tests;
 
-/// <summary>Runs <see cref="DisposeGenerator"/> (and optionally the Patina analyzer) over in-memory source.</summary>
+/// <summary>Runs <see cref="DisposeGenerator"/> and <see cref="RecyclableGenerator"/> (and optionally the Patina analyzer) over in-memory source.</summary>
 internal static class GeneratorHarness
 {
     private static readonly ImmutableArray<MetadataReference> s_references = LoadReferences();
@@ -25,6 +25,7 @@ internal static class GeneratorHarness
             .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll")
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .Append(MetadataReference.CreateFromFile(typeof(Patina.Own).Assembly.Location))
+            .Append(MetadataReference.CreateFromFile(typeof(Patina.Runtime.Arena).Assembly.Location))
             .ToImmutableArray();
     }
 
@@ -41,7 +42,7 @@ internal static class GeneratorHarness
     public static GeneratorDriver Drive(CSharpCompilation compilation, out Compilation output)
     {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            new[] { new DisposeGenerator().AsSourceGenerator() },
+            new[] { new DisposeGenerator().AsSourceGenerator(), new RecyclableGenerator().AsSourceGenerator() },
             parseOptions: (CSharpParseOptions)compilation.SyntaxTrees.First().Options,
             driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);

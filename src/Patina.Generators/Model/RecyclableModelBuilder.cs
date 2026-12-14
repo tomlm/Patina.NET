@@ -1,0 +1,378 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Patina.Generation;
+
+/// <summary>
+/// Turns a <c>[Recyclable]</c> class into a <see cref="RecyclableTypeModel"/>. Shared by the generator (which uses the
+/// model) and the analyzer (which reports the problems, PAT036-PAT038), so both agree on what gets generated.
+/// </summary>
+internal static class RecyclableModelBuilder
+{
+    public const string AttributeMetadataName = "Patina.Runtime.RecyclableAttribute";
+
+    private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+    /// <summary>Whether <paramref name="type"/> carries <c>[Recyclable]</c>.</summary>
+    public static bool IsRecyclable(ITypeSymbol? type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        foreach (var attribute in named.OriginalDefinition.GetAttributes())
+        {
+            if (attribute.AttributeClass is { Name: "RecyclableAttribute", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } } })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The constructors the generated factories run: public, internal and protected internal ones, plus the implicit
+    /// parameterless one, but not a record's copy constructor.
+    /// </summary>
+    public static IEnumerable<IMethodSymbol> FactoryConstructors(INamedTypeSymbol type)
+        => type.InstanceConstructors.Where(c =>
+            c.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal
+            && !(c.IsImplicitlyDeclared && type.IsRecord && c.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(c.Parameters[0].Type, type)));
+
+    public static RecyclableTypeModel? Build(INamedTypeSymbol type, Compilation compilation, List<GenerationProblem>? problems, CancellationToken cancellationToken)
+    {
+        if (!IsRecyclable(type))
+        {
+            return null;
+        }
+
+        var location = type.Locations.FirstOrDefault() ?? Location.None;
+        if (InvalidReason(type, compilation) is { } reason)
+        {
+            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableInvalidType, location, type.Name, reason));
+            return null;
+        }
+
+        // The base: the nearest [Recyclable] ancestor resets its own fields; every class in between (or every ancestor,
+        // when there is none) must declare none, or a recycled object would keep the last user's values in them.
+        INamedTypeSymbol? recyclableBase = null;
+        for (var current = type.BaseType; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            if (IsRecyclable(current))
+            {
+                recyclableBase = current;
+                break;
+            }
+
+            if (current.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(IsResettable) is not null)
+            {
+                problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableBaseHasFields, location, type.Name, current.Name));
+                return null;
+            }
+        }
+
+        var constructors = FactoryConstructors(type).ToList();
+        if (constructors.Count == 0)
+        {
+            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableNoConstructor, location, type.Name));
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var isUnsafe = false;
+        var fields = new List<RecyclableFieldModel>();
+        foreach (var field in type.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (!IsResettable(field))
+            {
+                continue;
+            }
+
+            isUnsafe |= IsPointer(field.Type);
+            var useAccessor = field.IsReadOnly || field.AssociatedSymbol is not null || !field.CanBeReferencedByName;
+            fields.Add(new RecyclableFieldModel(Escape(field.Name), field.MetadataName, field.Type.ToDisplayString(TypeFormat), useAccessor));
+        }
+
+        var constructorModels = new List<RecyclableConstructorModel>();
+        foreach (var constructor in constructors)
+        {
+            var parameters = new List<RecyclableParameterModel>();
+            foreach (var parameter in constructor.Parameters)
+            {
+                isUnsafe |= IsPointer(parameter.Type);
+                parameters.Add(new RecyclableParameterModel(
+                    Escape(parameter.Name),
+                    parameter.Type.ToDisplayString(TypeFormat),
+                    Modifiers(parameter),
+                    parameter.RefKind switch
+                    {
+                        RefKind.Ref => "ref ",
+                        RefKind.Out => "out ",
+                        RefKind.None => "",
+                        _ => "in ",
+                    },
+                    DefaultValue(parameter),
+                    !parameter.Type.IsUnmanagedType));
+            }
+
+            constructorModels.Add(new RecyclableConstructorModel(
+                constructor.DeclaredAccessibility == Accessibility.Public ? "public" : "internal",
+                new EquatableArray<RecyclableParameterModel>(parameters.ToArray())));
+        }
+
+        var containers = new List<ContainerModel>();
+        var typeParameters = new List<ITypeParameterSymbol>();
+        var names = new List<string>();
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(current, type))
+            {
+                containers.Insert(0, new ContainerModel(DisposeModelBuilder.Keyword(current), DisposeModelBuilder.NameWithTypeParameters(current)));
+            }
+
+            typeParameters.InsertRange(0, current.TypeParameters);
+            names.Insert(0, current.Name);
+        }
+
+        var isPublic = true;
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            isPublic &= current.DeclaredAccessibility == Accessibility.Public;
+        }
+
+        var dispose = DisposeModelBuilder.Build(type, compilation, problems: null, cancellationToken);
+        return new RecyclableTypeModel(
+            HintName: DisposeModelBuilder.HintName(type, ".Recyclable.g.cs"),
+            Namespace: type.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null,
+            Containers: new EquatableArray<ContainerModel>(containers.ToArray()),
+            Keyword: DisposeModelBuilder.Keyword(type),
+            Name: DisposeModelBuilder.NameWithTypeParameters(type),
+            FullName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            ShortName: type.Name,
+            HelperName: string.Join("_", names),
+            TypeParameters: new EquatableArray<string>(typeParameters.Select(t => t.Name).ToArray()),
+            ConstraintClauses: string.Concat(typeParameters.Select(Constraints)),
+            Accessibility: isPublic ? "public" : "internal",
+            IsSealed: type.IsSealed,
+            RecyclingClass: RecyclingClassName(type),
+            BaseFullName: recyclableBase?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            BaseRecyclingClass: recyclableBase is null ? null : recyclableBase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + RecyclingClassName(recyclableBase),
+            Fields: new EquatableArray<RecyclableFieldModel>(fields.ToArray()),
+            ResetDisposedFlag: dispose is { HasFlag: true },
+            EmitThrowIfStale: recyclableBase is null && !type.GetMembers("ThrowIfStale").Any(m => !DisposeModelBuilder.IsPatinaGenerated(m)),
+            Constructors: new EquatableArray<RecyclableConstructorModel>(constructorModels.ToArray()),
+            IsUnsafe: isUnsafe,
+            Version: typeof(RecyclableModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+    }
+
+    /// <summary>Why the generator can't take <paramref name="type"/> (PAT036), or null when it can.</summary>
+    private static string? InvalidReason(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (type.TypeKind == TypeKind.Struct)
+        {
+            return type.IsRefLikeType
+                ? "is a ref struct; only classes are recycled (a ref struct can't live in an arena or a pool)"
+                : "is a struct; only classes are recycled (a struct is copied, never handed out again)";
+        }
+
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return "is not a class";
+        }
+
+        if (type.IsStatic)
+        {
+            return "is static";
+        }
+
+        if (type.IsAbstract)
+        {
+            return "is abstract; an allocator can't create an object of it (mark the concrete classes [Recyclable])";
+        }
+
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (!DisposeModelBuilder.IsPartial(current))
+            {
+                return SymbolEqualityComparer.Default.Equals(current, type)
+                    ? "is not partial; declare it 'partial' so the generator can add the factories"
+                    : $"is nested in '{current.Name}', which is not partial; declare it 'partial'";
+            }
+
+            if (current.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+            {
+                return SymbolEqualityComparer.Default.Equals(current, type)
+                    ? "is private or protected; the generated factories are top-level classes, so it must be public or internal"
+                    : $"is nested in '{current.Name}', which is private or protected; the generated factories are top-level classes";
+            }
+
+            if (current.IsFileLocal)
+            {
+                return "is a file-local type; the generated factories are in another file";
+            }
+        }
+
+        var unsafeAccessor = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.UnsafeAccessorAttribute");
+        if (unsafeAccessor is null)
+        {
+            return "needs .NET 8 or later: the generated code runs the constructor through [UnsafeAccessor]";
+        }
+
+        var isGeneric = false;
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            isGeneric |= current.IsGenericType;
+        }
+
+        if (isGeneric && unsafeAccessor.ContainingAssembly.Identity.Version.Major < 9)
+        {
+            return "is generic, and before .NET 9 [UnsafeAccessor] can't reach a generic class's constructor; target .NET 9 or later, or make it non-generic";
+        }
+
+        if (compilation.GetTypeByMetadataName("Patina.Runtime.IRecyclable`1") is null)
+        {
+            return "needs Patina.Runtime (IRecyclable<T>, Arena, InstancePool<T>)";
+        }
+
+        return null;
+    }
+
+    /// <summary>An instance field the type declares, not one Patina generated (the analyzer sees generated code).</summary>
+    private static bool IsResettable(IFieldSymbol field)
+        => !field.IsStatic && !field.IsConst
+           && !DisposeModelBuilder.IsPatinaGenerated(field)
+           && !(field.AssociatedSymbol is { } associated && DisposeModelBuilder.IsPatinaGenerated(associated));
+
+    /// <summary>The nested class a type's generated code lives in, named after the type so a derived class's doesn't hide it.</summary>
+    private static string RecyclingClassName(INamedTypeSymbol type) => "__PatinaRecycling_" + type.Name;
+
+    private static string Escape(string name)
+        => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+
+    private static bool IsPointer(ITypeSymbol type)
+        => type switch
+        {
+            IPointerTypeSymbol or IFunctionPointerTypeSymbol => true,
+            IArrayTypeSymbol array => IsPointer(array.ElementType),
+            _ => false,
+        };
+
+    private static string Modifiers(IParameterSymbol parameter)
+    {
+        var scoped = parameter.ScopedKind != ScopedKind.None && !(parameter.RefKind == RefKind.Out) ? "scoped " : "";
+        var refKind = parameter.RefKind switch
+        {
+            RefKind.Ref => "ref ",
+            RefKind.Out => "out ",
+            RefKind.In => "in ",
+            RefKind.None => "",
+            _ => "ref readonly ",
+        };
+
+        return scoped + refKind + (parameter.IsParams ? "params " : "");
+    }
+
+    /// <summary>The <c>where</c> clause of a type parameter (with a leading space), or nothing when it has no constraints.</summary>
+    private static string Constraints(ITypeParameterSymbol parameter)
+    {
+        var parts = new List<string>();
+        if (parameter.HasReferenceTypeConstraint)
+        {
+            parts.Add(parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated ? "class?" : "class");
+        }
+        else if (parameter.HasUnmanagedTypeConstraint)
+        {
+            parts.Add("unmanaged");
+        }
+        else if (parameter.HasValueTypeConstraint)
+        {
+            parts.Add("struct");
+        }
+        else if (parameter.HasNotNullConstraint)
+        {
+            parts.Add("notnull");
+        }
+
+        parts.AddRange(parameter.ConstraintTypes.Select(t => t.ToDisplayString(TypeFormat)));
+        if (parameter.HasConstructorConstraint)
+        {
+            parts.Add("new()");
+        }
+
+        return parts.Count == 0 ? "" : $" where {parameter.Name} : {string.Join(", ", parts)}";
+    }
+
+    /// <summary>A parameter's default value as C# text, or null when it has none.</summary>
+    private static string? DefaultValue(IParameterSymbol parameter)
+    {
+        if (!parameter.HasExplicitDefaultValue)
+        {
+            return null;
+        }
+
+        var type = parameter.Type;
+        var value = parameter.ExplicitDefaultValue;
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
+            if (value is null)
+            {
+                return "null";
+            }
+
+            type = nullable.TypeArguments[0];
+        }
+
+        if (value is null)
+        {
+            return type.IsReferenceType ? "null" : "default";
+        }
+
+        if (type.TypeKind == TypeKind.Enum)
+        {
+            return $"({type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})({Literal(value)})";
+        }
+
+        return Literal(value);
+    }
+
+    private static string Literal(object value)
+        => value switch
+        {
+            string text => SymbolDisplay.FormatLiteral(text, quote: true),
+            char c => SymbolDisplay.FormatLiteral(c, quote: true),
+            bool b => b ? "true" : "false",
+            float f when float.IsNaN(f) => "global::System.Single.NaN",
+            float f when float.IsPositiveInfinity(f) => "global::System.Single.PositiveInfinity",
+            float f when float.IsNegativeInfinity(f) => "global::System.Single.NegativeInfinity",
+            float f => f.ToString("R", CultureInfo.InvariantCulture) + "F",
+            double d when double.IsNaN(d) => "global::System.Double.NaN",
+            double d when double.IsPositiveInfinity(d) => "global::System.Double.PositiveInfinity",
+            double d when double.IsNegativeInfinity(d) => "global::System.Double.NegativeInfinity",
+            double d => d.ToString("R", CultureInfo.InvariantCulture) + "D",
+            decimal m => m.ToString(CultureInfo.InvariantCulture) + "M",
+            long l => l.ToString(CultureInfo.InvariantCulture) + "L",
+            ulong u => u.ToString(CultureInfo.InvariantCulture) + "UL",
+            uint u => u.ToString(CultureInfo.InvariantCulture) + "U",
+            int i => i.ToString(CultureInfo.InvariantCulture),
+            byte or sbyte or short or ushort => $"({TypeKeyword(value)})({Convert.ToString(value, CultureInfo.InvariantCulture)})",
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "default",
+        };
+
+    private static string TypeKeyword(object value)
+        => value switch
+        {
+            byte => "byte",
+            sbyte => "sbyte",
+            short => "short",
+            _ => "ushort",
+        };
+}

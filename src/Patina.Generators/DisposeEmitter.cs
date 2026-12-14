@@ -188,6 +188,7 @@ internal static class DisposeEmitter
             w.Line(Release(member, async: false));
         }
 
+        EmitReturnToPool(w, model, disposing: false);
         if (model.HasFinalizer)
         {
             w.Line($"{GC}.SuppressFinalize(this);");
@@ -206,6 +207,7 @@ internal static class DisposeEmitter
             w.Line(Release(member, async: true));
         }
 
+        EmitReturnToPool(w, model, disposing: false);
         if (!model.IsStruct)
         {
             w.Line($"{GC}.SuppressFinalize(this);");
@@ -230,6 +232,7 @@ internal static class DisposeEmitter
             w.Line("base.Dispose(disposing);");
         }
 
+        EmitReturnToPool(w, model, disposing: true);
         w.Close();
     }
 
@@ -248,7 +251,21 @@ internal static class DisposeEmitter
             w.Line("await base.DisposeAsyncCore().ConfigureAwait(false);");
         }
 
+        EmitReturnToPool(w, model, disposing: false);
         w.Close();
+    }
+
+    /// <summary>
+    /// A [Recyclable] class: the last step of disposal gives the object back to the pool it came from (nothing for an
+    /// object from an arena or the heap). Only the first class in the hierarchy with a generated Dispose does it, after
+    /// every derived class's members and its own are released.
+    /// </summary>
+    private static void EmitReturnToPool(Writer w, DisposeTypeModel model, bool disposing)
+    {
+        if (model.ReturnToPool is { } type)
+        {
+            w.Line((disposing ? "if (disposing) " : "") + $"global::Patina.Runtime.InstancePool<{type}>.ReturnToPool(this);");
+        }
     }
 
     private static void EmitFlagCheck(Writer w, DisposeTypeModel model, string exit)
