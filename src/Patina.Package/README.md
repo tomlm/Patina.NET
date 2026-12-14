@@ -74,13 +74,16 @@ public sealed partial class Session            // Dispose is generated from the 
 }
 ```
 
-`Own.Move`, `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make hand-offs explicit where a signature can't.
+`[ConsumesThis]` marks a method that takes ownership of its receiver (`Build()`), and `[ReturnsThis]` a fluent method
+whose result carries the receiver's ownership, so `new RequestBuilder().Url("x").Build()` checks with no other
+annotations. `Own.Move`, the clearing `Own.Move(ref x)`, `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
+hand-offs explicit where a signature can't.
 
 ## Inside the package
 
 | Part | What it does |
 | --- | --- |
-| Analyzer | The ownership analysis and rules PAT001–PAT026 |
+| Analyzer | The ownership analysis and rules PAT001–PAT031 |
 | Generator | `Dispose`/`DisposeAsync` from `[Owns]` fields: reverse order, idempotent, AOT safe |
 | Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Move`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |

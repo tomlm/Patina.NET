@@ -30,6 +30,8 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
+| `[ConsumesThis]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
+| `[ReturnsThis]` | instance method | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
 
 ## Passing ownership to another object
 
@@ -130,6 +132,44 @@ sealed class Connection : IDisposable
 }
 ```
 
+## Methods that consume or return their receiver
+
+`[ConsumesThis]` is Rust's `self` (Swift's `consuming`): the method takes ownership of the object it is called on, as
+a builder's `Build()` or a handle's `Complete()` does. `[ReturnsThis]` marks a fluent method that returns its own
+receiver, so the result carries whatever ownership the receiver had. Together they let a builder chain need no other
+annotations:
+
+```csharp
+[Owned]
+public sealed class RequestBuilder : IDisposable
+{
+    [ReturnsThis] public RequestBuilder Url(string url) { _url = url; return this; }   // must return 'this' (PAT029)
+    [ConsumesThis] public Request Build() { var r = new Request(_url); Dispose(); return r; }  // must release or move 'this'
+    public void Dispose() { ... }
+}
+
+var request = new RequestBuilder().Url("x").Build();   // fine: the temporary flows through Url into Build
+
+var b = new RequestBuilder();
+b.Url("x");                  // a borrow of b: no new owner, nothing to release
+b.Build();                   // b is moved into Build
+b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Build()'
+```
+
+- **Call sites of `[ConsumesThis]`:** the receiver must be owned: an owned local, a temporary, or a field moved out
+  first (`Own.Take(ref _builder).Build()`). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
+  `this` in a method that only borrows it) is PAT028. So is `b.Url("x").Build()`: `Url` returns a borrow of `b`; write
+  `b.Build()` or start the chain from `Own.Move(b)`.
+- **Inside a `[ConsumesThis]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), move it
+  (`return this`, pass it to an `[Owns]` parameter), or move its `[Owns]` fields out, on every path (PAT001). Owned
+  structs work the same way (`[ConsumesThis] public void Complete()` on a `Lease<T>`). The containing type must be
+  tracked, and the method must not be static (PAT027).
+- **`[ReturnsThis]`:** every return must be `return this;` or `=> this`, and the return type must be the containing
+  type, a base type or interface of it, or a `TSelf` type parameter constrained to it (PAT029). Overrides and interface
+  implementations inherit the contract: they must return `this` too, and should say so with `[ReturnsThis]` (PAT030).
+  Abstract and interface declarations are trusted.
+- A method can't be both (PAT031): returning the receiver hands ownership straight back.
+
 ## Allocators
 
 An allocator hands out values that live in memory it owns: a pool's slots, an arena's chunks. Two attributes
@@ -199,6 +239,7 @@ Generic methods and delegate types that take the type parameter only by referenc
 public static class Own
 {
     public static T Move<[MoveSafe] T>(T value);                 // move to a new owner; the source is dead afterward
+    public static T Move<[MoveSafe] T>(ref T location);          // clearing move: also resets the source to default
     public static T Take<[MoveSafe] T>(ref T? location);         // move that also clears the source (null, or default for a struct)
     public static T Escape<[MoveSafe] T>(T value);               // move to an owner Patina can't see; the source is dead afterward
     public static T Claim<[MoveSafe] T>(T value);                // take ownership from an API that doesn't declare it
@@ -213,11 +254,28 @@ boundary explicitly:
 | --- | --- | --- |
 | `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
 | `foo(Own.Move(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
+| `foo(Own.Move(ref x))` | The same move, and `x` is reset to `default` | `x` is moved: reading it is PAT002 until it is assigned again, but dropping what is left (`x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned |
+| `foo(Own.Take(ref x))` | Move out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
 | `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
 
 `Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
 caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
+The clearing move suits code that drops every owned local at the end of its scope, as generated code often does:
+
+```csharp
+var lease = pool.New();
+try
+{
+    if (done) Keeper.Keep(Own.Move(ref lease));   // moved on this path
+    lease.Touch();                                // PAT003: may be used after it was moved
+}
+finally
+{
+    lease.Dispose();                              // quiet: a no-op where it was moved, a release where it wasn't
+}
+```
+
 Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
 them all, or `error` to forbid them, the way a Rust codebase audits `unsafe`.
