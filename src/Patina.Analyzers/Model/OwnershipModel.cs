@@ -571,7 +571,7 @@ internal sealed class OwnershipModel
     }
 
     /// <summary>Manifest entries for the method and the methods it overrides, nearest first.</summary>
-    private List<ManifestEntry> GetManifestEntries(IMethodSymbol method)
+    internal List<ManifestEntry> GetManifestEntries(IMethodSymbol method)
     {
         var result = new List<ManifestEntry>();
         foreach (var candidate in SelfAndOverridden(method))
@@ -1025,7 +1025,7 @@ internal sealed class OwnershipModel
     // Attribute matching (by name, so users may declare their own copies, as with nullable attributes)
     // ---------------------------------------------------------------------------------------------
 
-    private static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
+    internal static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
     {
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
@@ -1069,4 +1069,7 @@ internal static class PatinaNames
     public const string MoveSafe = "MoveSafeAttribute";
     public const string ConsumesThis = "ConsumesThisAttribute";
     public const string ReturnsThis = "ReturnsThisAttribute";
+    public const string ArenaObject = "ArenaObjectAttribute";
+    public const string RegionOf = "RegionOfAttribute";
+    public const string StoredIn = "StoredInAttribute";
 }

@@ -227,6 +227,27 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "[ConsumesThis] says the method takes ownership of its receiver, and [ReturnsThis] says it returns the receiver to the caller with the ownership it had. Both cannot hold; Patina applies [ReturnsThis] and ignores [ConsumesThis].");
 
+    public static readonly DiagnosticDescriptor PAT032_ArenaObjectEscapes = Create(
+        "PAT032",
+        "Arena object escapes its region",
+        "{0} belongs to {1} and can't {2}",
+        DiagnosticSeverity.Error,
+        "An [ArenaObject] value lives in its arena's region: the block that owns the arena (or the try block whose finally resets it), the lifetime of the instance that owns a class-scoped arena, or, for a parameter, its caller's region. Arena objects can be shared freely, but they can't leave their arena: storing one in a static, in a heap object, or in an object from an outer region, returning it past its region, passing it to a parameter that may keep it, or letting a lambda that may run later capture it leaves a reference to memory the arena reuses or frees. Objects from an inner region may point to objects from an outer one, never the reverse.");
+
+    public static readonly DiagnosticDescriptor PAT033_ArenaObjectUsedAfterAwait = Create(
+        "PAT033",
+        "Borrowed arena object used after await",
+        "{0} belongs to {1} and is used after the 'await' on line {2}: the caller may reset or release its arena while this method is suspended. Use it before the first 'await', or allocate from an arena this method owns",
+        DiagnosticSeverity.Error,
+        "An async method returns to its caller at its first 'await' that doesn't complete synchronously. The caller then goes on, and may reset or dispose the arena that an [ArenaObject] parameter (or 'this') came from before the method resumes. Arenas the method owns itself stay alive across its awaits.");
+
+    public static readonly DiagnosticDescriptor PAT034_InvalidRegionAnnotation = Create(
+        "PAT034",
+        "Invalid region annotation",
+        "{0}",
+        DiagnosticSeverity.Error,
+        "[return: RegionOf] and [StoredIn] name the receiver (no argument) or a parameter of the method (nameof(parameter)). A static method has no receiver, and a name that matches no parameter ties the value to nothing.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

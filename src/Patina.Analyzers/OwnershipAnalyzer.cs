@@ -52,6 +52,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT029_ReturnsThisViolated,
         Descriptors.PAT030_ReturnsThisNotSatisfied,
         Descriptors.PAT031_ConsumesThisAndReturnsThis,
+        Descriptors.PAT032_ArenaObjectEscapes,
+        Descriptors.PAT033_ArenaObjectUsedAfterAwait,
+        Descriptors.PAT034_InvalidRegionAnnotation,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -71,6 +74,14 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
 
         context.RegisterSymbolStartAction(typeContext => OnTypeStart(typeContext, model), SymbolKind.NamedType);
+
+        // Arena regions (PAT032-PAT034): only where [ArenaObject] exists at all.
+        var regions = new RegionFacts(model);
+        if (regions.Enabled)
+        {
+            context.RegisterOperationBlockAction(blockContext => RegionRules.Analyze(blockContext, regions, model));
+        }
+
         context.RegisterOperationAction(
             operationContext => ProducerRules.AnalyzeProducer(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.ObjectCreation,
