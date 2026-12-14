@@ -16,3 +16,4 @@ PAT031 | Ownership | Error | OwnershipAnalyzer
 PAT032 | Ownership | Error | OwnershipAnalyzer
 PAT033 | Ownership | Error | OwnershipAnalyzer
 PAT034 | Ownership | Error | OwnershipAnalyzer
+PAT035 | Ownership | Error | OwnershipAnalyzer

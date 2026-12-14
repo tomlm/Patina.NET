@@ -13,7 +13,7 @@ using Patina.Analyzers.Model;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// Arena regions (PAT032-PAT034). An <c>[ArenaObject]</c> value lives in the region of the arena it came from: the block
+/// Arena regions (PAT032-PAT035). An <c>[ArenaObject]</c> value lives in the region of the arena it came from: the block
 /// that owns the arena (or, when the arena is reset in a <c>finally</c>, the <c>try</c> block that resets it), the
 /// lifetime of the instance that owns a class-scoped arena, or, for a parameter, the caller's region. Inside its region
 /// it can be copied and shared freely; it must not get anywhere that may outlive the region.
@@ -30,6 +30,11 @@ namespace Patina.Analyzers.Rules;
 /// arguments, or the region <c>[return: RegionOf]</c> names), an argument (allowed for <c>[Borrowed]</c>, checked for
 /// <c>[StoredIn]</c>, an error otherwise), an event, and, through the lambda that captured it, any of these. An
 /// <c>async</c> method can't use a value of its caller's region after an <c>await</c> (PAT033).
+/// </para>
+/// <para>
+/// A region also ends early where its arena is reset (an <c>[InvalidatesBorrows]</c> call such as <c>Reset()</c>) or
+/// released: a value allocated from it before that call can't be used after it (PAT035). This part follows the code's
+/// order within the method, and a loop's next iteration.
 /// </para>
 /// </remarks>
 internal sealed class RegionRules
@@ -276,6 +281,7 @@ internal sealed class RegionRules
         }
 
         CheckAwaits();
+        CheckResets();
     }
 
     /// <summary>
@@ -1001,7 +1007,7 @@ internal sealed class RegionRules
             var action = $"be passed to '{parameter.Name}' of '{methodName}', which keeps it";
             if (keptIn is null)
             {
-                Report(region, $"{action} in a heap object, which may outlive it. Copy it to the heap with new(heap)");
+                Report(region, $"{action} in a heap object, which may outlive it. Copy it to the heap");
                 return;
             }
 
@@ -1020,14 +1026,14 @@ internal sealed class RegionRules
 
         if (region.Captured)
         {
-            var verb = RunsLater(target) ? "be captured by a task that outlives it. Give the task its own arena (Task.Run(() => { using new Arena(); ... })), or copy what it needs to the heap with new(heap)"
-                : IsThread(target) ? "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap with new(heap)"
+            var verb = RunsLater(target) ? "be captured by a task that outlives it. Give the task its own arena, or copy what it needs to the heap"
+                : IsThread(target) ? "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap"
                 : $"be captured by a lambda passed to '{parameter.Name}' of '{methodName}', which may keep it. Mark '{parameter.Name}' [Borrowed] if '{methodName}' only calls it before returning";
             Report(region, verb);
             return;
         }
 
-        Report(region, $"be passed to '{parameter.Name}' of '{methodName}', which may keep it. Copy it to the heap with new(heap), or mark '{parameter.Name}' [Borrowed] if '{methodName}' doesn't keep it");
+        Report(region, $"be passed to '{parameter.Name}' of '{methodName}', which may keep it. Copy it to the heap, or mark '{parameter.Name}' [Borrowed] if '{methodName}' doesn't keep it");
     }
 
     private static bool RunsLater(IMethodSymbol method)
@@ -1174,6 +1180,188 @@ internal sealed class RegionRules
         }
 
         return false;
+    }
+
+    // -------------------------------------------------------------------------------------------------------------
+    // Reset (PAT035)
+    // -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A value allocated from an arena (a local of its region, or of an arena parameter's) used after a call that resets
+    /// or releases that arena, in the method's own order: a reference after the call while the value it holds was
+    /// assigned before it, or a reference earlier in a loop that runs the call, holding a value from before the loop.
+    /// </summary>
+    private void CheckResets()
+    {
+        var resets = new List<(ISymbol Arena, IInvocationOperation Call)>();
+        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        {
+            if (operation is IInvocationOperation { Instance: { } instance } call
+                && ArenaVariable(instance) is { } arena)
+            {
+                var ownership = _model.GetMethodOwnership(call.TargetMethod);
+                if (ownership.InvalidatesBorrows || ownership.ReleasesReceiver)
+                {
+                    resets.Add((arena, call));
+                }
+            }
+        }
+
+        if (resets.Count == 0)
+        {
+            return;
+        }
+
+        var references = new Dictionary<ISymbol, List<IOperation>>(SymbolEqualityComparer.Default);
+        var assignments = new Dictionary<ISymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
+        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        {
+            switch (operation)
+            {
+                case IVariableDeclaratorOperation { Initializer: not null } declarator:
+                    Add(assignments, declarator.Symbol, declarator.Syntax);
+                    break;
+                case IAssignmentOperation { Target: ILocalReferenceOperation local } assignment:
+                    Add(assignments, local.Local, assignment.Syntax);
+                    break;
+                case IAssignmentOperation { Target: IParameterReferenceOperation parameter } assignment:
+                    Add(assignments, parameter.Parameter, assignment.Syntax);
+                    break;
+                case IForEachLoopOperation loop:
+                    foreach (var local in loop.Locals)
+                    {
+                        Add(assignments, local, loop.Syntax);
+                    }
+
+                    break;
+                case ILocalReferenceOperation local when !IsAssignmentTarget(operation):
+                    Add(references, local.Local, operation);
+                    break;
+                case IParameterReferenceOperation parameter when !IsAssignmentTarget(operation):
+                    Add(references, parameter.Parameter, operation);
+                    break;
+            }
+        }
+
+        foreach (var pair in _variables)
+        {
+            var variable = pair.Key;
+            var atoms = pair.Value;
+            if (!references.TryGetValue(variable, out var uses))
+            {
+                continue;
+            }
+
+            var reported = false;
+            foreach (var atom in atoms)
+            {
+                foreach (var (arena, call) in resets)
+                {
+                    if (reported || !SymbolEqualityComparer.Default.Equals(atom.Symbol, arena) || SymbolEqualityComparer.Default.Equals(variable, arena))
+                    {
+                        continue;
+                    }
+
+                    var assigned = assignments.TryGetValue(variable, out var list) ? list : new List<SyntaxNode>();
+                    foreach (var use in uses)
+                    {
+                        if (FunctionSyntax(use) != FunctionSyntax(call) || !UsedAfter(call.Syntax, use.Syntax, assigned, variable is IParameterSymbol))
+                        {
+                            continue;
+                        }
+
+                        var line = call.Syntax.GetLocation().GetMappedLineSpan().StartLinePosition.Line + 1;
+                        _report(Diagnostic.Create(Descriptors.PAT035_ArenaObjectUsedAfterReset, use.Syntax.GetLocation(), $"'{variable.Name}'", atom.Description, call.Syntax.ToString(), line));
+                        reported = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        static void Add<T>(Dictionary<ISymbol, List<T>> map, ISymbol key, T value)
+        {
+            if (!map.TryGetValue(key, out var list))
+            {
+                map[key] = list = new List<T>();
+            }
+
+            list.Add(value);
+        }
+    }
+
+    /// <summary>The arena local or parameter a call's receiver is: <c>arena.Reset()</c>, <c>arena?.Dispose()</c>.</summary>
+    private static ISymbol? ArenaVariable(IOperation instance)
+        => OperationHelpers.Unwrap(OperationHelpers.ResolveConditionalInstance(instance)) switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            _ => null,
+        };
+
+    private static bool IsAssignmentTarget(IOperation reference)
+        => reference.Parent is IAssignmentOperation assignment && assignment.Target == reference
+           || reference.Parent is IDeclarationExpressionOperation;
+
+    /// <summary>
+    /// Whether the value a variable holds at <paramref name="use"/> may be one from before <paramref name="reset"/>: the
+    /// use comes after the reset (and is reachable from it) with no assignment in between, or a loop runs both and the
+    /// variable isn't assigned in the loop. A parameter holds its value from the start.
+    /// </summary>
+    private bool UsedAfter(SyntaxNode reset, SyntaxNode use, List<SyntaxNode> assignments, bool isParameter)
+    {
+        if (reset.Span.End <= use.SpanStart)
+        {
+            var assignedBefore = isParameter || assignments.Any(a => a.Span.End <= reset.SpanStart);
+            var assignedBetween = assignments.Any(a => a.SpanStart >= reset.Span.End && a.Span.End <= use.SpanStart);
+            return assignedBefore && !assignedBetween && Reaches(reset, use);
+        }
+
+        for (var node = use.Parent; node is not null; node = node.Parent)
+        {
+            if (node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax)
+            {
+                break;
+            }
+
+            if (node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
+                && node.Span.Contains(reset.Span))
+            {
+                var loop = node;
+                return !assignments.Any(a => loop.Span.Contains(a.Span));
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether control can get from <paramref name="reset"/> to <paramref name="use"/>: not when, in some block around the
+    /// reset that doesn't hold the use, the statements from the reset's on never finish and leave only by returning.
+    /// </summary>
+    private bool Reaches(SyntaxNode reset, SyntaxNode use)
+    {
+        var model = _root.SemanticModel;
+        for (var statement = reset.FirstAncestorOrSelf<StatementSyntax>(); statement is not null; statement = statement.Parent?.FirstAncestorOrSelf<StatementSyntax>())
+        {
+            if (statement.Span.Contains(use.Span))
+            {
+                break;
+            }
+
+            if (statement.Parent is not BlockSyntax block || block.Span.Contains(use.Span) || model is null)
+            {
+                continue;
+            }
+
+            var flow = model.AnalyzeControlFlow(statement, block.Statements[block.Statements.Count - 1]);
+            if (flow is { Succeeded: true, EndPointIsReachable: false } && flow.ExitPoints.All(e => e is ReturnStatementSyntax or YieldStatementSyntax))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // -------------------------------------------------------------------------------------------------------------

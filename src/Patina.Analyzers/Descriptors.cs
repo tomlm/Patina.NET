@@ -248,6 +248,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "[return: RegionOf] and [StoredIn] name the receiver (no argument) or a parameter of the method (nameof(parameter)). A static method has no receiver, and a name that matches no parameter ties the value to nothing.");
 
+    public static readonly DiagnosticDescriptor PAT035_ArenaObjectUsedAfterReset = Create(
+        "PAT035",
+        "Arena object used after its arena was reset",
+        "{0} belongs to {1} and is used after '{2}' on line {3} freed it. Use it before the reset, or allocate it again after",
+        DiagnosticSeverity.Error,
+        "A call to an [InvalidatesBorrows] method of an arena (its Reset()), or its release (Dispose()), ends the arena's region early: every object allocated from it before the call is freed and may be handed out again. Using such an object afterwards reads memory that now belongs to something else. The check follows the code's order within a method, including a loop's next iteration.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

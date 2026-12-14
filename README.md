@@ -136,7 +136,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
 | `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
 | `[ConsumesThis]` / `[ReturnsThis]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031) |
-| `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda (PAT032-PAT034) |
+| `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
 | `Own.Move`, `Move(ref)`, `Take`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 A fluent builder needs only its receiver contracts:
@@ -187,7 +187,7 @@ catch double returns at run time. **[Patina.Runtime →](src/Patina.Runtime)**
 
 ## Rules and configuration
 
-Patina reports 33 rules (PAT001–PAT034, PAT900); most have code fixes with Fix All.
+Patina reports 34 rules (PAT001–PAT035, PAT900); most have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini

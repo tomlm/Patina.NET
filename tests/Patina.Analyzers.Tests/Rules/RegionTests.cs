@@ -8,9 +8,9 @@ namespace Patina.Analyzers.Tests.Rules;
 
 /// <summary>
 /// Arena regions: <c>[ArenaObject]</c> values may be shared freely inside their arena's region but can't leave it
-/// (PAT032), can't be used after an <c>await</c> when borrowed from the caller (PAT033), and the region annotations
-/// must name something (PAT034). The stand-ins mirror what the Keen# compiler writes for <c>using new Arena()</c>,
-/// arena classes and <c>uses allocator</c>.
+/// (PAT032), can't be used after an <c>await</c> when borrowed from the caller (PAT033) or after their arena's
+/// <c>Reset()</c> (PAT035), and the region annotations must name something (PAT034). The stand-ins mirror what the Keen#
+/// compiler writes for an arena local, arena classes and arena parameters (<c>new(arena) Node(...)</c>).
 /// </summary>
 internal static class Regions
 {
@@ -254,7 +254,7 @@ public class PAT032_ArenaObjectEscapesTests
             new Holder { Node = {|#1:node|} };
         }
         """),
-        Regions.Escape(0, "'node'", "the arena 'arena' declared on line 21", "be passed to 'node' of 'C.Keep', which may keep it. Copy it to the heap with new(heap), or mark 'node' [Borrowed] if 'C.Keep' doesn't keep it"),
+        Regions.Escape(0, "'node'", "the arena 'arena' declared on line 21", "be passed to 'node' of 'C.Keep', which may keep it. Copy it to the heap, or mark 'node' [Borrowed] if 'C.Keep' doesn't keep it"),
         Regions.Escape(1, "'node'", "the arena 'arena' declared on line 21", "be stored in 'Node', which may outlive it"));
 
     [Fact]
@@ -308,8 +308,8 @@ public class PAT032_ArenaObjectEscapesTests
             Run(() => {|#4:node|}.Check());
         }
         """),
-        Regions.Escape(0, "'node'", "the arena 'arena' declared on line 21", "be captured by a task that outlives it. Give the task its own arena (Task.Run(() => { using new Arena(); ... })), or copy what it needs to the heap with new(heap)"),
-        Regions.Escape(1, "'node'", "the arena 'arena' declared on line 21", "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap with new(heap)"),
+        Regions.Escape(0, "'node'", "the arena 'arena' declared on line 21", "be captured by a task that outlives it. Give the task its own arena, or copy what it needs to the heap"),
+        Regions.Escape(1, "'node'", "the arena 'arena' declared on line 21", "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap"),
         Regions.Escape(2, "'node'", "the arena 'arena' declared on line 21", "be captured by an event handler, which may outlive it"),
         Regions.Escape(3, "'node'", "the arena 'arena' declared on line 21", "be captured by a lambda stored in static 's_action', which outlives it"),
         Regions.Escape(4, "'node'", "the arena 'arena' declared on line 21", "be captured by a lambda passed to 'action' of 'C.Run', which may keep it. Mark 'action' [Borrowed] if 'C.Run' only calls it before returning"));
@@ -540,6 +540,93 @@ public class PAT033_ArenaObjectUsedAfterAwaitTests
             return node.Check();
         }
         """));
+}
+
+public class PAT035_ArenaObjectUsedAfterResetTests
+{
+    private static DiagnosticResult AfterReset(int location, string subject, string region, string call, int line)
+        => new DiagnosticResult("PAT035", DiagnosticSeverity.Error).WithLocation(location).WithArguments(subject, region, call, line);
+
+    [Fact]
+    public Task Used_After_A_Reset_In_The_Same_Block() => VerifyAnalyzerAsync(Regions.Members("""
+        static int M()
+        {
+            using var arena = new Arena();
+            var node = Node.New(arena, null, null);
+            var before = node.Check();
+            arena.Reset();
+            return before + {|#0:node|}.Check();
+        }
+        """),
+        AfterReset(0, "'node'", "the arena 'arena' declared on line 21", "arena.Reset()", 24));
+
+    [Fact]
+    public Task Allocating_Again_After_A_Reset_And_A_Reset_That_Returns_Are_Fine_But_A_Value_Carried_Into_A_Loop_Is_Not()
+        => VerifyAnalyzerAsync(Regions.Members("""
+            static int Fine(bool early)
+            {
+                using var arena = new Arena();
+                var total = 0;
+                for (var i = 0; i < 3; i++)
+                {
+                    var node = Node.New(arena, null, null);
+                    total += node.Check();
+                    arena.Reset();
+                }
+
+                var again = Node.New(arena, null, null);
+                if (early)
+                {
+                    arena.Reset();
+                    return total;
+                }
+
+                return total + again.Check();
+            }
+
+            static int Loop()
+            {
+                using var arena = new Arena();
+                var kept = Node.New(arena, null, null);
+                var total = 0;
+                for (var i = 0; i < 3; i++)
+                {
+                    total += {|#0:kept|}.Check();
+                    arena.Reset();
+                }
+
+                return total;
+            }
+            """),
+            AfterReset(0, "'kept'", "the arena 'arena' declared on line 42", "arena.Reset()", 48));
+
+    [Fact]
+    public Task An_Arena_Parameter_Reset_And_An_Arena_Released_Early() => VerifyAnalyzerAsync(Regions.Members("""
+        static int Param([Borrowed] Arena arena)
+        {
+            var node = Node.New(arena, null, null);
+            arena.Reset();
+            return {|#0:node|}.Check();
+        }
+
+        static int Disposed()
+        {
+            Node node;
+            var arena = new Arena();
+            try
+            {
+                node = Node.New(arena, null, null);
+            }
+            finally
+            {
+                arena.Dispose();
+            }
+
+            return {|#1:node|}.Check();
+        }
+        """),
+        AfterReset(0, "'node'", "the caller's arena", "arena.Reset()", 22),
+        AfterReset(1, "'node'", "the arena 'arena' declared on line 29", "arena.Dispose()", 36));
 }
 
 public class PAT034_InvalidRegionAnnotationTests
