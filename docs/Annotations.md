@@ -32,6 +32,9 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
 | `[ConsumesThis]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
 | `[ReturnsThis]` | instance method | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
+| `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). For a struct, the values are pointers to it |
+| `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
+| `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
 
 ## Passing ownership to another object
 
@@ -209,6 +212,54 @@ other.Dispose();                       // PAT025: 'other' is released while 'ear
 A span from `arena.NewArray<int>(8)` is a view into `arena`. After `arena.Reset()` the arena is still usable, but
 using the span is PAT002 ("'values' points into 'arena', which was reset"), or PAT003 when the reset happens on
 some paths.
+
+## Arena regions
+
+An arena frees everything it handed out at once, so its objects don't need owners: they can be copied and shared
+freely, as long as none of them outlives the arena. `[ArenaObject]` marks such a type, and three facts tie its values
+to a region:
+
+```csharp
+[Owned]
+public sealed class Arena : IDisposable
+{
+    [return: RegionOf] public T NewObject<T>() where T : class, new() { ... }   // from this arena's region
+    [InvalidatesBorrows] public void Reset() { ... }
+    public void Dispose() { ... }
+}
+
+[ArenaObject]
+public sealed class Node
+{
+    public Node? Left, Right;
+
+    public Node Init([StoredIn] Node? left, [StoredIn] Node? right) { Left = left; Right = right; return this; }
+
+    [return: RegionOf(nameof(arena))]                                          // from the caller's arena
+    public static Node New(Arena arena, [StoredIn(nameof(arena))] Node? left, [StoredIn(nameof(arena))] Node? right)
+        => arena.NewObject<Node>().Init(left, right);
+
+    public int Check() => Left is null ? 1 : 1 + Left.Check() + Right!.Check();
+}
+```
+
+A value's region is the block of the arena local it came from (or the `try` block whose `finally` resets that arena),
+the instance's lifetime for an arena field of `this`, or the caller's region for a parameter. Regions nest as blocks
+do, and an object from an inner region may point to one from an outer region, never the reverse. Storing an arena
+object in a static, a heap object or an outer region's object, returning it past its region, passing it to a parameter
+that isn't `[Borrowed]` (or `[StoredIn]` a holder it outlives), or capturing it in a lambda that may run later
+(`Task.Run`, a thread, an event) is PAT032:
+
+```csharp
+using var arena = new Arena();
+var node = Node.New(arena, null, null);
+Parallel.For(0, 4, i => node.Check());   // fine: Parallel.For's body is borrowed (built-in manifest)
+Task.Run(() => node.Check());            // PAT032: 'node' ... can't be captured by a task that outlives it
+```
+
+`[Borrowed]` on an arena-object parameter is a promise Patina checks in the method: it can use, pass on to other
+borrows, and return the argument (a result without `[return: RegionOf]` lives as long as the shortest-lived arena-object
+argument or receiver), but not keep it. An async method can't use such a parameter after an `await` (PAT033).
 
 ## Move-only types and generics
 

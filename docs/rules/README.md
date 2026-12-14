@@ -40,4 +40,7 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT029](PAT029.md): [ReturnsThis] method does not return its receiver | Error | A `[ReturnsThis]` method returns something other than `this`, returns void, is static, or has a return type that isn't its containing type or a base of it |  |
 | [PAT030](PAT030.md): Override does not satisfy [ReturnsThis] | Error | An override or interface implementation of a `[ReturnsThis]` method returns something other than `this` |  |
 | [PAT031](PAT031.md): [ConsumesThis] and [ReturnsThis] on the same method | Error | A method is marked both `[ConsumesThis]` and `[ReturnsThis]` | Remove `[ConsumesThis]` |
+| [PAT032](PAT032.md): Arena object escapes its region | Error | An `[ArenaObject]` value goes somewhere that may outlive its arena's region: a static, a heap object, an object from an outer region, a return past its region, a parameter that may keep it, or a lambda that may run later (`Task.Run`, a thread, an event) |  |
+| [PAT033](PAT033.md): Borrowed arena object used after await | Error | An async method uses an `[ArenaObject]` value from its caller's region after an `await`, when the caller may have reset its arena |  |
+| [PAT034](PAT034.md): Invalid region annotation | Error | `[return: RegionOf]` or `[StoredIn]` names the receiver of a static method, or a parameter the method doesn't have |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

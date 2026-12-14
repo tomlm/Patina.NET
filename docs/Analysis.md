@@ -135,6 +135,21 @@ Lease<int> Make()
 An allocator that is a parameter, field, or static outlives the call and is not judged. See
 [Annotations](Annotations.md#allocators).
 
+### Arena regions
+
+`[ArenaObject]` values (objects an arena's `[return: RegionOf]` method hands out) aren't owned: they can be shared
+freely within their arena's region, and must not outlive it. The region is the arena local's block (or the `try` block
+whose `finally` resets it), so the check is lexical and needs no lifetime annotations:
+
+```csharp
+using var arena = new Arena();
+var node = Node.New(arena, null, null);
+s_last = node;                          // PAT032: ... can't be stored in static 's_last', which outlives it
+Task.Run(() => node.Check());           // PAT032: ... can't be captured by a task that outlives it
+```
+
+See [Annotations](Annotations.md#arena-regions), [PAT032](rules/PAT032.md) and [PAT033](rules/PAT033.md).
+
 ### Native memory
 
 ```csharp
