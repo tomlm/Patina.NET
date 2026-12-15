@@ -293,23 +293,23 @@ internal sealed class OwnershipModel
             parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries, inferred));
         }
 
-        var returnsThis = IsReturnsThis(method) || inferred is { ReturnsThis: true };
+        var returnsReceiver = IsReturnsReceiver(method) || inferred is { ReturnsReceiver: true };
         return new MethodOwnership(
-            returnsThis ? ReturnOwnership.Borrowed : returns,
-            awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
+            returnsReceiver ? ReturnOwnership.Borrowed : returns,
+            awaited && returns != ReturnOwnership.Borrowed && !returnsReceiver,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method, out var allocatorParameter),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
-            consumesThis: !returnsThis && IsConsuming(method),
-            returnsThis: returnsThis,
+            consumesReceiver: !returnsReceiver && IsConsuming(method),
+            returnsReceiver: returnsReceiver,
             allocatedFromParameter: allocatorParameter);
     }
 
     /// <summary>
     /// An instance method declared <c>[Consuming]</c>, on itself, a method it overrides, or an interface method it
-    /// implements: calling it moves the receiver into the method.
+    /// implements: calling it gives the receiver to the method.
     /// </summary>
     public static bool IsConsuming(IMethodSymbol method)
         => !method.IsStatic && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation && HasContractAttribute(method, PatinaNames.Consuming);
@@ -318,9 +318,9 @@ internal sealed class OwnershipModel
     /// An instance method declared <c>[return: This]</c>, on itself, a method it overrides, or an interface method it
     /// implements: the result is the receiver, with the receiver's ownership.
     /// </summary>
-    public static bool IsReturnsThis(IMethodSymbol method)
+    public static bool IsReturnsReceiver(IMethodSymbol method)
         => !method.IsStatic && !method.ReturnsVoid && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation
-           && HasContractAttribute(method, PatinaNames.ReturnsThis);
+           && HasContractAttribute(method, PatinaNames.ReturnsReceiver);
 
     /// <summary>
     /// The nearest declaration of a receiver contract above <paramref name="method"/>: a method it overrides, or an
@@ -354,7 +354,7 @@ internal sealed class OwnershipModel
     /// Where a receiver contract is written: <c>[return: This]</c> on the return value, <c>[Consuming]</c> on the method.
     /// </summary>
     public static ImmutableArray<AttributeData> ContractAttributes(IMethodSymbol method, string name)
-        => name == PatinaNames.ReturnsThis ? method.GetReturnTypeAttributes() : method.GetAttributes();
+        => name == PatinaNames.ReturnsReceiver ? method.GetReturnTypeAttributes() : method.GetAttributes();
 
     /// <summary>The interface methods <paramref name="method"/> implements, explicitly or implicitly.</summary>
     private static IEnumerable<IMethodSymbol> ImplementedInterfaceMethods(IMethodSymbol method)
@@ -841,7 +841,7 @@ internal sealed class OwnershipModel
     /// <c>[NoCopy]</c>; its generic is marked <c>nocopy=true</c> in the manifest (the built-in one marks <c>Span&lt;T&gt;</c>,
     /// <c>ReadOnlySpan&lt;T&gt;</c>, <c>Task&lt;T&gt;</c>, <c>ValueTask&lt;T&gt;</c>, and channels); it belongs to a <c>Patina.Own</c> helper;
     /// or it belongs to a generic method or delegate type whose signature uses it only as by-reference parameters
-    /// (<c>ref</c>, <c>in</c>, <c>out</c>), directly or through other move-safe type parameters.
+    /// (<c>ref</c>, <c>in</c>, <c>out</c>), directly or through other <c>[NoCopy]</c> type parameters.
     /// </summary>
     public bool IsNoCopy(ITypeParameterSymbol typeParameter)
     {
@@ -939,7 +939,7 @@ internal sealed class OwnershipModel
         return true;
     }
 
-    /// <summary>Whether every occurrence of <paramref name="typeParameter"/> in <paramref name="type"/> is a type argument for a move-safe type parameter.</summary>
+    /// <summary>Whether every occurrence of <paramref name="typeParameter"/> in <paramref name="type"/> is a type argument for a <c>[NoCopy]</c> type parameter.</summary>
     private bool OnlyInNoCopyPositions(ITypeSymbol type, ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting, int depth)
     {
         if (depth > 8 || type is not INamedTypeSymbol named)
@@ -1131,7 +1131,7 @@ internal static class PatinaNames
     public const string InvalidatesBorrows = "InvalidatesBorrowsAttribute";
     public const string NoCopy = "NoCopyAttribute";
     public const string Consuming = "ConsumingAttribute";
-    public const string ReturnsThis = "ThisAttribute";
+    public const string ReturnsReceiver = "ThisAttribute";
     public const string ArenaObject = "ArenaObjectAttribute";
     public const string RegionOf = "RegionOfAttribute";
     public const string StoredIn = "StoredInAttribute";

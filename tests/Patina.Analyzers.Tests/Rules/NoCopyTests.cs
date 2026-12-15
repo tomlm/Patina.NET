@@ -53,7 +53,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """;
 
     [Fact]
-    public Task Creating_A_Copying_Collection_Of_A_Move_Only_Type() => VerifyAnalyzerAsync(Types("""
+    public Task Creating_A_Copying_Collection_Of_A_Non_Copyable_Type() => VerifyAnalyzerAsync(Types("""
         void M()
         {
             var leases = new {|PAT026:List<Handle<int>>|}();
@@ -134,7 +134,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """));
 
     [Fact]
-    public Task Move_Safe_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
+    public Task NoCopy_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
         void Spans(Span<Handle<int>> slots, ReadOnlySpan<Session> sessions)
         {
             slots[0].Value = sessions.Length;
@@ -149,9 +149,9 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         void OwnHelpers()
         {
             var lease = new Handle<int>();
-            var moved = Own.Give(lease);
-            var explicitMove = Own.Give<Handle<int>>(moved);
-            explicitMove.Dispose();
+            var given = Own.Give(lease);
+            var explicitGive = Own.Give<Handle<int>>(given);
+            explicitGive.Dispose();
         }
 
         async Task<Session> OpenAsync()
@@ -187,15 +187,15 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """));
 
     [Fact]
-    public Task A_Manifest_Marks_A_Library_Generic_Move_Safe() => VerifyAnalyzerAsync(
+    public Task A_Manifest_Marks_A_Library_Generic_NoCopy() => VerifyAnalyzerAsync(
         Types("""
             void M()
             {
                 var ring = new Ring<Handle<int>>();
                 var copies = new {|PAT026:Copies<Handle<int>>|}();
                 var direct = Factory.{|PAT026:Copy|}(new Handle<int>());
-                var moved = Factory.Move(new Handle<int>());
-                moved.Dispose();
+                var passed = Factory.Pass(new Handle<int>());
+                passed.Dispose();
             }
             """) + """
 
@@ -205,14 +205,14 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
             public static class Factory
             {
-                public static T Move<T>(T value) => value;
+                public static T Pass<T>(T value) => value;
 
                 public static T Copy<T>(T value) => value;
             }
             """,
         test => test.TestState.AdditionalFiles.Add(("nocopy.patina.txt", """
             T:Ring`1 nocopy=true
-            M:Factory.Move``1 nocopy=true
+            M:Factory.Pass``1 nocopy=true
             """)));
 
     [Fact]

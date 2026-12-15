@@ -25,7 +25,7 @@ internal static class OwnershipSyntax
 
     /// <summary>
     /// Whether <paramref name="reference"/> sits inside the repeated part of a loop that never assigns
-    /// <paramref name="name"/>: a move there runs again on the next iteration (PAT012).
+    /// <paramref name="name"/>: a give there runs again on the next iteration (PAT012).
     /// </summary>
     public static bool IsInLoopWithoutAssignment(SyntaxNode reference, string name)
     {

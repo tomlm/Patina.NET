@@ -44,7 +44,7 @@ public struct BumpArena : IDisposable
 }
 
 /// <summary>A collection that moves its elements; non-copyable types are welcome.</summary>
-public sealed class MoveQueue<[NoCopy] T>
+public sealed class NoCopyQueue<[NoCopy] T>
 {
     private T _head = default!;
 
@@ -142,7 +142,7 @@ internal sealed class Workloads
 
     public void Queue()
     {
-        var queue = new MoveQueue<Session>();
+        var queue = new NoCopyQueue<Session>();
         queue.Enqueue(new Session());
     }
 

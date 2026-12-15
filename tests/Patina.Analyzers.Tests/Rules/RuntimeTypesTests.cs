@@ -71,7 +71,7 @@ public class RuntimeTypesTests
 
         static void Caller() { using var b = Make(10); b.Span[0] = 1; }
 
-        static void Move(int n)
+        static void Give(int n)
         {
             var a = ArrayPool<byte>.Shared.New(n);
             var b = Own.Give(a);
@@ -244,7 +244,7 @@ public class RuntimeTypesTests
         """));
 
     [Fact]
-    public Task Own_Replace_Moves_Its_Value_In() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Own_Replace_Takes_Its_Value() => VerifyAnalyzerAsync(Code.Members("""
         static void Store(ref RentedArray<byte> slot, int n)
         {
             var next = ArrayPool<byte>.Shared.New(n);

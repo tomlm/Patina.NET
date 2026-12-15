@@ -7,7 +7,7 @@ namespace Patina.CodeFixes.Tests;
 public class ContractFixTests
 {
     [Fact]
-    public Task Using_Moved_Out_Becomes_A_Finally() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Using_Given_Away_Becomes_A_Finally() => VerifyFix<UsingGiveFixer>.RunAsync(
         """
         using System.IO;
 
@@ -55,7 +55,7 @@ public class ContractFixTests
         EquivalenceKeys.UsingToFinally);
 
     [Fact]
-    public Task Struct_Handed_Out_Of_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Struct_Handed_Out_Of_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingGiveFixer>.RunAsync(
         """
         using System;
         using Patina;
@@ -117,7 +117,7 @@ public class ContractFixTests
         EquivalenceKeys.InsertGive);
 
     [Fact]
-    public Task Struct_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Struct_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingGiveFixer>.RunAsync(
         """
         using System;
         using Patina;
@@ -173,7 +173,7 @@ public class ContractFixTests
         EquivalenceKeys.InsertGive);
 
     [Fact]
-    public Task Class_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Class_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingGiveFixer>.RunAsync(
         """
         using System.IO;
 
@@ -436,7 +436,7 @@ public class ContractFixTests
         """,
         EquivalenceKeys.MakePartial);
     [Fact]
-    public Task Removes_Consuming_Sharing_A_List_With_Another_Attribute() => VerifyFix<ConsumingAndReturnsThisFixer>.RunAsync(
+    public Task Removes_Consuming_Sharing_A_List_With_Another_Attribute() => VerifyFix<ConsumingAndReturnsReceiverFixer>.RunAsync(
         """
         using System;
         using Patina;
@@ -462,7 +462,7 @@ public class ContractFixTests
         EquivalenceKeys.RemoveConsuming);
 
     [Fact]
-    public Task Removes_A_Consuming_List_Of_Its_Own() => VerifyFix<ConsumingAndReturnsThisFixer>.RunAsync(
+    public Task Removes_A_Consuming_List_Of_Its_Own() => VerifyFix<ConsumingAndReturnsReceiverFixer>.RunAsync(
         """
         using Patina;
 

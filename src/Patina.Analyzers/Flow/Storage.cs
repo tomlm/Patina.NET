@@ -10,12 +10,12 @@ internal enum StoreKind : byte
     /// <summary>A local or parameter: flow analysis follows it.</summary>
     Variable,
 
-    /// <summary>An <c>[Owns]</c> field or property of another object (or an element of its <c>[Owns]</c> collection): ownership moves there.</summary>
+    /// <summary>An <c>[Owns]</c> field or property of another object (or an element of its <c>[Owns]</c> collection): ownership goes there.</summary>
     OwnsMember,
 
     /// <summary>
     /// An <c>[Owns]</c> field or property of this object or a static, or an element of such an <c>[Owns]</c>
-    /// collection: ownership moves to the object, and the variable keeps a borrow of the value.
+    /// collection: ownership goes to the object, and the variable keeps a borrow of the value.
     /// </summary>
     OwnedHere,
 

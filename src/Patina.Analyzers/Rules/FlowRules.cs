@@ -67,7 +67,7 @@ internal static class FlowRules
 
                 case FlowEventKind.Release:
                     // Dropping what Own.Give(ref x) left behind (a default struct; a null class is only reached through
-                    // x?.Dispose(), which the null check filters) does nothing: not a use after move.
+                    // x?.Dispose(), which the null check filters) does nothing: not a use after give.
                     if ((state & OwnState.Vacated) != 0 && OwnershipTransfer.VariableType(flowEvent.Variable) is { IsValueType: true })
                     {
                         state &= ~OwnState.Vacated;
@@ -105,7 +105,7 @@ internal static class FlowRules
                         ReportUseAfter(state, flowEvent.Location, name, flowEvent.Detail, Add);
                     }
 
-                    // PAT010: a real move that was not written as Own.Give.
+                    // PAT010: a real give that was not written as Own.Give.
                     if (flowEvent.Kind == FlowEventKind.ImplicitGive && live)
                     {
                         Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name);
@@ -155,7 +155,7 @@ internal static class FlowRules
                     AddWithProperties(Descriptors.PAT011_WrongPool, flowEvent.Location, ImmutableDictionary<string, string?>.Empty.Add(Descriptors.PoolProperty, pools[0]), name, pools[0], pools[1]);
                     break;
 
-                case FlowEventKind.MoveOutOfUsing:
+                case FlowEventKind.GiveOutOfUsing:
                     if (live)
                     {
                         Add(Descriptors.PAT009_GiveAwayUsing, flowEvent.Location, name);
@@ -190,7 +190,7 @@ internal static class FlowRules
 
     /// <summary>
     /// PAT002 when the variable is dead on every path to the use, PAT003 when on some. <paramref name="consumed"/> describes
-    /// a move by a <c>[Consuming]</c> call ("consumed by 'Build()'").
+    /// a give to a <c>[Consuming]</c> call ("consumed by 'Build()'").
     /// </summary>
     private static void ReportUseAfter(OwnState state, Location location, string name, string? consumed, Action<DiagnosticDescriptor, Location, object[]> add)
     {
@@ -202,7 +202,7 @@ internal static class FlowRules
 
         if ((dead & OwnState.Vacated) != 0)
         {
-            dead = (dead & ~OwnState.Vacated) | OwnState.Given; // Own.Give(ref x) is a move like any other
+            dead = (dead & ~OwnState.Vacated) | OwnState.Given; // Own.Give(x) is a give like any other
         }
 
         var what = dead switch

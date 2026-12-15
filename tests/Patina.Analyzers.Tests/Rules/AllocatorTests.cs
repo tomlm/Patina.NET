@@ -78,7 +78,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
             {|PAT025:pool|}.Dispose();
         }
 
-        void MovedToAnotherLocal()
+        void GivenToAnotherLocal()
         {
             var pool = new TestPool<int>(4);
             var first = pool.New();
@@ -144,7 +144,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
             }
         }
 
-        Handle<int> ThroughOwnMove()
+        Handle<int> ThroughOwnGive()
         {
             using var pool = new TestPool<int>(4);
             var lease = pool.New();

@@ -316,7 +316,7 @@ public class PAT009_GiveAwayUsingTests
 public class PAT010_ImplicitCopyTests
 {
     [Fact]
-    public Task Alias_Assignment_Reports_And_Moves() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Alias_Assignment_Reports_And_Gives() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var a = File.OpenRead(p);
@@ -336,7 +336,7 @@ public class PAT010_ImplicitCopyTests
         """));
 
     [Fact]
-    public Task Passing_To_Owning_Parameter_Moves_Without_Report() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Passing_To_Owning_Parameter_Gives_Without_Report() => VerifyAnalyzerAsync(Code.Members("""
         string M(string p)
         {
             var s = File.OpenRead(p);
@@ -353,7 +353,7 @@ public class PAT010_ImplicitCopyTests
         """));
 
     [Fact]
-    public Task Explicit_Moves_Do_Not_Report() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Explicit_Gives_Do_Not_Report() => VerifyAnalyzerAsync(Code.Members("""
         [Owns] Stream? _owned;
 
         public void Dispose() => _owned?.Dispose();
@@ -396,7 +396,7 @@ public class PAT010_ImplicitCopyTests
 public class PAT012_GiveInLoopTests
 {
     [Fact]
-    public Task Move_Repeated_By_Loop_Reports() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Give_Repeated_By_Loop_Reports() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var s = File.OpenRead(p);
@@ -409,7 +409,7 @@ public class PAT012_GiveInLoopTests
         """));
 
     [Fact]
-    public Task Implicit_Move_In_Foreach_Reports() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Implicit_Give_In_Foreach_Reports() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p, int[] items)
         {
             var {|PAT001:s|} = File.OpenRead(p);
@@ -421,7 +421,7 @@ public class PAT012_GiveInLoopTests
         """));
 
     [Fact]
-    public Task Loops_That_Do_Not_Repeat_The_Move_Are_Clean() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Loops_That_Do_Not_Repeat_The_Give_Are_Clean() => VerifyAnalyzerAsync(Code.Members("""
         void AssignedInside(string p)
         {
             while (Flag())
@@ -431,7 +431,7 @@ public class PAT012_GiveInLoopTests
             }
         }
 
-        void ReassignedAfterMove(string p)
+        void ReassignedAfterGive(string p)
         {
             var s = File.OpenRead(p);
             while (Flag())
@@ -443,7 +443,7 @@ public class PAT012_GiveInLoopTests
             s.Dispose();
         }
 
-        void BreakAfterMove(string p)
+        void BreakAfterGive(string p)
         {
             var s = File.OpenRead(p);
             while (true)

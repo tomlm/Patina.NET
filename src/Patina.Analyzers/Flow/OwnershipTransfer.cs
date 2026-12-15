@@ -13,7 +13,7 @@ internal enum RootRole : byte
     /// <summary>A statement, or a branch condition: the value is only read.</summary>
     Use,
 
-    /// <summary>A <c>return</c> value: ownership moves to the caller.</summary>
+    /// <summary>A <c>return</c> value: ownership goes to the caller.</summary>
     Return,
 
     /// <summary>A branch condition: the value is read, and the branch may refine ownership.</summary>
@@ -56,7 +56,7 @@ internal sealed class OwnershipTransfer
     }
 
     private readonly FunctionContext _context;
-    /// <summary>Expressions now carrying a moved value, and the variable it came from (-1 when produced fresh).</summary>
+    /// <summary>Expressions now carrying a given value, and the variable it came from (-1 when produced fresh).</summary>
     private readonly Dictionary<IOperation, int> _ownedTemporaries = new();
 
     /// <summary>For the PAT021 message: the escaped view expression per owner.</summary>
@@ -75,13 +75,13 @@ internal sealed class OwnershipTransfer
     private readonly HashSet<int> _handedOff = new();
 
     /// <summary>
-    /// Per variable, the <c>[Consuming]</c> method that moved it (null when different methods did), for the PAT002
-    /// message "consumed by 'Build()'". Not used for a variable that is also moved some other way.
+    /// Per variable, the <c>[Consuming]</c> method that took it (null when different methods did), for the PAT002
+    /// message "consumed by 'Build()'". Not used for a variable that is also given away some other way.
     /// </summary>
     private readonly Dictionary<int, string?> _consumedBy = new();
 
-    /// <summary>Variables moved other than by a <c>[Consuming]</c> call.</summary>
-    private readonly HashSet<int> _movedOtherwise = new();
+    /// <summary>Variables given away other than to a <c>[Consuming]</c> call.</summary>
+    private readonly HashSet<int> _givenOtherwise = new();
 
     /// <summary>Set by classification when the consumer stores into an owner: the owning member.</summary>
     private ISymbol? _pendingOwner;
@@ -149,7 +149,7 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
-    /// <c>this</c> in a <c>[Consuming]</c> method is discharged by releasing or moving it, or by moving (or releasing)
+    /// <c>this</c> in a <c>[Consuming]</c> method is discharged by releasing it or giving it away, or by taking (or releasing)
     /// every <c>[Owns]</c> member out of it: what is left owns nothing.
     /// </summary>
     private OwnState ThisExitState(FlowState state)
@@ -171,7 +171,7 @@ internal sealed class OwnershipTransfer
         return (self & ~OwnState.Live) | OwnState.Given;
     }
 
-    /// <summary>'this' left the method (released, moved, lost track of): its [Owns] members went with it.</summary>
+    /// <summary>'this' left the method (released, given away, lost track of): its [Owns] members went with it.</summary>
     private void ReleaseThisMembers()
     {
         for (var i = 0; i < _context.VariableCount; i++)
@@ -183,15 +183,15 @@ internal sealed class OwnershipTransfer
         }
     }
 
-    /// <summary>"consumed by 'Build()'" when the variable was only ever moved by one [Consuming] method.</summary>
+    /// <summary>"consumed by 'Build()'" when the variable was only ever given to one [Consuming] method.</summary>
     private string? DeadDetail(int variable)
-        => !_movedOtherwise.Contains(variable) && _consumedBy.TryGetValue(variable, out var method) && method is not null
+        => !_givenOtherwise.Contains(variable) && _consumedBy.TryGetValue(variable, out var method) && method is not null
             ? $"consumed by '{method}()'"
             : null;
 
     /// <summary>
     /// Along a branch on a call with <c>[OwnsWhen(v)]</c> parameters (<c>if (!queue.TryAdd(s))</c>), those
-    /// arguments are moved only on the side where the call returned <c>v</c>.
+    /// arguments are given away only on the side where the call returned <c>v</c>.
     /// </summary>
     public static void RefineOwnershipTransfer(FunctionContext context, IOperation condition, bool conditionValue, FlowState state)
     {
@@ -320,7 +320,7 @@ internal sealed class OwnershipTransfer
         // Own.Give(b).Url("x"): a [return: This] call on a value given away carries that value on.
         if (operation is IInvocationOperation { Instance: { } fluentReceiver } fluent
             && _ownedTemporaries.TryGetValue(OperationHelpers.Unwrap(fluentReceiver)!, out var carried)
-            && _context.Model.GetMethodOwnership(fluent.TargetMethod, _context.Tracking).ReturnsThis)
+            && _context.Model.GetMethodOwnership(fluent.TargetMethod, _context.Tracking).ReturnsReceiver)
         {
             _ownedTemporaries[fluent] = carried;
         }
@@ -360,7 +360,7 @@ internal sealed class OwnershipTransfer
 
     /// <summary>
     /// Creating a lambda, or calling (or referencing) a local function: each captured variable is used there, so
-    /// capturing a released or moved value is PAT002/PAT003, reported at the reference inside the function. A
+    /// capturing a released or given-away value is PAT002/PAT003, reported at the reference inside the function. A
     /// function that takes a captured value takes ownership with it.
     /// </summary>
     private void OnNestedFunction(ISymbol function, IOperation? delegateValue = null, RootRole role = RootRole.Use)
@@ -615,7 +615,7 @@ internal sealed class OwnershipTransfer
         var before = _state[variable];
 
         // Compiler-generated disposal (using, await using) is never reported: a 'using' local that was
-        // moved or released explicitly is handled by the dedicated rules, not as a double release.
+        // given away or released explicitly is handled by the dedicated rules, not as a double release.
         var report = _events is not null && !(reference.IsImplicit && (consumer?.IsImplicit ?? true));
         var symbol = _context.GetVariable(variable);
 
@@ -669,7 +669,7 @@ internal sealed class OwnershipTransfer
             }
             else
             {
-                _movedOtherwise.Add(variable);
+                _givenOtherwise.Add(variable);
             }
         }
 
@@ -716,7 +716,7 @@ internal sealed class OwnershipTransfer
                 var outOfUsing = (before & OwnState.Live) != 0
                                  && _context.IsUsingVariable(variable)
                                  && !IsClearingGive(consumer)
-                                 && !MoveStaysInUsingScope(consumer, child);
+                                 && !GiveStaysInUsingScope(consumer, child);
                 if (report)
                 {
                     var flags = (before & OwnState.Dead) != 0 && OwnershipSyntax.IsInLoopWithoutAssignment(reference.Syntax, symbol.Name)
@@ -725,7 +725,7 @@ internal sealed class OwnershipTransfer
                     _events!.Add(action == Action.ImplicitGive ? FlowEventKind.ImplicitGive : FlowEventKind.Give, symbol, location, before, deadDetail, flags);
                     if (outOfUsing)
                     {
-                        _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
+                        _events.Add(FlowEventKind.GiveOutOfUsing, symbol, location, before);
                     }
                 }
 
@@ -734,7 +734,7 @@ internal sealed class OwnershipTransfer
                     _handedOff.Add(variable);
                 }
 
-                // Moving out of a 'using' hands over a value that will be disposed anyway: the receiver gets nothing.
+                // Giving a value out of a 'using' hands over one that will be disposed anyway: the receiver gets nothing.
                 // Own.Escape hands it to an owner Patina cannot see: the result is not owned here either.
                 if ((before & OwnState.Live) != 0 && !outOfUsing && action != Action.HandOff)
                 {
@@ -760,7 +760,7 @@ internal sealed class OwnershipTransfer
                     _events!.Add(FlowEventKind.Give, symbol, location, before);
                     if (lentOutOfUsing)
                     {
-                        _events.Add(FlowEventKind.MoveOutOfUsing, symbol, location, before);
+                        _events.Add(FlowEventKind.GiveOutOfUsing, symbol, location, before);
                     }
                 }
 
@@ -859,7 +859,7 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
-    /// The owner's value is released, moved, or lost track of: every view into it is now invalid (or, when Patina
+    /// The owner's value is released, given away, or lost track of: every view into it is now invalid (or, when Patina
     /// loses track of the owner, no longer judged). Releasing an owner whose view escaped is PAT021.
     /// </summary>
     private void InvalidateViews(int owner, Action action, Location location, OwnState before)
@@ -876,7 +876,7 @@ internal sealed class OwnershipTransfer
         {
             Action.Release => OwnState.Released,
 
-            // Moved or handed off: the memory lives on with its new owner (often together with the view,
+            // Given away or handed off: the memory lives on with its new owner (often together with the view,
             // as in 'return (Own.Escape(owner), slice)'), so stop judging its views rather than guess.
             Action.Give or Action.ImplicitGive or Action.HandOff or Action.Take
                 or Action.Escape or Action.StoreEscape or Action.OutWrite => OwnState.Unassigned,
@@ -993,7 +993,7 @@ internal sealed class OwnershipTransfer
 
     /// <summary>
     /// Whether an owned value goes somewhere that may outlive this method: returned, stored in a field, static, or
-    /// collection, handed to an <c>[Owns]</c> parameter or member, or handed off with <c>Own.Escape</c>. Moving it into
+    /// collection, handed to an <c>[Owns]</c> parameter or member, or handed off with <c>Own.Escape</c>. Giving it to
     /// another local (also through <c>Own.Give</c>) keeps it here; anything Patina cannot follow is not judged.
     /// </summary>
     private bool AllocationEscapes(Action action, IOperation? consumer, IOperation child, RootRole role)
@@ -1065,7 +1065,7 @@ internal sealed class OwnershipTransfer
 
     /// <summary>
     /// The allocator is released: any value allocated from it that is still live, or that escaped, now points into
-    /// freed memory (PAT025). Moved or lost track of, the allocator lives on elsewhere: stop judging its allocations.
+    /// freed memory (PAT025). Given away or lost track of, the allocator lives on elsewhere: stop judging its allocations.
     /// </summary>
     private void ReleaseAllocations(int allocator, Action action, Location location, OwnState before)
     {
@@ -1111,11 +1111,11 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
-    /// PAT009 applies only when a moved 'using' value outlives the using scope. Handing it to a wrapper that
+    /// PAT009 applies only when a given-away 'using' value outlives the using scope. Handing it to a wrapper that
     /// is itself a 'using' local (or using resource) in the same scope is fine: the wrapper is disposed first,
     /// and the second dispose does nothing.
     /// </summary>
-    private static bool MoveStaysInUsingScope(IOperation? consumer, IOperation child)
+    private static bool GiveStaysInUsingScope(IOperation? consumer, IOperation child)
     {
         switch (consumer)
         {
@@ -1174,7 +1174,7 @@ internal sealed class OwnershipTransfer
             _ => false,
         };
 
-    /// <summary>Remembers the expression that now carries the moved value, so an assignment of it becomes Live.</summary>
+    /// <summary>Remembers the expression that now carries the given value, so an assignment of it becomes Live.</summary>
     private void MarkOwnedTemporary(IOperation? consumer, IOperation reference, int source)
     {
         if (consumer is IArgumentOperation { Parent: IInvocationOperation invocation }
@@ -1450,7 +1450,7 @@ internal sealed class OwnershipTransfer
                 switch (Storage.Classify(assignment.Target, _context.Model, out var description, out var owner))
                 {
                     case StoreKind.Variable:
-                        // 'var b = a;' aliases the owner: a move without Own.Give (PAT010).
+                        // 'var b = a;' aliases the owner: a give without Own.Give (PAT010).
                         return _context.ResolveAssignmentTarget(assignment.Target) >= 0 ? Action.ImplicitGive : Action.Escape;
                     case StoreKind.OwnsMember:
                         return Action.Give;
@@ -1536,7 +1536,7 @@ internal sealed class OwnershipTransfer
             {
                 case OwnHelper.Give:
                 case OwnHelper.Claim:
-                    return Action.Give; // claiming a value you already own is a plain move
+                    return Action.Give; // claiming a value you already own is a plain give
                 case OwnHelper.Take:
                     return Action.Take;
                 case OwnHelper.Escape:
@@ -1595,8 +1595,8 @@ internal sealed class OwnershipTransfer
                     return Action.Escape; // not a constant: never a false positive
                 }
 
-                var moves = parameterOwnership.Kind == ParameterOwnershipKind.OwnsUnless ? !value : value;
-                return moves ? Action.Give : Action.Use;
+                var gives = parameterOwnership.Kind == ParameterOwnershipKind.OwnsUnless ? !value : value;
+                return gives ? Action.Give : Action.Use;
 
             default:
                 if (_context.Model.IsCollectionStore(parameter))

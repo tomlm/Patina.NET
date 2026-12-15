@@ -278,7 +278,7 @@ internal sealed class FunctionContext
         if (Function is IMethodSymbol method)
         {
             // In a [Consuming] method the receiver is owned, like an [Owns] parameter. The method symbol stands for 'this'.
-            if (OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsThis(method) && Model.IsTracked(method.ContainingType, Tracking))
+            if (OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsReceiver(method) && Model.IsTracked(method.ContainingType, Tracking))
             {
                 ThisIndex = _variables.Count;
                 AddVariable(method);
@@ -390,7 +390,7 @@ internal sealed class FunctionContext
 
     /// <summary>
     /// Whether the variable is a view: a <c>Span</c>, <c>Memory</c>, <c>ArraySegment</c>, or pointer into memory
-    /// another variable owns. Views own nothing; they become invalid when their owner is released or moved.
+    /// another variable owns. Views own nothing; they become invalid when their owner is released or given away.
     /// </summary>
     public bool IsView(int index) => _views.Contains(_variables[index]);
 

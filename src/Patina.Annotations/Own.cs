@@ -62,7 +62,7 @@ public static class Own
     /// (<see langword="null"/>, or a <see langword="default"/> struct, whose <c>Dispose</c> does nothing) drops nothing.
     /// For Patina, <paramref name="value"/> is given to the call, which releases the old value itself.
     /// </remarks>
-    /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="NoCopyAttribute"/>.</typeparam>
+    /// <typeparam name="T">The owned type. Never copied, hence <see cref="NoCopyAttribute"/>.</typeparam>
     /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
     /// <param name="value">The new value, given to the slot.</param>
     public static void Replace<[NoCopy] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)

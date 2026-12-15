@@ -398,10 +398,10 @@ public sealed class ClaimFixer : PatinaFixer
 }
 
 /// <summary>PAT031: a method that returns its receiver cannot also consume it; keep [return: This] and remove [Consuming].</summary>
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ConsumingAndReturnsThisFixer)), Shared]
-public sealed class ConsumingAndReturnsThisFixer : PatinaFixer
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ConsumingAndReturnsReceiverFixer)), Shared]
+public sealed class ConsumingAndReturnsReceiverFixer : PatinaFixer
 {
-    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT031_ConsumingAndReturnsThis.Id);
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT031_ConsumingAndReturnsReceiver.Id);
 
     internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {

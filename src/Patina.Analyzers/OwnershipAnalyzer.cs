@@ -49,9 +49,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT026_OwnedTypeInCopyingGeneric,
         Descriptors.PAT027_InvalidConsuming,
         Descriptors.PAT028_ConsumedReceiverIsBorrowed,
-        Descriptors.PAT029_ReturnsThisViolated,
-        Descriptors.PAT030_ReturnsThisNotSatisfied,
-        Descriptors.PAT031_ConsumingAndReturnsThis,
+        Descriptors.PAT029_ReturnsReceiverViolated,
+        Descriptors.PAT030_ReturnsReceiverNotSatisfied,
+        Descriptors.PAT031_ConsumingAndReturnsReceiver,
         Descriptors.PAT042_UndeclaredOwnership,
         Descriptors.PAT043_InvalidNativeObject,
         Descriptors.PAT044_NativeObjectHasManagedField,
@@ -204,15 +204,15 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             var isEntry = tracker is not null && tracker.IsEntry(method);
 
             // A [Consuming] method owns its receiver, and with it the receiver's [Owns] members.
-            var consumesThis = OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsThis(method) && model.IsTracked(type, tracking);
+            var consumesReceiver = OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsReceiver(method) && model.IsTracked(type, tracking);
 
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
-            if (!isEntry && !consumesThis && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
+            if (!isEntry && !consumesReceiver && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
             {
                 continue;
             }
 
-            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesThis ? OwnsMembers(type) : null;
+            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesReceiver ? OwnsMembers(type) : null;
 
             var graph = context.GetControlFlowGraph(block);
             var captured = CaptureAnalysis.Analyze(root, model, tracking);

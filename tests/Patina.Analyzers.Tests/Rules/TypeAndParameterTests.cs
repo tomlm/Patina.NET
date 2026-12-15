@@ -400,7 +400,7 @@ public class OwnsWhenTests
             }
         }
 
-        void EveryOwnsWhenArgumentMoves(Registry r, string p)
+        void EveryOwnsWhenArgumentIsGiven(Registry r, string p)
         {
             var a = File.OpenRead(p);
             var b = File.OpenRead(p);

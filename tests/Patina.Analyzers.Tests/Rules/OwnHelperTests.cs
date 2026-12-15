@@ -52,7 +52,7 @@ public class OwnHelperTests
         """));
 
     [Fact]
-    public Task Claiming_A_Value_You_Own_Is_A_Move() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Claiming_A_Value_You_Own_Is_A_Give() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var a = File.OpenRead(p);
@@ -63,13 +63,13 @@ public class OwnHelperTests
         """));
 
     [Fact]
-    public Task Move_Hands_Off_To_A_Parameter_That_Does_Not_Declare_Ownership() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Give_Hands_Off_To_A_Parameter_That_Does_Not_Declare_Ownership() => VerifyAnalyzerAsync(Code.Members("""
         void HandOff(string p)
         {
             Borrow({|PAT019:Own.Give(File.OpenRead(p))|});
         }
 
-        void WithoutMove(string p)
+        void WithoutGive(string p)
         {
             Borrow({|PAT008:File.OpenRead(p)|});
         }
@@ -83,7 +83,7 @@ public class OwnHelperTests
         """));
 
     [Fact]
-    public Task Escape_Is_A_Move_To_An_Invisible_Owner() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Escape_Is_A_Give_To_An_Invisible_Owner() => VerifyAnalyzerAsync(Code.Members("""
         void UseAfterEscape(string p, List<Stream> list)
         {
             var s = File.OpenRead(p);
@@ -178,7 +178,7 @@ public class PAT018_ContradictoryClaimTests
 public class PAT019_UnverifiedAssertionTests
 {
     [Fact]
-    public Task Verified_Moves_And_Claims_Of_Owned_Values_Are_Not_Listed() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Verified_Gives_And_Claims_Of_Owned_Values_Are_Not_Listed() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p, [Owns] Stream owned)
         {
             var a = File.OpenRead(p);

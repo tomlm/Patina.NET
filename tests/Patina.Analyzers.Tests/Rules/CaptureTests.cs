@@ -25,7 +25,7 @@ public class CaptureTests
             a();
         }
 
-        void Moved(string p)
+        void Given(string p)
         {
             var s = File.OpenRead(p);
             Sink(s);

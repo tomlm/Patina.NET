@@ -118,7 +118,7 @@ public class ClearingGiveTests
             }
         }
 
-        void ParameterMoved([Owns] Stream s)
+        void ParameterGiven([Owns] Stream s)
         {
             try
             {

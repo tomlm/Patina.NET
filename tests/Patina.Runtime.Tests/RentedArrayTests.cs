@@ -121,7 +121,7 @@ public class TakeTests
     private RentedArray<byte> _field = ArrayPool<byte>.Shared.New(8);
 
     [Fact]
-    public void Own_Take_Moves_A_Struct_Out_Of_A_Field_And_Resets_It()
+    public void Own_Take_Takes_A_Struct_Out_Of_A_Field_And_Resets_It()
     {
         var taken = Own.Take(ref _field);
         Assert.Equal(8, taken.Length);

@@ -206,21 +206,21 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Give(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
 
-    public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
+    public static readonly DiagnosticDescriptor PAT029_ReturnsReceiverViolated = Create(
         "PAT029",
         "[return: This] method does not return its receiver",
         "[return: This] method '{0}' {1}",
         DiagnosticSeverity.Error,
         "A [return: This] method must be an instance method whose return type is its containing type (or a base type or interface of it), and every return must be 'return this;' or '=> this'. Callers rely on the result being the receiver: an owned temporary stays owned through the call, and a variable's result is only a borrow.");
 
-    public static readonly DiagnosticDescriptor PAT030_ReturnsThisNotSatisfied = Create(
+    public static readonly DiagnosticDescriptor PAT030_ReturnsReceiverNotSatisfied = Create(
         "PAT030",
         "Override does not satisfy [return: This]",
         "'{0}' {1} '{2}', which is [return: This], but returns '{3}'; mark it [return: This] and return 'this' on every path",
         DiagnosticSeverity.Error,
         "An override or interface implementation of a [return: This] method is called through the base declaration, so callers treat its result as the receiver. It must return 'this' on every path; mark it [return: This] to state the contract where it is implemented.");
 
-    public static readonly DiagnosticDescriptor PAT031_ConsumingAndReturnsThis = Create(
+    public static readonly DiagnosticDescriptor PAT031_ConsumingAndReturnsReceiver = Create(
         "PAT031",
         "[Consuming] and [return: This] on the same method",
         "'{0}' is marked both [Consuming] and [return: This]; a method that returns its receiver hands ownership straight back, so remove [Consuming]",

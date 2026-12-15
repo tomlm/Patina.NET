@@ -64,14 +64,14 @@ public class PAT011_PoolTests
         """));
 
     [Fact]
-    public Task The_Pool_Follows_Moves_And_Branches() => VerifyAnalyzerAsync(Code.Members("""
+    public Task The_Pool_Follows_Gives_And_Branches() => VerifyAnalyzerAsync(Code.Members("""
         readonly ArrayPool<byte> _private = ArrayPool<byte>.Create();
 
-        void Moved()
+        void Given()
         {
             var rented = _private.Rent(16);
-            var moved = Own.Give(rented);
-            ArrayPool<byte>.Shared.Return({|PAT011:moved|});
+            var given = Own.Give(rented);
+            ArrayPool<byte>.Shared.Return({|PAT011:given|});
         }
 
         void BothBranchesFromTheSamePool(bool big)

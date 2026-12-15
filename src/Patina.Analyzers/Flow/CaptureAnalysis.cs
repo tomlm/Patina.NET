@@ -10,7 +10,7 @@ namespace Patina.Analyzers.Flow;
 /// directly or through local functions it calls:
 /// <list type="bullet">
 /// <item>Creating a lambda, or calling a local function, is a use of every variable it captures: capturing a value
-/// that was already released or moved is PAT002/PAT003.</item>
+/// that was already released or given away is PAT002/PAT003.</item>
 /// <item>A nested function that <em>takes</em> a captured value (releases it, hands it to an owner, stores it,
 /// returns it, or assigns the variable) takes ownership with it: the enclosing function no longer has to release
 /// it.</item>
