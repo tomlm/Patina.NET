@@ -125,8 +125,67 @@ public class ArrayLikeTests
         array.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
 
-        using var again = pool.New(8);
+        using var again = pool.NewZeroed(8);
         Assert.All(again.Span.ToArray(), value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public void New_Leaves_Plain_Data_As_The_Pool_Held_It_And_NewZeroed_Clears_It()
+    {
+        var pool = ArrayPool<int>.Create();             // a private pool: the next Rent of this size gets the same array
+        var raw = pool.Rent(8);
+        raw.AsSpan().Fill(7);
+        pool.Return(raw);
+        using (var stale = pool.New(8))
+        {
+            Assert.All(stale.Span.ToArray(), value => Assert.Equal(7, value));   // as ArrayPool<T>.Rent would give it
+        }
+
+        raw = pool.Rent(8);
+        raw.AsSpan().Fill(7);
+        pool.Return(raw);
+        using var cleared = pool.NewZeroed(8);
+        Assert.All(cleared.Span.ToArray(), value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public void New_Still_Clears_References()
+    {
+        var pool = ArrayPool<string?>.Create();
+        var raw = pool.Rent(4);
+        raw.AsSpan().Fill("stale");
+        pool.Return(raw, clearArray: false);            // someone else's return, without clearing
+        using var array = pool.New(4);
+        Assert.All(array.Span.ToArray(), Assert.Null);
+    }
+
+    [Fact]
+    public void New_Still_Clears_Elements_The_Array_Owns()
+    {
+        var pool = ArrayPool<Plain>.Create();
+        var raw = pool.Rent(2);
+        raw[0] = new Plain(1);
+        raw[1] = new Plain(2);
+        pool.Return(raw);                               // reference-free, so nothing clears it on the way back
+        var array = pool.New(2);
+        Assert.All(array.Span.ToArray(), value => Assert.Equal(0, value.Value));
+        array.Dispose();
+        Assert.Equal(0, Plain.Disposed);                // another user's leftovers weren't disposed
+    }
+
+    private struct Plain(int value) : IDisposable
+    {
+        public static int Disposed;
+
+        public int Value = value;
+
+        public readonly void Dispose()
+        {
+            if (Value != 0)
+            {
+                Disposed++;
+            }
+        }
     }
 
     [Fact]

@@ -5,10 +5,10 @@ namespace Patina.Runtime.Native.Tests;
 public class NativeArrayPoolTests
 {
     [Fact]
-    public void New_Hands_Out_Zeroed_Slots_Of_The_Slot_Length()
+    public void NewZeroed_Hands_Out_Zeroed_Slots_Of_The_Slot_Length()
     {
         using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
-        using var lease = pool.New();
+        using var lease = pool.NewZeroed();
         Assert.True(lease.IsAllocated);
         Assert.Equal(8, lease.Length);
         Assert.All(lease.Span.ToArray(), value => Assert.Equal(0, value));
@@ -17,7 +17,7 @@ public class NativeArrayPoolTests
     }
 
     [Fact]
-    public void Disposing_A_Lease_Returns_Its_Slot_Zeroed_For_The_Next_Renter()
+    public void NewZeroed_Clears_What_The_Last_Renter_Left_And_New_Does_Not()
     {
         using var pool = new NativeArrayPool<long>(capacity: 1, slotLength: 4);
         var first = pool.New();
@@ -25,8 +25,14 @@ public class NativeArrayPoolTests
         first.Dispose();
         Assert.Equal(0, pool.RentedCount());
 
-        using var second = pool.New();
-        Assert.All(second.Span.ToArray(), value => Assert.Equal(0L, value));
+        // New hands the slot back as it is: the last renter's 7s, or the debug guards' poison.
+        var second = pool.New();
+        Assert.All(second.Span.ToArray(), value => Assert.NotEqual(0L, value));
+        second.Dispose();
+
+        using var third = pool.NewZeroed();
+        Assert.All(third.Span.ToArray(), value => Assert.Equal(0L, value));
+        Assert.False(pool.TryNewZeroed(out _));
     }
 
     [Fact]
@@ -125,12 +131,12 @@ public class NativeArrayPoolTests
     }
 
     [Fact]
-    public void New_Lends_A_Zeroed_Prefix_Of_A_Slot()
+    public void NewZeroed_Lends_A_Zeroed_Prefix_Of_A_Slot()
     {
         var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
         try
         {
-            var lease = pool.New(3);
+            var lease = pool.NewZeroed(3);
             Assert.Equal(3, lease.Length);
             Assert.All(lease.Span.ToArray(), x => Assert.Equal(0, x));
             lease.Span.Fill(7);

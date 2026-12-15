@@ -13,10 +13,12 @@ namespace Patina.Runtime;
 public static class ArrayPoolExtensions
 {
     /// <summary>
-    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as an owned
+    /// Rents <paramref name="length"/> elements from <paramref name="pool"/> as an owned
     /// <see cref="RentedArray{T}"/>, which returns them to <paramref name="pool"/> when disposed:
     /// <c>using var a = ArrayPool&lt;byte&gt;.Shared.New(4096);</c>. <see cref="RentedArray{T}.Length"/> is exactly
-    /// <paramref name="length"/>, though the rented array may be longer. Zero rents nothing.
+    /// <paramref name="length"/>, though the rented array may be longer. Zero rents nothing. Like
+    /// <see cref="ArrayPool{T}.Rent"/>, plain data isn't cleared: write before you read, or use <see cref="NewZeroed{T}"/>.
+    /// Elements that hold references, or that the array owns (a disposable <typeparamref name="T"/>), start <c>default</c>.
     /// </summary>
     /// <param name="pool">The pool to rent from and return to: <see cref="ArrayPool{T}.Shared"/>, a pool of your own
     /// (<see cref="ArrayPool{T}.Create()"/>), or one with a limit (<see cref="WithLimit{T}"/>).</param>
@@ -27,10 +29,24 @@ public static class ArrayPoolExtensions
     // AllocatedFrom(pool): Patina reports the array outliving a pool this method created (PAT025). The shared pool lives forever.
     [return: AllocatedFrom(nameof(pool))]
     public static RentedArray<T> New<[NoCopy] T>(this ArrayPool<T> pool, int length, bool clearOnReturn = false)
-        => RentedArray<T>.Rent(pool, length, clearOnReturn);
+        => RentedArray<T>.Rent(pool, length, clearOnReturn, clear: false);
 
     /// <summary>
-    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as <see cref="New{T}"/> does, or returns
+    /// Rents <paramref name="length"/> elements from <paramref name="pool"/> as <see cref="New{T}"/> does, every one of them
+    /// cleared to <c>default</c>: for code that reads before it writes, or needs zeros. Clearing costs time in proportion
+    /// to <paramref name="length"/>.
+    /// </summary>
+    /// <param name="pool">The pool to rent from and return to.</param>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets). Types with references are always cleared.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit and that many arrays are out; use <see cref="TryNewZeroed{T}"/> to handle that.</exception>
+    [return: AllocatedFrom(nameof(pool))]
+    public static RentedArray<T> NewZeroed<[NoCopy] T>(this ArrayPool<T> pool, int length, bool clearOnReturn = false)
+        => RentedArray<T>.Rent(pool, length, clearOnReturn, clear: true);
+
+    /// <summary>
+    /// Rents <paramref name="length"/> elements from <paramref name="pool"/> as <see cref="New{T}"/> does, or returns
     /// false when <paramref name="pool"/> came from <see cref="WithLimit{T}"/> and is at its limit. Any other pool always
     /// succeeds.
     /// </summary>
@@ -40,7 +56,19 @@ public static class ArrayPoolExtensions
     /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
     public static bool TryNew<[NoCopy] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
-        => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn);
+        => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn, clear: false);
+
+    /// <summary>
+    /// Rents <paramref name="length"/> elements, every one cleared to <c>default</c>, as <see cref="NewZeroed{T}"/> does,
+    /// or returns false when <paramref name="pool"/> came from <see cref="WithLimit{T}"/> and is at its limit.
+    /// </summary>
+    /// <param name="pool">The pool to rent from and return to.</param>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="array">The rented array, which the caller owns when this returns true.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
+    public static bool TryNewZeroed<[NoCopy] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
+        => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn, clear: true);
 
     /// <summary>
     /// Wraps <paramref name="pool"/> in a pool that counts the arrays rented through it and not yet returned. At

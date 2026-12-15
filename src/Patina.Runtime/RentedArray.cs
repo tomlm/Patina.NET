@@ -13,8 +13,12 @@ namespace Patina.Runtime;
 /// form of rent/try/finally/return. A pool with a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) bounds how many
 /// are out; <see cref="ArrayPoolExtensions.TryNew{T}"/> handles reaching it.
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
-/// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). The elements start zeroed.
-/// When <typeparamref name="T"/> is disposable the array owns its elements too: disposing it disposes each one first.
+/// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). From
+/// <see cref="ArrayPoolExtensions.New{T}"/>, like <see cref="ArrayPool{T}.Rent"/>, plain data isn't cleared: the elements of
+/// a <c>byte</c> or <c>int</c> array are whatever the pool held, so write before you read, or rent with
+/// <see cref="ArrayPoolExtensions.NewZeroed{T}"/>. Elements that hold references always start <c>default</c>.
+/// When <typeparamref name="T"/> is disposable the array owns its elements too: disposing it disposes each one first, and
+/// they start <c>default</c> too.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -53,6 +57,11 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     // Whether the buffer owns its elements: decided once per T, and a constant the JIT folds for a struct T.
     private static readonly bool s_ownsElements = typeof(IDisposable).IsAssignableFrom(typeof(T));
 
+    // Whether a rented array is cleared before it is handed out. Not for plain data, as ArrayPool<T>.Rent doesn't: the
+    // elements are whatever the pool held. But stale references (another user of the pool may have returned the array
+    // without clearing it) would keep objects alive, and an array that owns its elements would dispose the leftovers.
+    private static readonly bool s_clearOnRent = RuntimeHelpers.IsReferenceOrContainsReferences<T>() || s_ownsElements;
+
     [Owns]
     private T[]? _array;
 
@@ -70,8 +79,12 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
         _clearOnReturn = clearOnReturn;
     }
 
-    /// <summary>What <see cref="ArrayPoolExtensions.New{T}"/> calls: <paramref name="length"/> zeroed elements from <paramref name="pool"/>.</summary>
-    internal static RentedArray<T> Rent(ArrayPool<T> pool, int length, bool clearOnReturn)
+    /// <summary>
+    /// What <see cref="ArrayPoolExtensions.New{T}"/> and <see cref="ArrayPoolExtensions.NewZeroed{T}"/> call:
+    /// <paramref name="length"/> elements from <paramref name="pool"/>, cleared when <paramref name="clear"/> is true or
+    /// the elements hold references or are owned.
+    /// </summary>
+    internal static RentedArray<T> Rent(ArrayPool<T> pool, int length, bool clearOnReturn, bool clear)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
@@ -81,12 +94,16 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
         }
 
         var array = Rental<T>.Rent(length, pool);
-        array.AsSpan(0, length).Clear();
+        if (clear || s_clearOnRent)
+        {
+            array.AsSpan(0, length).Clear();
+        }
+
         return new RentedArray<T>(array, length, pool, clearOnReturn);
     }
 
-    /// <summary>What <see cref="ArrayPoolExtensions.TryNew{T}"/> calls: <see cref="Rent"/>, or false at a limited pool's limit.</summary>
-    internal static bool TryRent(ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn)
+    /// <summary>What <see cref="ArrayPoolExtensions.TryNew{T}"/> and <see cref="ArrayPoolExtensions.TryNewZeroed{T}"/> call: <see cref="Rent"/>, or false at a limited pool's limit.</summary>
+    internal static bool TryRent(ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn, bool clear)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
@@ -107,7 +124,11 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
             DebugGuards.OnRent(rented);
         }
 
-        rented.AsSpan(0, length).Clear();
+        if (clear || s_clearOnRent)
+        {
+            rented.AsSpan(0, length).Clear();
+        }
+
         array = new RentedArray<T>(rented, length, pool, clearOnReturn);
         return true;
     }

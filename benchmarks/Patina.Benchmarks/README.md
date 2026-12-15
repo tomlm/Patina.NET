@@ -15,5 +15,7 @@ Indicative numbers from a `--job short` run (.NET 10, x64, Windows); short runs 
 
 Notes:
 
-- `ArrayPool<T>.New` is the raw idiom with the bookkeeping moved into `RentedArray<T>`: the same cost. (These numbers
-  were measured under an earlier name, with the same rent and return path.)
+- `ArrayPool<T>.New` is the raw idiom with the bookkeeping moved into `RentedArray<T>`: the same cost. Like `Rent`, it
+  doesn't clear plain data. `NewZeroed` clears the elements first, which costs what a `Span.Clear` of them costs: measured
+  at about 120 ns for 4 KB and 4.1 µs for 80 KB, against 83 ns and 2.3-2.5 µs without (a later run, .NET 10, i7-1360P).
+  (The table's numbers were measured under an earlier name, with the same rent and return path.)

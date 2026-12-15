@@ -66,7 +66,7 @@ owned array, pool object or arena through hand-offs, borrows and `using`. A meth
 
 | Type | What it is |
 | --- | --- |
-| `RentedArray<T>` | An owned array of exactly `Length` zeroed elements, rented from an `ArrayPool<T>` and returned to it on `Dispose`: `using var a = ArrayPool<byte>.Shared.New(4096);`. Reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`); `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
+| `RentedArray<T>` | An owned array of exactly `Length` elements, rented from an `ArrayPool<T>` and returned to it on `Dispose`: `using var a = ArrayPool<byte>.Shared.New(4096);`. Reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`); `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
 | `Arena` | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for an `[ArenaObject]` or `[Recyclable]` class), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
 | `ObjectPool<T>` | Like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a reused object, and disposing the object returns it. `ObjectPool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `[Recyclable]` | Marks a `partial` class whose objects come from an `Arena` or an `ObjectPool<T>`: Patina's generator writes the `New(args)` factories that run its real constructor on a recycled object. |
@@ -75,13 +75,17 @@ owned array, pool object or arena through hand-offs, borrows and `using`. A meth
 
 | Extension | What it does |
 | --- | --- |
-| `pool.New(n, clearOnReturn)` | A `RentedArray<T>` of `n` zeroed elements from `pool`, returned to it on `Dispose`. |
-| `pool.TryNew(n, out var a)` | The same, or false when `pool` is at its limit. |
+| `pool.New(n, clearOnReturn)` | A `RentedArray<T>` of `n` elements from `pool`, returned to it on `Dispose`. Like `pool.Rent(n)`, plain data isn't cleared: write before you read. |
+| `pool.NewZeroed(n, clearOnReturn)` | The same, with every element cleared to `default` first (as `NativeMemory.AllocZeroed` is to `Alloc`): it costs a clear of `n` elements. |
+| `pool.TryNew(n, out var a)`, `pool.TryNewZeroed(n, out var a)` | The same, or false when `pool` is at its limit. |
 | `pool.WithLimit(n)` | Wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once: `New` (and `Rent`) throw at the limit, `TryNew` returns false. Thread-safe. |
 | `pool.RentedCount()` | How many arrays a pool from `WithLimit` has out. |
 
-`New` takes `clearOnReturn: true` to clear elements before they go back to the pool (for secrets); rentals of types
-with references are always cleared, so the pool doesn't keep objects alive.
+`New` takes `clearOnReturn: true` to clear elements before they go back to the pool (for secrets). Elements with
+references are always cleared, when rented and when returned, so a rental never sees another user's objects and the pool
+doesn't keep them alive; elements the array owns (a disposable `T`) are cleared when rented too, so its `Dispose` never
+disposes someone else's leftovers. In Debug builds returned memory is poisoned, so reading plain data before writing
+it shows up as obvious garbage.
 
 Code generic over the backing takes an arena as `void M<TArena>(ref TArena arena) where TArena : struct, IArena`
 (Patina.Runtime.Native's `NativeArena` implements it too), specialized per arena type, with no boxing. In Debug builds,
