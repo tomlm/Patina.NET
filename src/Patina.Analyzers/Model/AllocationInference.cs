@@ -132,34 +132,108 @@ internal sealed class AllocationInference
             return new(CallVerdict.Unknown, $"'{name}' has no body to read");
         }
 
-        if (body is null)
+        // What runs: the body; for an instance constructor, also the field and property initializers (unless it chains
+        // to this(...)), and the base constructor an implicit or primary constructor calls.
+        var parts = new List<(IOperation Operation, string? Label)>();
+        if (body is not null)
         {
-            return CallJudgement.Free; // an auto-property accessor, an implicit constructor, a primary constructor
+            parts.Add((body, null));
+        }
+
+        IMethodSymbol? implicitBase = null;
+        if (method.MethodKind == MethodKind.Constructor && !method.IsStatic && method.ContainingType is { } type)
+        {
+            if (AllocationModel.RunsInitializers(method))
+            {
+                parts.AddRange(Initializers(type));
+            }
+
+            if (body is null || AllocationModel.CallsBaseImplicitly(method))
+            {
+                implicitBase = AllocationModel.ImplicitBaseConstructor(type);
+            }
         }
 
         CallJudgement? unknown = null;
-        foreach (var finding in AllocationScanner.Scan(body, _model, scanLocalFunction: static _ => false))
+        if (implicitBase is not null)
         {
-            if (finding.Kind == AllocationFindingKind.Allocation)
-            {
-                return new(CallVerdict.Allocates, $"'{name}' allocates: {finding.Text}");
-            }
-
-            var judgement = finding.Callee is null
-                ? new CallJudgement(CallVerdict.Unknown, null)
-                : _model.JudgeCall(finding.Callee, finding.Virtual);
+            var judgement = _model.JudgeCall(implicitBase, virtualDispatch: false);
             switch (judgement.Verdict)
             {
                 case CallVerdict.Allocates:
-                    return new(CallVerdict.Allocates, $"'{name}' allocates: {judgement.Reason ?? finding.Text}");
+                    return new(CallVerdict.Allocates, $"'{name}' allocates: {judgement.Reason ?? AllocationModel.Display(implicitBase)}");
                 case CallVerdict.Unknown:
-                    unknown ??= new(CallVerdict.Unknown, $"'{name}' calls '{(finding.Callee is null ? finding.Text : AllocationModel.Display(finding.Callee))}', which isn't known to be allocation-free");
+                    unknown = new(CallVerdict.Unknown, $"'{name}' calls '{AllocationModel.Display(implicitBase)}', which isn't known to be allocation-free");
                     break;
+            }
+        }
+
+        foreach (var (part, label) in parts)
+        {
+            foreach (var finding in AllocationScanner.Scan(part, _model, scanLocalFunction: static _ => false, scanLambdas: false))
+            {
+                if (finding.Kind == AllocationFindingKind.Allocation)
+                {
+                    return new(CallVerdict.Allocates, $"'{name}' allocates: {Labeled(label, finding.Text)}");
+                }
+
+                var judgement = finding.Callee is null
+                    ? new CallJudgement(CallVerdict.Unknown, null)
+                    : _model.JudgeCall(finding.Callee, finding.Virtual);
+                switch (judgement.Verdict)
+                {
+                    case CallVerdict.Allocates:
+                        return new(CallVerdict.Allocates, $"'{name}' allocates: {Labeled(label, judgement.Reason ?? finding.Text)}");
+                    case CallVerdict.Unknown:
+                        unknown ??= new(CallVerdict.Unknown, $"'{name}' calls '{(finding.Callee is null ? finding.Text : AllocationModel.Display(finding.Callee))}', which isn't known to be allocation-free");
+                        break;
+                }
             }
         }
 
         return unknown ?? CallJudgement.Free;
     }
+
+    private static string Labeled(string? label, string text) => label is null ? text : $"{label}: {text}";
+
+    /// <summary>The body of <paramref name="method"/>, if it has one to read (for the model, which looks inside generated factories).</summary>
+    public IOperation? BodyOf(IMethodSymbol method) => TryGetBody(method, out var body) ? body : null;
+
+    /// <summary>
+    /// The instance field and property initializers of <paramref name="type"/>, which run in each of its constructors that
+    /// doesn't chain to another, labelled for messages ("field initializer 'Tags'").
+    /// </summary>
+    public IEnumerable<(IOperation Operation, string? Label)> Initializers(INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member.IsStatic || member.IsImplicitlyDeclared || member is not (IFieldSymbol or IPropertySymbol))
+            {
+                continue;
+            }
+
+            foreach (var reference in member.DeclaringSyntaxReferences)
+            {
+                var initializer = reference.GetSyntax() switch
+                {
+                    VariableDeclaratorSyntax { Initializer: { } value } => value,
+                    PropertyDeclarationSyntax { Initializer: { } value } => value,
+                    _ => null,
+                };
+
+                if (initializer is not null && SemanticModelFor(initializer.SyntaxTree).GetOperation(initializer) is { } operation)
+                {
+                    yield return (operation, $"{(member is IFieldSymbol ? "field" : "property")} initializer '{member.Name}'");
+                }
+            }
+        }
+    }
+
+    private SemanticModel SemanticModelFor(SyntaxTree tree)
+        => _semanticModels.GetOrAdd(tree, t =>
+#pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
+            _model.Compilation.GetSemanticModel(t));
+#pragma warning restore RS1030
 
     /// <summary>
     /// The body to read: false when there is none (abstract, extern, a partial method without an implementation); true

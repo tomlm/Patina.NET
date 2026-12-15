@@ -16,7 +16,7 @@ public class ManifestTests
     /// <summary>Packages the built-in manifest has entries for, outside the .NET 8 reference assemblies.</summary>
     private static readonly string[] OptionalPackages =
     {
-        "System.IO.Pipelines.", "System.IO.Hashing.", "Microsoft.Extensions.ObjectPool.", "CommunityToolkit.", "Patina.Runtime.Native.",
+        "System.Threading.Lock", "System.IO.Pipelines.", "System.IO.Hashing.", "Microsoft.Extensions.ObjectPool.", "CommunityToolkit.", "Patina.Runtime.Native.",
     };
 
     [Fact]

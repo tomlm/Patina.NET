@@ -433,6 +433,7 @@ T:System.Runtime.Intrinsics.Arm.Crc32 nogc=true
 T:System.Threading.Interlocked nogc=true
 T:System.Threading.Volatile nogc=true
 T:System.Threading.Monitor nogc=true
+T:System.Threading.Lock nogc=true
 T:System.Threading.SpinWait nogc=true
 M:System.Diagnostics.Stopwatch.GetTimestamp nogc=true
 M:System.Diagnostics.Stopwatch.GetElapsedTime nogc=true

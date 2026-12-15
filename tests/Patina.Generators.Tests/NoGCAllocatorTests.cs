@@ -12,6 +12,7 @@ public class NoGCAllocatorTests
     private const string Usings = """
         using System;
         using System.Buffers;
+        using System.Collections.Generic;
         using System.Runtime.CompilerServices;
         using Patina;
         using Patina.Runtime;
@@ -63,6 +64,75 @@ public class NoGCAllocatorTests
                     using var rented = ArrayPool<byte>.Shared.New(16);
                     using var zeroed = ArrayPool<byte>.Shared.NewZeroed(16);
                     return second.Key + message.Id + leaf.Value + slot.Length + rented.Length + zeroed.Length;
+                }
+            }
+            """));
+
+    [Fact]
+    public async Task A_Factory_Call_Is_Judged_As_Its_Constructor_So_The_Recyclable_Example_Fails()
+        => Assert.Equal(
+            [
+                "PAT051: 'Hot.Run' is [NoGC], but 'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List<int>",
+                "PAT051: 'Hot.Run' is [NoGC], but 'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List<int>",
+            ],
+            await NoGCDiagnosticsAsync("""
+                // docs/Recyclable.md's example, used from [NoGC] code.
+                [Recyclable]
+                public partial class Node
+                {
+                    public readonly int Key;
+                    public Node? Next;
+                    public List<int> Tags = new();          // field initializers re-run too: they're part of the constructor
+
+                    public Node(int key, Node? next = null) { Key = key; Next = next; }
+                }
+
+                public static class Hot
+                {
+                    [NoGC]
+                    public static int Run(ref Arena arena, ObjectPool<Node> pool)
+                    {
+                        var n = arena.New<Node>(1);
+                        var m = pool.New(2);
+                        return n.Key + m.Key;
+                    }
+                }
+                """));
+
+    [Fact]
+    public async Task A_Native_Factory_Is_Judged_As_Its_Constructor()
+        => Assert.Equal(
+            ["PAT051: 'Hot.Run' is [NoGC], but 'Leaf..ctor' allocates: 'new int[value]' allocates an array; use stackalloc, an [InlineArray] struct, or ArrayPool<T>.New"],
+            await NoGCDiagnosticsAsync("""
+                [NativeObject]
+                public partial struct Leaf
+                {
+                    public int Value;
+                    public Leaf(int value) => Value = new int[value].Length;
+                }
+
+                public static class Hot
+                {
+                    [NoGC]
+                    public static int Run(ref NativeArena arena) => arena.New<Leaf>(3).Value;
+                }
+                """));
+
+    [Fact]
+    public async Task Lock_On_A_System_Threading_Lock_Is_Allowed()
+        => Assert.Empty(await NoGCDiagnosticsAsync("""
+            public sealed class Counter
+            {
+                private readonly System.Threading.Lock _gate = new();
+                private int _count;
+
+                [NoGC]
+                public int Increment()
+                {
+                    lock (_gate)
+                    {
+                        return ++_count;
+                    }
                 }
             }
             """));

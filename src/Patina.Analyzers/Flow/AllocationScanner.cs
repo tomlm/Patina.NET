@@ -37,21 +37,25 @@ internal sealed class AllocationScanner
     private readonly List<AllocationFinding> _findings = new();
     private readonly Func<IMethodSymbol, bool> _scanLocalFunction;
     private readonly HashSet<IMethodSymbol> _scannedLocalFunctions = new(SymbolEqualityComparer.Default);
+    private readonly bool _scanLambdas;
     private INamedTypeSymbol? _spanFormattable;
 
-    private AllocationScanner(AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction)
+    private AllocationScanner(AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction, bool scanLambdas)
     {
         _model = model;
         _scanLocalFunction = scanLocalFunction;
+        _scanLambdas = scanLambdas;
     }
 
     /// <summary>
     /// Lists what <paramref name="body"/> may allocate. <paramref name="scanLocalFunction"/> says whether a local function
     /// declared in it is part of the same check (true: its body is scanned too; false: it is judged where it is called).
+    /// With <paramref name="scanLambdas"/>, lambda and anonymous-method bodies written in it are scanned as part of it too,
+    /// wherever the delegate goes: in <c>[NoGC]</c> code, they are <c>[NoGC]</c> code.
     /// </summary>
-    public static List<AllocationFinding> Scan(IOperation body, AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction)
+    public static List<AllocationFinding> Scan(IOperation body, AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction, bool scanLambdas)
     {
-        var scanner = new AllocationScanner(model, scanLocalFunction);
+        var scanner = new AllocationScanner(model, scanLocalFunction, scanLambdas);
         scanner.Visit(body);
         return scanner._findings;
     }
@@ -98,8 +102,18 @@ internal sealed class AllocationScanner
                 VisitDelegateCreation(creation);
                 return;
 
-            // A lambda that isn't converted to a delegate here (an expression tree, a lambda passed on): its body runs later.
-            case IAnonymousFunctionOperation:
+            // A lambda that isn't converted to a delegate here (a lambda passed on): its body runs later, and is part of the
+            // check when the code it is written in is [NoGC].
+            case IAnonymousFunctionOperation lambda:
+                if (_scanLambdas)
+                {
+                    Visit(lambda.Body);
+                }
+
+                return;
+
+            case ILockOperation lockOperation:
+                VisitLock(lockOperation);
                 return;
 
             case IInvocationOperation invocation:
@@ -270,7 +284,12 @@ internal sealed class AllocationScanner
                     Allocation(creation, $"the lambda captures {captured}, so it allocates a closure and a delegate each time; pass the state another way, or make it static");
                 }
 
-                return; // its body runs when the delegate is invoked
+                if (_scanLambdas)
+                {
+                    Visit(lambda.Body); // [NoGC] code: the lambda is too, wherever the delegate is passed
+                }
+
+                return;
 
             case IMethodReferenceOperation reference:
                 if (!reference.Method.IsStatic || reference.Method.IsExtensionMethod && reference.Instance is not null)
@@ -286,6 +305,29 @@ internal sealed class AllocationScanner
                 VisitChildren(creation);
                 return;
         }
+    }
+
+    /// <summary><c>lock</c>: <c>Monitor.Enter</c>/<c>Exit</c>, or <c>Lock.EnterScope</c> and its scope's <c>Dispose</c> for a <c>System.Threading.Lock</c>.</summary>
+    private void VisitLock(ILockOperation lockOperation)
+    {
+        var compilation = _model.Compilation;
+        var lockType = compilation.GetTypeByMetadataName("System.Threading.Lock");
+        if (lockType is not null && SymbolEqualityComparer.Default.Equals(lockOperation.LockedValue.Type, lockType))
+        {
+            var enterScope = lockType.GetMembers("EnterScope").OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.IsEmpty);
+            Call(lockOperation.LockedValue, enterScope, isVirtual: false);
+            if (enterScope?.ReturnType is { } scope)
+            {
+                Call(lockOperation.LockedValue, scope.GetMembers("Dispose").OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.IsEmpty), isVirtual: false);
+            }
+        }
+        else if (compilation.GetTypeByMetadataName("System.Threading.Monitor") is { } monitor)
+        {
+            Call(lockOperation.LockedValue, monitor.GetMembers("Enter").OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 2), isVirtual: false);
+            Call(lockOperation.LockedValue, monitor.GetMembers("Exit").OfType<IMethodSymbol>().FirstOrDefault(m => m.Parameters.Length == 1), isVirtual: false);
+        }
+
+        VisitChildren(lockOperation);
     }
 
     private void VisitArrayCreation(IArrayCreationOperation array)

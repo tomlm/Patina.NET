@@ -90,7 +90,6 @@ namespace Demo
     public static class EmptyRecycling
     {
         /// <summary>A recycled <see cref="global::Demo.Empty"/> from <paramref name="arena"/>, built by its constructor. It lives as long as the arena's region.</summary>
-        [global::Patina.NoGC]
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
         public static global::Demo.Empty Construct<[global::Patina.NoCopy] TArena>(ref TArena arena)
@@ -102,7 +101,6 @@ namespace Demo
         }
 
         /// <summary>A recycled <see cref="global::Demo.Empty"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
-        [global::Patina.NoGC]
         [return: global::Patina.Owned]
         public static global::Demo.Empty Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Empty> pool)
         {
@@ -122,7 +120,6 @@ namespace Demo
         /// <c>Reset()</c> or <c>Dispose()</c>, and can't leave the arena's region (Patina's PAT032 and PAT035).
         /// </summary>
         /// <typeparam name="TSelf"><see cref="global::Demo.Empty"/> itself.</typeparam>
-        [global::Patina.NoGC]
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
         public static TSelf New<[global::Patina.NoCopy] TSelf>(this in global::Patina.Runtime.Arena arena)
@@ -142,7 +139,6 @@ namespace Demo
         /// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
-        [global::Patina.NoGC]
         [return: global::Patina.Owned]
         public static global::Demo.Empty New(this in global::Patina.Runtime.ObjectPool<global::Demo.Empty> pool)
             => EmptyRecycling.Construct(in pool);

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Patina.Analyzers.Model;
 
@@ -34,6 +35,7 @@ internal sealed class AllocationModel
 {
     private readonly OwnershipModel _model;
     private readonly ConcurrentDictionary<ISymbol, bool> _noGCCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, IMethodSymbol?> _factoryConstructors = new(SymbolEqualityComparer.Default);
     private AllocationInference? _inference;
 
     public AllocationModel(OwnershipModel model)
@@ -84,7 +86,8 @@ internal sealed class AllocationModel
             return onProperty;
         }
 
-        if (method.MethodKind == MethodKind.LocalFunction && method.ContainingSymbol is IMethodSymbol container)
+        // A local function or lambda is part of the code it is written in.
+        if (method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction && method.ContainingSymbol is IMethodSymbol container)
         {
             return IsNoGC(container);
         }
@@ -187,6 +190,21 @@ internal sealed class AllocationModel
             return new(CallVerdict.Unknown, "it invokes a delegate, whose target isn't known");
         }
 
+        // [UnsafeAccessor] externs reach a field (no allocation) or run a constructor; a generated factory
+        // (arena.New<T>(args), pool.New(args), the native ones) runs a constructor on memory its allocator hands out.
+        switch (Accessor(callee))
+        {
+            case AccessorTarget.Field:
+                return CallJudgement.Free;
+            case AccessorTarget.Constructor when AccessedConstructor(callee) is { } accessed:
+                return JudgeCall(accessed, virtualDispatch: false);
+        }
+
+        if (FactoryConstructor(callee) is { } constructor)
+        {
+            return JudgeCall(constructor, virtualDispatch: false);
+        }
+
         if (IsNoGC(callee) || callee.IsPartialDefinition && callee.PartialImplementationPart is null)
         {
             return CallJudgement.Free; // [NoGC], or a partial method with no implementation, whose calls the compiler removes
@@ -226,6 +244,151 @@ internal sealed class AllocationModel
         }
 
         return new(CallVerdict.Unknown, null);
+    }
+
+    private enum AccessorTarget
+    {
+        None,
+        Field,
+        Constructor,
+        Other,
+    }
+
+    /// <summary>What an <c>[UnsafeAccessor]</c> extern reaches, if <paramref name="method"/> is one.</summary>
+    private static AccessorTarget Accessor(IMethodSymbol method)
+    {
+        if (!method.IsExtern)
+        {
+            return AccessorTarget.None;
+        }
+
+        foreach (var attribute in method.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { Name: "UnsafeAccessorAttribute" } || attribute.ConstructorArguments.Length != 1
+                || attribute.ConstructorArguments[0].Value is not int kind)
+            {
+                continue;
+            }
+
+            // UnsafeAccessorKind: Constructor = 0, Method = 1, StaticMethod = 2, Field = 3, StaticField = 4.
+            string? name = null;
+            foreach (var named in attribute.NamedArguments)
+            {
+                if (named.Key == "Name")
+                {
+                    name = named.Value.Value as string;
+                }
+            }
+
+            return kind switch
+            {
+                0 => AccessorTarget.Constructor,
+                1 when name == ".ctor" => AccessorTarget.Constructor,
+                3 or 4 => AccessorTarget.Field,
+                _ => AccessorTarget.Other,
+            };
+        }
+
+        return AccessorTarget.None;
+    }
+
+    /// <summary>The constructor an <c>[UnsafeAccessor]</c> extern runs: on its first parameter's type (a method named <c>.ctor</c>), or its return type.</summary>
+    private static IMethodSymbol? AccessedConstructor(IMethodSymbol accessor)
+    {
+        var onTarget = accessor.Parameters.Length > 0 && accessor.ReturnsVoid;
+        var type = onTarget ? accessor.Parameters[0].Type : accessor.ReturnType;
+        if (type is not INamedTypeSymbol named)
+        {
+            return null;
+        }
+
+        var skip = onTarget ? 1 : 0;
+        foreach (var constructor in named.InstanceConstructors)
+        {
+            if (constructor.Parameters.Length != accessor.Parameters.Length - skip)
+            {
+                continue;
+            }
+
+            var match = true;
+            for (var i = 0; i < constructor.Parameters.Length && match; i++)
+            {
+                match = SymbolEqualityComparer.Default.Equals(constructor.Parameters[i].Type.WithNullableAnnotation(NullableAnnotation.None), accessor.Parameters[i + skip].Type.WithNullableAnnotation(NullableAnnotation.None));
+            }
+
+            if (match)
+            {
+                return constructor;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The constructor a Patina-generated factory runs (through its <c>[UnsafeAccessor]</c>, directly or through another
+    /// generated factory), so a call to the factory is judged as a call to the constructor: the allocator part reuses
+    /// memory. Null for anything else.
+    /// </summary>
+    public IMethodSymbol? FactoryConstructor(IMethodSymbol method)
+    {
+        method = Normalize(method);
+        if (!_factoryConstructors.TryGetValue(method, out var constructor))
+        {
+            constructor = FindFactoryConstructor(method, depth: 0);
+            _factoryConstructors.TryAdd(method, constructor);
+        }
+
+        return constructor;
+    }
+
+    private IMethodSymbol? FindFactoryConstructor(IMethodSymbol method, int depth)
+    {
+        if (depth > 3 || !IsPatinaGenerated(method)
+            || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, Compilation.Assembly)
+            || Inference.BodyOf(method) is not { } body)
+        {
+            return null;
+        }
+
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            if (operation is not IInvocationOperation { TargetMethod: var target })
+            {
+                continue;
+            }
+
+            target = Normalize(target);
+            if (Accessor(target) == AccessorTarget.Constructor && AccessedConstructor(target) is { } accessed)
+            {
+                return accessed;
+            }
+
+            if (FindFactoryConstructor(target, depth + 1) is { } inner)
+            {
+                return inner;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Code Patina's generators wrote: <c>[GeneratedCode("Patina", ...)]</c> on it or a containing type.</summary>
+    private static bool IsPatinaGenerated(ISymbol symbol)
+    {
+        for (var current = symbol; current is not null; current = current.ContainingType)
+        {
+            foreach (var attribute in current.GetAttributes())
+            {
+                if (attribute.AttributeClass is { Name: "GeneratedCodeAttribute" } && attribute.ConstructorArguments.Length > 0
+                    && attribute.ConstructorArguments[0].Value as string == "Patina")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether calling <paramref name="method"/> can reach a different body at run time.</summary>
@@ -309,6 +472,58 @@ internal sealed class AllocationModel
         return null;
     }
 
+    /// <summary>
+    /// Whether a constructor runs its type's field and property initializers: every instance constructor except one that
+    /// chains to another with <c>this(...)</c> (which runs them).
+    /// </summary>
+    public static bool RunsInitializers(IMethodSymbol constructor)
+    {
+        foreach (var reference in constructor.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Initializer: { } initializer }
+                && initializer.ThisOrBaseKeyword.ValueText == "this")
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A constructor declared without <c>: base(...)</c> or <c>: this(...)</c>, or not declared at all.</summary>
+    public static bool CallsBaseImplicitly(IMethodSymbol constructor)
+    {
+        foreach (var reference in constructor.DeclaringSyntaxReferences)
+        {
+            return reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Initializer: null }
+                   || reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { BaseList: null } or Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null };
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The base constructor a constructor calls without saying so (no <c>: base(...)</c>, an implicit or primary
+    /// constructor): the base class's parameterless one. Null for a struct or a class deriving from <c>object</c>.
+    /// </summary>
+    public static IMethodSymbol? ImplicitBaseConstructor(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.BaseType is not { SpecialType: not SpecialType.System_Object } baseType)
+        {
+            return null;
+        }
+
+        foreach (var constructor in baseType.InstanceConstructors)
+        {
+            if (constructor.Parameters.IsEmpty)
+            {
+                return constructor;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>A method whose body has a <c>yield</c> (outside nested functions): an iterator, which allocates its enumerator.</summary>
     public static bool IsIterator(IMethodSymbol method)
     {
@@ -350,7 +565,7 @@ internal sealed class AllocationModel
         var owner = method.ContainingType?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         var name = method.MethodKind switch
         {
-            MethodKind.Constructor => "new " + owner,
+            MethodKind.Constructor => owner + "..ctor",
             MethodKind.PropertyGet or MethodKind.PropertySet => method.AssociatedSymbol?.Name ?? method.Name,
             _ => method.Name,
         };

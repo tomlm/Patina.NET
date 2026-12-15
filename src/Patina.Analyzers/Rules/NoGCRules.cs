@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Patina.Analyzers.Flow;
 using Patina.Analyzers.Model;
 
@@ -18,19 +20,71 @@ internal static class NoGCRules
 
     public static void AnalyzeBlock(OperationBlockAnalysisContext context, AllocationModel model)
     {
-        if (context.OwningSymbol is not IMethodSymbol method)
+        IMethodSymbol? method;
+        IMethodSymbol? noGCBase = null;
+        string? label = null;
+        switch (context.OwningSymbol)
         {
-            return;
-        }
+            // A field or property initializer runs in the constructors that don't chain to this(...): checked when one of
+            // them is [NoGC], and reported on the initializer.
+            case IFieldSymbol or IPropertySymbol when !context.OwningSymbol.IsStatic && context.OwningSymbol.ContainingType is { } type:
+                method = null;
+                foreach (var constructor in type.InstanceConstructors)
+                {
+                    if (model.IsNoGC(constructor) && AllocationModel.RunsInitializers(constructor))
+                    {
+                        method = constructor;
+                        break;
+                    }
+                }
 
-        var noGC = model.IsNoGC(method);
-        var noGCBase = noGC ? null : model.NoGCBase(method);
-        if (!noGC && noGCBase is null || method.IsAsync || AllocationModel.IsIterator(method))
-        {
-            return; // unmarked, or an async method or iterator: PAT053 (or PAT054), on the declaration
+                if (method is null)
+                {
+                    return;
+                }
+
+                label = $"{(context.OwningSymbol is IFieldSymbol ? "field" : "property")} initializer '{context.OwningSymbol.Name}'";
+                break;
+
+            case IMethodSymbol owner:
+                method = owner;
+                var noGC = model.IsNoGC(method);
+                noGCBase = noGC ? null : model.NoGCBase(method);
+                if (!noGC && noGCBase is null || method.IsAsync || AllocationModel.IsIterator(method))
+                {
+                    return; // unmarked, or an async method or iterator: PAT053 (or PAT054), on the declaration
+                }
+
+                break;
+
+            default:
+                return;
         }
 
         var name = AllocationModel.Display(method);
+
+        // A constructor with no ': base(...)' calls its base class's parameterless constructor, initializers and all.
+        if (label is null && method.MethodKind == MethodKind.Constructor && !method.IsStatic && !method.Locations.IsEmpty
+            && AllocationModel.CallsBaseImplicitly(method)
+            && method.ContainingType is { } constructedType && AllocationModel.ImplicitBaseConstructor(constructedType) is { } implicitBase)
+        {
+            var baseJudgement = model.JudgeCall(implicitBase, virtualDispatch: false);
+            if (baseJudgement.Verdict == CallVerdict.Allocates)
+            {
+                ReportAllocation(context.ReportDiagnostic, method.Locations[0], name, noGCBase, baseJudgement.Reason ?? $"'{AllocationModel.Display(implicitBase)}' allocates");
+            }
+            else if (baseJudgement.Verdict == CallVerdict.Unknown)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.PAT052_CallNotKnownAllocationFree,
+                    method.Locations[0],
+                    name,
+                    noGCBase is null ? "is [NoGC]" : $"overrides or implements [NoGC] '{AllocationModel.Display(noGCBase)}'",
+                    AllocationModel.Display(implicitBase),
+                    baseJudgement.Reason is null ? string.Empty : ": " + baseJudgement.Reason));
+            }
+        }
+
         foreach (var block in context.OperationBlocks)
         {
             if (block.Syntax.FirstAncestorOrSelf<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>() is not null)
@@ -38,11 +92,11 @@ internal static class NoGCRules
                 continue; // an attribute's arguments are metadata, not code that runs
             }
 
-            foreach (var finding in AllocationScanner.Scan(block, model, model.IsNoGC))
+            foreach (var finding in AllocationScanner.Scan(block, model, model.IsNoGC, scanLambdas: true))
             {
                 if (finding.Kind == AllocationFindingKind.Allocation)
                 {
-                    ReportAllocation(context.ReportDiagnostic, finding.Location, name, noGCBase, finding.Text);
+                    ReportAllocation(context.ReportDiagnostic, finding.Location, name, noGCBase, Labeled(label, finding.Text));
                     continue;
                 }
 
@@ -52,7 +106,7 @@ internal static class NoGCRules
                 switch (judgement.Verdict)
                 {
                     case CallVerdict.Allocates:
-                        ReportAllocation(context.ReportDiagnostic, finding.Location, name, noGCBase, judgement.Reason ?? $"'{finding.Text}' allocates");
+                        ReportAllocation(context.ReportDiagnostic, finding.Location, name, noGCBase, Labeled(label, judgement.Reason ?? $"'{finding.Text}' allocates"));
                         break;
 
                     case CallVerdict.Unknown:
@@ -78,6 +132,8 @@ internal static class NoGCRules
             }
         }
     }
+
+    private static string Labeled(string? label, string text) => label is null ? text : $"{label}: {text}";
 
     private static void ReportAllocation(System.Action<Diagnostic> report, Location location, string name, IMethodSymbol? noGCBase, string text)
         => report(noGCBase is null
