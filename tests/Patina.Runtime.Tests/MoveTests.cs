@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 
 namespace Patina.Runtime.Tests;
 
@@ -14,10 +15,10 @@ public partial class MoveTests
     [InlineData(false)]
     public void A_Using_Variable_Releases_Its_Buffer_Exactly_Once(bool move)
     {
-        using var pool = new BufferPool<byte>(capacity: 2, slotLength: 16);
+        var pool = ArrayPool<byte>.Shared.WithLimit(2);
         var kept = default(PooledArray<byte>);
         {
-            using var buffer = pool.New();
+            using var buffer = PooledArray<byte>.Rent(16, pool);
             buffer[0] = 7;
             if (move)
             {
@@ -25,19 +26,19 @@ public partial class MoveTests
                 Assert.False(buffer.IsAllocated);
             }
 
-            Assert.Equal(1, pool.InUse);
+            Assert.Equal(1, Limits.Rented(pool));
         }
 
-        Assert.Equal(move ? 1 : 0, pool.InUse);
+        Assert.Equal(move ? 1 : 0, Limits.Rented(pool));
         if (move)
         {
             Assert.Equal(7, kept[0]);
         }
 
         kept.Dispose();
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
         kept.Dispose();                     // empty after its first Dispose: nothing to return twice
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
     }
 
     [Fact]
@@ -88,13 +89,8 @@ public partial class MoveTests
     }
 
     [Fact]
-    public void Pools_And_Arenas_Move()
+    public void Arenas_And_Pools_Move()
     {
-        using var pool = new BufferPool<byte>(capacity: 1, slotLength: 8);
-        using var movedPool = pool.Move();
-        Assert.False(pool.IsAllocated);
-        Assert.True(movedPool.IsAllocated);
-
         using var arena = new Arena();
         arena.New<int>() = 3;
         using var movedArena = arena.Move();
@@ -112,20 +108,20 @@ public partial class MoveTests
     [InlineData(false)]
     public void A_Generated_Struct_Moves_And_Disposes_Once(bool move)
     {
-        using var pool = new BufferPool<byte>(capacity: 2, slotLength: 8);
+        var pool = ArrayPool<byte>.Shared.WithLimit(2);
         var kept = default(Frame);
         {
-            using var frame = new Frame(pool.New());
+            using var frame = new Frame(PooledArray<byte>.Rent(8, pool));
             if (move)
             {
                 kept = frame.Move();
             }
         }
 
-        Assert.Equal(move ? 1 : 0, pool.InUse);
+        Assert.Equal(move ? 1 : 0, Limits.Rented(pool));
         kept.Dispose();
         kept.Dispose();                     // the generated Dispose cleared the field: no second return
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
     }
 
     [Owned]

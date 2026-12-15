@@ -11,7 +11,7 @@ public class MoveTests
         using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
         var kept = default(NativeArray<int>);
         {
-            using var lease = pool.New();
+            using var lease = pool.Rent();
             if (move)
             {
                 kept = lease.Move();

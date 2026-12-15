@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.IO;
 using Patina;
 using Patina.Runtime;
@@ -51,14 +52,17 @@ public sealed partial class FrameQueue : IDisposable
     }
 }
 
-/// <summary>Disposing the router disposes the queue (and its frames), then the pool they came from.</summary>
+/// <summary>
+/// Frames rent from a pool limited to 8 arrays out at once. Disposing the router disposes the queue, whose frames return
+/// their arrays to that pool.
+/// </summary>
 [Owned]
 public sealed partial class Router : IDisposable
 {
     public const int FrameSize = 16;
 
-    [Owns] private BufferPool<byte> _pool = new(capacity: 8, slotLength: FrameSize);
-    [Owns] private FrameQueue _urgent = new(capacity: 8);   // released first: the generated Dispose goes in reverse
+    private readonly ArrayPool<byte> _pool = ArrayPool<byte>.Shared.WithLimit(8);
+    [Owns] private FrameQueue _urgent = new(capacity: 8);
     private int _logged;
 
     public int Urgent => _urgent.Count;
@@ -70,7 +74,7 @@ public sealed partial class Router : IDisposable
     {
         while (true)
         {
-            using var frame = new Frame(_pool.New(FrameSize));
+            using var frame = new Frame(PooledArray<byte>.Rent(FrameSize, _pool));
             if (source.Read(frame.Data) == 0)
             {
                 break;

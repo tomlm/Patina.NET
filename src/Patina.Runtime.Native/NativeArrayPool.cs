@@ -6,13 +6,18 @@ using Patina;
 namespace Patina.Runtime.Native;
 
 /// <summary>
-/// A fixed number of fixed-length slots of <typeparamref name="T"/> in native memory. <see cref="New"/> hands out
-/// a slot as a <see cref="NativeArray{T}"/>, and disposing the lease returns the slot. Nothing it does touches the GC heap.
+/// A fixed number of fixed-length slots of <typeparamref name="T"/> in native memory. <see cref="Rent(int)"/> lends a slot
+/// as a <see cref="NativeArray{T}"/>, and disposing it returns the slot. Nothing it does touches the GC heap.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The pool is an owned value: <see cref="Dispose"/> frees its memory, so every lease must be returned first. Copying
 /// the struct would alias that memory; pass it by <c>ref</c> (Patina reports copies, PAT010).
+/// </para>
+/// <para>
+/// Its shape follows a limited <c>ArrayPool&lt;T&gt;</c> (<c>WithLimit</c>): <see cref="Rent(int)"/> throws when every slot
+/// is out and <see cref="TryRent(int, out NativeArray{T})"/> returns false. The limit is the <see cref="Capacity"/> it was
+/// created with, since its slots are allocated up front.
 /// </para>
 /// <para>
 /// Not thread-safe: create and dispose leases on one thread, or synchronize around the pool.
@@ -25,7 +30,7 @@ namespace Patina.Runtime.Native;
 /// </remarks>
 /// <typeparam name="T">The element type of a slot.</typeparam>
 [Owned]
-public unsafe struct NativeArrayPool<T> : IBufferPool<T>, INativeAllocator, IDisposable
+public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     where T : unmanaged
 {
     [Owns]
@@ -59,13 +64,26 @@ public unsafe struct NativeArrayPool<T> : IBufferPool<T>, INativeAllocator, IDis
     /// <summary>The slots still free.</summary>
     public readonly int Available => _state == null ? 0 : _state->FreeCount;
 
-    /// <summary>Takes a free slot, zeroed, as a lease. Throws when every slot is in use; use <see cref="TryNew"/> to handle that.</summary>
+    /// <summary>Takes a free slot, zeroed, as a lease of the whole slot. Throws when every slot is in use; use <see cref="TryRent(out NativeArray{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     // AllocatedFrom: the lease is owned, and Patina reports it outliving this pool (PAT025).
     [return: AllocatedFrom]
-    public readonly NativeArray<T> New()
+    public readonly NativeArray<T> Rent() => Rent(SlotLength);
+
+    /// <summary>
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as a lease. Throws when every
+    /// slot is in use (the pool's limit is its <see cref="Capacity"/>); use <see cref="TryRent(int, out NativeArray{T})"/>
+    /// to handle that. What Keen#'s <c>new(pool) T[n]</c> lowers to.
+    /// </summary>
+    /// <param name="length">The elements the lease exposes, from 0 to <see cref="SlotLength"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
+    /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    [return: AllocatedFrom]
+    public readonly NativeArray<T> Rent(int length)
     {
-        if (!TryNew(out var lease))
+        if (!TryRent(length, out var lease))
         {
             ThrowExhausted(Capacity);
         }
@@ -73,31 +91,17 @@ public unsafe struct NativeArrayPool<T> : IBufferPool<T>, INativeAllocator, IDis
         return lease;
     }
 
-    /// <summary>Takes a free slot, zeroed, as a lease, or returns false when every slot is in use.</summary>
-    public readonly bool TryNew([OwnsWhen(true)] out NativeArray<T> lease)
-    {
-        ThrowIfDisposed();
-        var slot = PoolState.Take(_state);
-        if (slot < 0)
-        {
-            lease = default;
-            return false;
-        }
-
-        var data = (T*)PoolState.SlotAddress(_state, slot);
-        new Span<T>(data, _state->SlotLength).Clear();
-        lease = new NativeArray<T>(_state, slot, data);
-        return true;
-    }
+    /// <summary>Takes a free slot, zeroed, as a lease of the whole slot, or returns false when every slot is in use.</summary>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    public readonly bool TryRent([OwnsWhen(true)] out NativeArray<T> lease) => TryRent(SlotLength, out lease);
 
     /// <summary>
-    /// Takes a free slot and hands back its first <paramref name="length"/> elements, zeroed, and a token: what Keen#'s
-    /// <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to, with the compiler writing <see cref="Return"/> at the end of the
-    /// block. From C#, prefer <see cref="New"/>, whose lease Patina tracks.
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as a lease, or returns false when
+    /// every slot is in use.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
-    /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
-    public readonly Span<T> Rent(int length, out BufferPoolToken token)
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    public readonly bool TryRent(int length, [OwnsWhen(true)] out NativeArray<T> lease)
     {
         ThrowIfDisposed();
         var state = _state;
@@ -109,33 +113,14 @@ public unsafe struct NativeArrayPool<T> : IBufferPool<T>, INativeAllocator, IDis
         var slot = PoolState.Take(state);
         if (slot < 0)
         {
-            ThrowExhausted(state->Capacity);
+            lease = default;
+            return false;
         }
 
         var data = (T*)PoolState.SlotAddress(state, slot);
-        var span = new Span<T>(data, length);
-        span.Clear();
-        token = new BufferPoolToken(slot, generation: 0);
-        return span;
-    }
-
-    /// <summary>Gives back a slot from <see cref="Rent"/>. The default token is ignored; returning a slot twice throws.</summary>
-    /// <exception cref="InvalidOperationException">The slot was already returned.</exception>
-    public readonly void Return(BufferPoolToken token)
-    {
-        if (!token.IsAllocated)
-        {
-            return;
-        }
-
-        ThrowIfDisposed();
-        var slot = token.Slot - 1;
-        if ((uint)slot >= (uint)_state->Capacity)
-        {
-            ThrowNotFromThisPool();
-        }
-
-        PoolState.Return(_state, slot);
+        new Span<T>(data, length).Clear();
+        lease = new NativeArray<T>(state, slot, data, length);
+        return true;
     }
 
     /// <summary>Always true: a block's slot goes back to the pool when it is freed.</summary>
@@ -249,8 +234,8 @@ public unsafe struct NativeArrayPool<T> : IBufferPool<T>, INativeAllocator, IDis
 }
 
 /// <summary>
-/// A slot taken from a <see cref="NativeArrayPool{T}"/> by <see cref="NativeArrayPool{T}.New"/>. It remembers its pool, so disposing it returns the slot wherever the
-/// lease has been moved to. Returning a slot twice throws.
+/// An array in a slot of a <see cref="NativeArrayPool{T}"/>, from <see cref="NativeArrayPool{T}.Rent(int)"/>. It remembers
+/// its pool, so disposing it returns the slot wherever it has been moved to. Returning a slot twice throws.
 /// </summary>
 /// <remarks>
 /// An owned value: dispose it exactly once, and move it with <c>Own.Move</c> rather than copying it.
@@ -265,25 +250,27 @@ public unsafe struct NativeArray<T> : IDisposable
     private PoolState* _pool;
     private T* _data;
     private int _slot;
+    private int _length;
 
-    internal NativeArray(PoolState* pool, int slot, T* data)
+    internal NativeArray(PoolState* pool, int slot, T* data, int length)
     {
         _pool = pool;
         _slot = slot;
         _data = data;
+        _length = length;
     }
 
     /// <summary>Whether the lease holds a slot (false for a default or returned lease).</summary>
     public readonly bool IsAllocated => _pool != null;
 
-    /// <summary>The elements in the slot.</summary>
-    public readonly int Length => _pool == null ? 0 : _pool->SlotLength;
+    /// <summary>The elements it exposes: the length it was rented with, at most the slot's.</summary>
+    public readonly int Length => _pool == null ? 0 : _length;
 
     /// <summary>The slot's first element, or null for a default or returned lease.</summary>
     internal readonly T* Pointer => _pool == null ? null : _data;
 
     /// <summary>The slot's elements, borrowed for as long as the lease is held.</summary>
-    public readonly Span<T> Span => _pool == null ? default : new Span<T>(_data, _pool->SlotLength);
+    public readonly Span<T> Span => _pool == null ? default : new Span<T>(_data, _length);
 
     /// <summary>The slot's first element: the value, for a pool of single values.</summary>
     public readonly ref T Value
@@ -328,6 +315,7 @@ public unsafe struct NativeArray<T> : IDisposable
 
         _pool = null;
         _data = null;
+        _length = 0;
         PoolState.Return(pool, _slot);
     }
 

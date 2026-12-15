@@ -8,7 +8,7 @@ namespace Patina.Runtime.Tests;
 
 /// <summary>
 /// The array-like surface of <see cref="PooledArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
-/// <see cref="BufferPool{T}.New(int)"/>, what <c>new T[n]</c> calls when a pool serves <c>T[]</c> (rule 8).
+/// <see cref="PooledArray{T}.Rent"/> from a pool, what <c>new(pool) T[n]</c> calls (rule 8).
 /// </summary>
 public class ArrayLikeTests
 {
@@ -57,8 +57,8 @@ public class ArrayLikeTests
     [Fact]
     public void Indexing_Past_The_Length_Throws_Even_When_The_Pool_Buffer_Is_Longer()
     {
-        using var pool = new BufferPool<byte>(capacity: 1, slotLength: 16);
-        var array = pool.New(3); // the slot holds 16
+        var pool = ArrayPool<byte>.Shared.WithLimit(1);
+        var array = PooledArray<byte>.Rent(3, pool); // the rented array holds 16
         try
         {
             var threw = false;
@@ -103,41 +103,31 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void Pool_New_With_A_Length_Hands_Out_That_Many_Elements()
+    public void Rent_From_A_Pool_Hands_Out_That_Many_Elements()
     {
-        using var pool = new BufferPool<int>(capacity: 2, slotLength: 8);
-        using var lease = pool.New(5);
+        var pool = ArrayPool<int>.Shared.WithLimit(2);
+        using var lease = PooledArray<int>.Rent(5, pool);
         Assert.Equal(5, lease.Length);
         Assert.Equal(5, lease.Span.Length);
-        Assert.Equal(1, pool.InUse);
-        Assert.Throws<ArgumentOutOfRangeException>(() => pool.New(9));
-        Assert.Throws<ArgumentOutOfRangeException>(() => pool.New(-1));
-        Assert.Equal(1, pool.InUse);
+        Assert.Equal(1, Limits.Rented(pool));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PooledArray<int>.Rent(-1, pool));
+        Assert.Equal(1, Limits.Rented(pool));
     }
 
     [Fact]
     public void A_Pool_Backed_Array_Returns_Its_Buffer_To_The_Pool()
     {
-        using var pool = new BufferPool<int>(capacity: 1, slotLength: 8);
-        var array = pool.New(6);
-        Assert.Equal(1, pool.InUse);
+        var pool = ArrayPool<int>.Shared.WithLimit(1);
+        var array = PooledArray<int>.Rent(6, pool);
+        Assert.Equal(1, Limits.Rented(pool));
         Assert.Equal(6, array.Length);
         array.Span.Fill(3);
         array.Dispose();
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
 
-        using var again = pool.New(8);
+        using var again = PooledArray<int>.Rent(8, pool);
         Assert.All(again.Span.ToArray(), value => Assert.Equal(0, value));
-    }
-
-    [Fact]
-    public void A_Copy_Of_A_Pool_Backed_Array_Cannot_Return_It_Twice()
-    {
-        using var pool = new BufferPool<int>(capacity: 2, slotLength: 4);
-        var array = pool.New(4);
-        var copy = array;
-        array.Dispose();
-        Assert.Throws<InvalidOperationException>(() => copy.Dispose());
     }
 
     [Fact]
@@ -158,17 +148,17 @@ public class ArrayLikeTests
     [Fact]
     public void A_PooledArray_Of_Owned_Structs_Drops_Them_Without_Boxing()
     {
-        using var pool = new BufferPool<byte>(capacity: 3, slotLength: 4);
+        var pool = ArrayPool<byte>.Shared.WithLimit(3);
         for (var round = 0; round < 3; round++)
         {
             var array = PooledArray<PooledArray<byte>>.Allocate(2);
-            array[0] = pool.New();
-            array[1] = pool.New();
-            Assert.Equal(2, pool.InUse);
+            array[0] = PooledArray<byte>.Rent(4, pool);
+            array[1] = PooledArray<byte>.Rent(4, pool);
+            Assert.Equal(2, Limits.Rented(pool));
             var before = GC.GetAllocatedBytesForCurrentThread();
             array.Dispose();
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, Limits.Rented(pool));
 
             // The JIT removes the box when it optimizes Patina.Runtime, as in a Release build; a Debug build boxes.
             if (RuntimeIsOptimized)
@@ -192,24 +182,24 @@ public class ArrayLikeTests
     public void A_PooledArray_Of_Disposables_Can_Come_From_A_Pool()
     {
         var log = new List<string>();
-        using var pool = new BufferPool<Probe>(capacity: 1, slotLength: 4);
-        var array = pool.New(2);
+        var pool = ArrayPool<Probe>.Shared.WithLimit(1);
+        var array = PooledArray<Probe>.Rent(2, pool);
         array[1] = new Probe(log, "b");
         Assert.Equal(2, array.Length);
-        Assert.Equal(1, pool.InUse);
+        Assert.Equal(1, Limits.Rented(pool));
         array.Dispose();
         Assert.Equal(["drop b"], log);
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
     }
 
     [Fact]
     public void A_PooledArray_Gives_Its_Memory_Back_Even_When_An_Element_Throws()
     {
-        using var pool = new BufferPool<Thrower>(capacity: 1, slotLength: 2);
-        var array = pool.New(2);
+        var pool = ArrayPool<Thrower>.Shared.WithLimit(1);
+        var array = PooledArray<Thrower>.Rent(2, pool);
         array[0] = new Thrower();
         Assert.Throws<InvalidOperationException>(() => array.Dispose());
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
     }
 
     private static bool RuntimeIsOptimized

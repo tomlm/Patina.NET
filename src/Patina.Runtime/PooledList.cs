@@ -1,12 +1,13 @@
 using System;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 namespace Patina.Runtime;
 
 /// <summary>
-/// A growable list whose storage is rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/>: growing rents a
-/// larger array and returns the old one, and <see cref="Dispose"/> returns the last. Supports collection
-/// expressions: <c>using PooledList&lt;int&gt; ids = [1, 2, 3];</c>.
+/// A growable list whose storage is rented from an <see cref="ArrayPool{T}"/> (<see cref="ArrayPool{T}.Shared"/> unless
+/// you pass one): growing rents a larger array and returns the old one, and <see cref="Dispose"/> returns the last.
+/// Supports collection expressions: <c>using PooledList&lt;int&gt; ids = [1, 2, 3];</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,16 +32,20 @@ public struct PooledList<T> : IDisposable
     private T[]? _items;
 
     private int _count;
+    private readonly ArrayPool<T>? _pool;
     private readonly bool _clearOnReturn;
 
     /// <summary>Creates an empty list, renting room for <paramref name="capacity"/> elements up front.</summary>
     /// <param name="capacity">Elements to rent room for; 0 rents nothing until the first <see cref="Add"/>.</param>
+    /// <param name="pool">The pool to grow through: rent from and return to. Null for <see cref="ArrayPool{T}.Shared"/>.</param>
     /// <param name="clearOnReturn">Clear elements before every array goes back to the pool (for secrets). Types with references are always cleared.</param>
-    public PooledList(int capacity, bool clearOnReturn = false)
+    /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) and that many arrays are out.</exception>
+    public PooledList(int capacity, ArrayPool<T>? pool = null, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+        _pool = pool;
         _clearOnReturn = clearOnReturn;
-        _items = capacity == 0 ? null : Rental<T>.Rent(capacity);
+        _items = capacity == 0 ? null : Rental<T>.Rent(capacity, pool);
     }
 
     /// <summary>Creates an empty list that rents nothing until the first <see cref="Add"/>.</summary>
@@ -166,7 +171,7 @@ public struct PooledList<T> : IDisposable
         if (_items is { } items)
         {
             _items = null;
-            Rental<T>.Return(items, _count, _clearOnReturn);
+            Rental<T>.Return(items, _count, _clearOnReturn, _pool);
         }
 
         _count = 0;
@@ -182,12 +187,12 @@ public struct PooledList<T> : IDisposable
     private void Grow(int required)
     {
         var capacity = Math.Max(Math.Max(required, MinimumCapacity), (int)Math.Min((uint)Capacity * 2, (uint)Array.MaxLength));
-        var larger = Rental<T>.Rent(capacity);
+        var larger = Rental<T>.Rent(capacity, _pool);
         if (_items is { } old)
         {
             Array.Copy(old, larger, _count);
             _items = larger;
-            Rental<T>.Return(old, _count, _clearOnReturn);
+            Rental<T>.Return(old, _count, _clearOnReturn, _pool);
         }
         else
         {

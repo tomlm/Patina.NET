@@ -13,8 +13,7 @@ namespace Patina.Runtime;
 ///   holds references), so a stale read shows up as obvious garbage;</item>
 ///   <item>an array returned to <see cref="System.Buffers.ArrayPool{T}.Shared"/> twice (through a copy of an
 ///   <see cref="PooledArray{T}"/>, a <see cref="PooledList{T}"/> or a <see cref="TempArray{T}"/>) throws;</item>
-///   <item>disposing a pool with buffers still out (<see cref="BufferPool{T}"/>, Patina.Runtime.Native's <c>NativeArrayPool&lt;T&gt;</c>)
-///   throws.</item>
+///   <item>disposing a Patina.Runtime.Native <c>NativeArrayPool&lt;T&gt;</c> with arrays still out throws.</item>
 /// </list>
 /// One switch covers the managed allocators here and the native ones in Patina.Runtime.Native.
 /// </summary>

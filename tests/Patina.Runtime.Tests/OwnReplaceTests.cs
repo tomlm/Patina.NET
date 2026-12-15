@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 
 namespace Patina.Runtime.Tests;
@@ -44,14 +45,14 @@ public class OwnReplaceTests
     [Fact]
     public void An_Owned_Struct_Is_Disposed_In_Place_And_A_Default_One_Drops_Nothing()
     {
-        using var pool = new BufferPool<int>(capacity: 2);
+        var pool = ArrayPool<int>.Shared.WithLimit(2);
         var slot = default(PooledArray<int>);
-        Own.Replace(ref slot, pool.New());
-        Assert.Equal(1, pool.InUse);
-        Own.Replace(ref slot, pool.New());
-        Assert.Equal(1, pool.InUse); // the first buffer went back
+        Own.Replace(ref slot, PooledArray<int>.Rent(1, pool));
+        Assert.Equal(1, Limits.Rented(pool));
+        Own.Replace(ref slot, PooledArray<int>.Rent(1, pool));
+        Assert.Equal(1, Limits.Rented(pool)); // the first buffer went back
         Own.Replace(ref slot, default);
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, Limits.Rented(pool));
     }
 
     [Fact]

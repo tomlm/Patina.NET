@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -21,13 +22,13 @@ public class DebugGuardTests
     private static Type Rental(Type element) => s_guarded.Value.GetType("Patina.Runtime.Rental`1", throwOnError: true)!.MakeGenericType(element);
 
     private static Array Rent(Type element, int length)
-        => (Array)Rental(element).GetMethod("Rent")!.Invoke(null, new object[] { length })!;
+        => (Array)Rental(element).GetMethod("Rent")!.Invoke(null, new object?[] { length, null })!;
 
     private static void Return(Array array, bool clear = false)
     {
         try
         {
-            Rental(array.GetType().GetElementType()!).GetMethod("Return")!.Invoke(null, new object[] { array, array.Length, clear });
+            Rental(array.GetType().GetElementType()!).GetMethod("Return")!.Invoke(null, new object?[] { array, array.Length, clear, null });
         }
         catch (TargetInvocationException e) when (e.InnerException is not null)
         {
@@ -83,26 +84,12 @@ public class DebugGuardTests
     }
 
     [Fact]
-    public void Disposing_A_Pool_With_Leases_Out_Throws()
+    public void Returned_Arrays_Are_Poisoned()
     {
-        // Through reflection on the guarded copy: the pool and lease are boxed, so calls mutate the boxes.
-        var poolType = s_guarded.Value.GetType("Patina.Runtime.BufferPool`1", throwOnError: true)!.MakeGenericType(typeof(int));
-        var pool = Activator.CreateInstance(poolType, 2, 1)!;
-        var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
-        Assert.NotNull(lease);
-
-        var error = Assert.Throws<TargetInvocationException>(() => poolType.GetMethod("Dispose")!.Invoke(pool, null));
-        var inner = Assert.IsType<InvalidOperationException>(error.InnerException);
-        Assert.Contains("1 lease(s) still out", inner.Message);
-    }
-
-    [Fact]
-    public void Returned_Buffers_Are_Poisoned()
-    {
-        var poolType = s_guarded.Value.GetType("Patina.Runtime.BufferPool`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        // A pool of its own, so the poisoned array isn't handed to anyone else before it is checked.
         var leaseType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
-        var pool = Activator.CreateInstance(poolType, 1, 4)!;
-        var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
+        var pool = ArrayPool<byte>.Create(maxArrayLength: 16, maxArraysPerBucket: 1);
+        var lease = leaseType.GetMethod("Rent")!.Invoke(null, new object?[] { 4, pool, false })!;
         var memory = (Memory<byte>)leaseType.GetProperty("Memory")!.GetValue(lease)!;
         leaseType.GetMethod("Dispose")!.Invoke(lease, null);
         Assert.All(memory.ToArray(), value => Assert.Equal(DebugGuards.PoisonByte, value));
@@ -113,7 +100,7 @@ public class DebugGuardTests
     {
         // Boxed through reflection: each box is a copy of the buffer, as 'var copy = buffer;' would make.
         var bufferType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
-        var original = bufferType.GetMethod("Rent")!.Invoke(null, new object[] { 6007, false })!;
+        var original = bufferType.GetMethod("Rent")!.Invoke(null, new object?[] { 6007, null, false })!;
         var copy = Activator.CreateInstance(bufferType)!;
         foreach (var field in bufferType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
         {

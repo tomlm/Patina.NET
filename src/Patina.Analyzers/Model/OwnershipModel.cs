@@ -301,11 +301,12 @@ internal sealed class OwnershipModel
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
-            IsAllocatedFrom(method),
+            IsAllocatedFrom(method, out var allocatorParameter),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
             consumesThis: !returnsThis && !movesReceiver && IsConsuming(method),
             returnsThis: returnsThis,
-            movesReceiver: movesReceiver);
+            movesReceiver: movesReceiver,
+            allocatedFromParameter: allocatorParameter);
     }
 
     /// <summary>
@@ -395,19 +396,42 @@ internal sealed class OwnershipModel
         }
     }
 
-    /// <summary>An instance method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver, its allocator.</summary>
-    private static bool IsAllocatedFrom(IMethodSymbol method)
+    /// <summary>
+    /// A method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver (true), or, for
+    /// <c>[AllocatedFrom(nameof(pool))]</c>, from the argument of the parameter whose ordinal is
+    /// <paramref name="parameter"/> (-1 otherwise).
+    /// </summary>
+    private static bool IsAllocatedFrom(IMethodSymbol method, out int parameter)
     {
-        if (method.IsStatic || method.MethodKind == MethodKind.Constructor || method.ReturnsVoid)
+        parameter = -1;
+        if (method.MethodKind == MethodKind.Constructor || method.ReturnsVoid)
         {
             return false;
         }
 
         foreach (var candidate in SelfAndOverridden(method))
         {
-            if (HasPatinaAttribute(candidate.GetReturnTypeAttributes(), PatinaNames.AllocatedFrom))
+            foreach (var attribute in candidate.GetReturnTypeAttributes())
             {
-                return true;
+                if (!IsPatinaAttribute(attribute, PatinaNames.AllocatedFrom))
+                {
+                    continue;
+                }
+
+                if (attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string name)
+                {
+                    foreach (var p in method.Parameters)
+                    {
+                        if (p.Name == name)
+                        {
+                            parameter = p.Ordinal;
+                        }
+                    }
+
+                    return false;
+                }
+
+                return !method.IsStatic;
             }
         }
 
@@ -474,7 +498,7 @@ internal sealed class OwnershipModel
         {
             var returnAttributes = candidate.GetReturnTypeAttributes();
             if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned)
-                || (!method.IsStatic && HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)))
+                || HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom))
             {
                 return ReturnOwnership.Owned;
             }

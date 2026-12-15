@@ -8,9 +8,9 @@ namespace Patina.Runtime;
 internal static class Rental<T>
 {
     [return: Owned]
-    public static T[] Rent(int minimumLength)
+    public static T[] Rent(int minimumLength, ArrayPool<T>? pool = null)
     {
-        var array = ArrayPool<T>.Shared.Rent(minimumLength);
+        var array = (pool ?? ArrayPool<T>.Shared).Rent(minimumLength);
         if (DebugGuards.IsEnabled)
         {
             DebugGuards.OnRent(array);
@@ -20,12 +20,12 @@ internal static class Rental<T>
     }
 
     /// <summary>
-    /// Returns <paramref name="array"/> to <see cref="ArrayPool{T}.Shared"/>. The first <paramref name="used"/>
+    /// Returns <paramref name="array"/> to <paramref name="pool"/> (<see cref="ArrayPool{T}.Shared"/> when null). The first <paramref name="used"/>
     /// elements are cleared when asked to, and always when <typeparamref name="T"/> holds references (so the pool does
     /// not keep objects alive).
     /// </summary>
     [Releases(nameof(array))]
-    public static void Return(T[] array, int used, bool clear)
+    public static void Return(T[] array, int used, bool clear, ArrayPool<T>? pool = null)
     {
         if (clear || RuntimeHelpers.IsReferenceOrContainsReferences<T>())
         {
@@ -37,6 +37,6 @@ internal static class Rental<T>
             DebugGuards.OnReturn(array);
         }
 
-        ArrayPool<T>.Shared.Return(array);
+        (pool ?? ArrayPool<T>.Shared).Return(array);
     }
 }

@@ -8,7 +8,7 @@ public class NativeArrayPoolTests
     public void Rent_Hands_Out_Zeroed_Slots_Of_The_Slot_Length()
     {
         using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
-        using var lease = pool.New();
+        using var lease = pool.Rent();
         Assert.True(lease.IsAllocated);
         Assert.Equal(8, lease.Length);
         Assert.All(lease.Span.ToArray(), value => Assert.Equal(0, value));
@@ -20,12 +20,12 @@ public class NativeArrayPoolTests
     public void Disposing_A_Lease_Returns_Its_Slot_Zeroed_For_The_Next_Renter()
     {
         using var pool = new NativeArrayPool<long>(capacity: 1, slotLength: 4);
-        var first = pool.New();
+        var first = pool.Rent();
         first.Span.Fill(7);
         first.Dispose();
         Assert.Equal(0, pool.InUse);
 
-        using var second = pool.New();
+        using var second = pool.Rent();
         Assert.All(second.Span.ToArray(), value => Assert.Equal(0L, value));
     }
 
@@ -33,7 +33,7 @@ public class NativeArrayPoolTests
     public void Single_Value_Pool_Exposes_Value_By_Reference()
     {
         using var pool = new NativeArrayPool<Point>(capacity: 4);
-        using var lease = pool.New();
+        using var lease = pool.Rent();
         lease.Value.X = 3;
         lease.Value.Y = 4;
         Assert.Equal(3, lease.Span[0].X);
@@ -44,9 +44,9 @@ public class NativeArrayPoolTests
     public void Slots_Do_Not_Overlap()
     {
         using var pool = new NativeArrayPool<byte>(capacity: 3, slotLength: 5);
-        using var a = pool.New();
-        using var b = pool.New();
-        using var c = pool.New();
+        using var a = pool.Rent();
+        using var b = pool.Rent();
+        using var c = pool.Rent();
         a.Span.Fill(1);
         b.Span.Fill(2);
         c.Span.Fill(3);
@@ -56,11 +56,11 @@ public class NativeArrayPoolTests
     }
 
     [Fact]
-    public void Exhausted_Pool_Throws_From_New_And_Fails_TryNew()
+    public void Exhausted_Pool_Throws_From_Rent_And_Fails_TryRent()
     {
         using var pool = new NativeArrayPool<int>(capacity: 1);
-        using var held = pool.New();
-        Assert.False(pool.TryNew(out var none));
+        using var held = pool.Rent();
+        Assert.False(pool.TryRent(out var none));
         Assert.False(none.IsAllocated);
         var ex = Assert.Throws<InvalidOperationException>(() => RentFrom(pool));
         Assert.Contains("All 1 slots", ex.Message);
@@ -70,7 +70,7 @@ public class NativeArrayPoolTests
     public void Returning_A_Slot_Twice_Through_A_Copy_Throws()
     {
         using var pool = new NativeArrayPool<int>(capacity: 2);
-        var lease = pool.New();
+        var lease = pool.Rent();
         var copy = lease;
         lease.Dispose();
         lease.Dispose(); // the same lease: a no-op
@@ -79,14 +79,14 @@ public class NativeArrayPoolTests
     }
 
     [Fact]
-    public void Default_And_Disposed_Pools_Report_Nothing_And_Refuse_New()
+    public void Default_And_Disposed_Pools_Report_Nothing_And_Refuse_Rent()
     {
         var pool = new NativeArrayPool<int>(capacity: 2);
         pool.Dispose();
         pool.Dispose();
         Assert.False(pool.IsAllocated);
         Assert.Equal(0, pool.Capacity);
-        Assert.Throws<ObjectDisposedException>(() => pool.TryNew(out _));
+        Assert.Throws<ObjectDisposedException>(() => pool.TryRent(out _));
 
         var lease = default(NativeArray<int>);
         Assert.False(lease.IsAllocated);
@@ -117,30 +117,29 @@ public class NativeArrayPoolTests
 
         static void Cycle(NativeArrayPool<int> pool)
         {
-            using var a = pool.New();
-            using var b = pool.New();
+            using var a = pool.Rent();
+            using var b = pool.Rent();
             a.Span.Fill(1);
             b[3] = a[2];
         }
     }
 
     [Fact]
-    public void Rent_And_Return_By_Token_Take_And_Give_Back_A_Zeroed_Prefix_Of_A_Slot()
+    public void Rent_Lends_A_Zeroed_Prefix_Of_A_Slot()
     {
         var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
         try
         {
-            var span = pool.Rent(3, out var token);
-            Assert.Equal(3, span.Length);
-            Assert.All(span.ToArray(), x => Assert.Equal(0, x));
-            span.Fill(7);
+            var lease = pool.Rent(3);
+            Assert.Equal(3, lease.Length);
+            Assert.All(lease.Span.ToArray(), x => Assert.Equal(0, x));
+            lease.Span.Fill(7);
             Assert.Equal(1, pool.InUse);
-            Assert.Throws<InvalidOperationException>(() => pool.Rent(1, out _));
-            pool.Return(token);
+            Assert.False(pool.TryRent(1, out _));
+            Assert.Throws<InvalidOperationException>(() => pool.Rent(1));
+            lease.Dispose();
             Assert.Equal(0, pool.InUse);
-            Assert.Throws<InvalidOperationException>(() => pool.Return(token));
-            pool.Return(default);
-            Assert.Throws<ArgumentOutOfRangeException>(() => pool.Rent(9, out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => pool.Rent(9));
         }
         finally
         {
@@ -148,46 +147,7 @@ public class NativeArrayPoolTests
         }
     }
 
-    [Fact]
-    public void Generic_Callers_Rent_Through_IBufferPool()
-    {
-        static int Sum<TPool>(ref TPool pool)
-            where TPool : struct, IBufferPool<int>
-        {
-            var span = pool.Rent(4, out var token);
-            try
-            {
-                span.Fill(3);
-                var sum = 0;
-                foreach (var x in span)
-                {
-                    sum += x;
-                }
-
-                return sum;
-            }
-            finally
-            {
-                pool.Return(token);
-            }
-        }
-
-        var native = new NativeArrayPool<int>(capacity: 1, slotLength: 4);
-        var managed = new BufferPool<int>(capacity: 1, slotLength: 4);
-        try
-        {
-            Assert.Equal(12, Sum(ref native));
-            Assert.Equal(12, Sum(ref managed));
-            Assert.Equal(0, native.InUse + managed.InUse);
-        }
-        finally
-        {
-            native.Dispose();
-            managed.Dispose();
-        }
-    }
-
-    private static NativeArray<int> RentFrom(NativeArrayPool<int> pool) => pool.New();
+    private static NativeArray<int> RentFrom(NativeArrayPool<int> pool) => pool.Rent();
 
     private struct Point
     {

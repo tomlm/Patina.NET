@@ -113,6 +113,21 @@ internal sealed class OwnershipTransfer
                 continue; // a view owns nothing
             }
 
+            if (_context.IsLocalPool(i))
+            {
+                // The pool's lifetime ends here: what was rented from it and escaped now outlives it (PAT025).
+                if ((state[i] & OwnState.Live) != 0 && (state[i] & OwnState.AllocationEscaped) != 0
+                    && _escapedAllocations.TryGetValue(i, out var escapes))
+                {
+                    foreach (var (escapeLocation, description) in escapes)
+                    {
+                        events.Add(FlowEventKind.AllocationOutlivesAllocator, variable, escapeLocation, state[i], description);
+                    }
+                }
+
+                continue;
+            }
+
             if (_context.IsMember(i))
             {
                 events.Add(FlowEventKind.MemberExit, variable, DeclarationLocation(variable), (memberState ?? state)[i]);
@@ -304,8 +319,7 @@ internal sealed class OwnershipTransfer
             Visit(child, role);
         }
 
-        if (operation is IInvocationOperation { Instance: { } allocatorInstance } allocation
-            && _context.Model.GetMethodOwnership(allocation.TargetMethod, _context.Tracking).AllocatedFromReceiver)
+        if (operation is IInvocationOperation allocation && AllocatorOperand(allocation) is { } allocatorInstance)
         {
             OnAllocation(allocation, allocatorInstance, role);
         }
@@ -922,6 +936,34 @@ internal sealed class OwnershipTransfer
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
+    /// What an <c>[AllocatedFrom]</c> call allocates from: its receiver, or for <c>[AllocatedFrom(nameof(pool))]</c> the
+    /// argument passed for that parameter (none when it was left to its default, such as a null meaning the shared pool).
+    /// </summary>
+    private IOperation? AllocatorOperand(IInvocationOperation invocation)
+    {
+        var ownership = _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking);
+        if (ownership.AllocatedFromReceiver)
+        {
+            return invocation.Instance;
+        }
+
+        if (ownership.AllocatedFromParameter < 0)
+        {
+            return null;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter?.Ordinal == ownership.AllocatedFromParameter && argument.ArgumentKind != ArgumentKind.DefaultValue)
+            {
+                return argument.Value;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The allocator behind an <c>[AllocatedFrom]</c> call: a variable this method owns and still holds. A parameter,
     /// field, or static allocator outlives the call, so nothing allocated from it is judged.
     /// </summary>
@@ -1299,6 +1341,15 @@ internal sealed class OwnershipTransfer
 
         var before = _state[variable];
         UnlinkAllocations(variable);
+        if (_context.IsLocalPool(variable))
+        {
+            // A local pool is Live from its creation; anything else assigned to it is a pool Patina doesn't judge.
+            _state[variable] = FunctionContext.IsLocalPoolCreation(assignment.Value) ? OwnState.Live : OwnState.Unassigned;
+            _state.SetPool(variable, 0);
+            _state.SetLink(variable, 0);
+            return;
+        }
+
         if ((before & OwnState.Live) != 0 && _events is not null)
         {
             var symbol = _context.GetVariable(variable);
@@ -1354,8 +1405,7 @@ internal sealed class OwnershipTransfer
                 continue;
             }
 
-            if (invocation.Instance is { } instance
-                && _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).AllocatedFromReceiver
+            if (AllocatorOperand(invocation) is { } instance
                 && ResolveAllocator(instance) is var allocator && allocator >= 0)
             {
                 _hasAllocations = true;

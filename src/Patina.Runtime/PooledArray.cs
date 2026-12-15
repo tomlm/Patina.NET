@@ -10,10 +10,11 @@ namespace Patina.Runtime;
 /// An owned buffer of exactly <see cref="Length"/> elements that gives its memory back when disposed, wherever it came
 /// from and wherever it has been moved to:
 /// <list type="bullet">
-///   <item><see cref="Rent"/>: rented from <see cref="ArrayPool{T}.Shared"/>, the one-line form of rent/try/finally/return
-///   (<c>using var buffer = PooledArray&lt;byte&gt;.Rent(size);</c>);</item>
-///   <item><see cref="BufferPool{T}.New(int)"/>: a slot of a bounded <see cref="BufferPool{T}"/>, returned to that pool;</item>
-///   <item><see cref="Allocate"/>: an ordinary GC array, which disposing simply lets go of.</item>
+///   <item><see cref="Rent"/>: rented from an <see cref="ArrayPool{T}"/> (<see cref="ArrayPool{T}.Shared"/> unless you pass
+///   one), the one-line form of rent/try/finally/return (<c>using var array = PooledArray&lt;byte&gt;.Rent(size);</c>), and
+///   returned to that pool. A pool with a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) bounds how many are out;
+///   <see cref="TryRent"/> handles reaching it;</item>
+///   <item><see cref="Allocate"/>: an ordinary GC array, which disposing simply lets go of: the one case that isn't pooled.</item>
 /// </list>
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
 /// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). The elements start zeroed.
@@ -43,9 +44,8 @@ namespace Patina.Runtime;
 /// past <see cref="Dispose"/> would let owned values be copied out after they are dropped.
 /// </para>
 /// <para>
-/// <b>Double returns.</b> A pool's buffer carries its slot and the slot's return count, so a copy returning it again
-/// throws, always, at the cost of two integer reads and a write. A rented buffer is checked when
-/// <see cref="DebugGuards"/> are on.
+/// <b>Double returns.</b> A copy returning the array again is caught when <see cref="DebugGuards"/> are on. Patina
+/// reports the copy itself (PAT010), and an array from a local pool outliving it (PAT025).
 /// </para>
 /// </remarks>
 /// <typeparam name="T">
@@ -60,53 +60,81 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     [Owns]
     private T[]? _array;
 
-    // The pool the array came from, with its slot bookkeeping; null for a rented or GC array.
-    private PoolState<T>? _pool;
+    // The pool the array goes back to; null for a GC array (Allocate, or an empty rental).
+    private ArrayPool<T>? _pool;
 
     private int _length;
-    private int _slot;
-    private int _generation;
-    private Source _source;
     private bool _clearOnReturn;
 
-    internal PooledArray(PoolState<T> pool, [Owns] T[] array, int length, int slot, int generation)
+    private PooledArray([Owns] T[] array, int length, ArrayPool<T>? pool, bool clearOnReturn)
     {
+        _array = array;
+        _length = length;
         _pool = pool;
-        _array = array;
-        _length = length;
-        _slot = slot;
-        _generation = generation;
-        _source = Source.Pool;
-    }
-
-    private PooledArray([Owns] T[] array, int length, Source source, bool clearOnReturn)
-    {
-        _array = array;
-        _length = length;
-        _source = source;
         _clearOnReturn = clearOnReturn;
     }
 
     /// <summary>
-    /// Rents <paramref name="length"/> zeroed elements from <see cref="ArrayPool{T}.Shared"/>, for a buffer whose size
-    /// varies (a request body, a line of text) where a <see cref="BufferPool{T}"/>'s fixed slot length doesn't fit.
-    /// <see cref="Length"/> is exactly <paramref name="length"/>, though the rented array may be longer; disposing the
-    /// buffer returns the array to the shared pool. Zero rents nothing.
+    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> (<see cref="ArrayPool{T}.Shared"/>
+    /// when null), remembers the pool, and returns the array to it on <see cref="Dispose"/>. <see cref="Length"/> is
+    /// exactly <paramref name="length"/>, though the rented array may be longer. Zero rents nothing.
     /// </summary>
     /// <param name="length">The number of elements.</param>
+    /// <param name="pool">The pool to rent from and return to: a pool of your own (<c>ArrayPool&lt;T&gt;.Create(...)</c>,
+    /// or one with a limit, <c>ArrayPool&lt;T&gt;.Shared.WithLimit(n)</c>), or null for the shared pool.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Types with references are always cleared.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static PooledArray<T> Rent(int length, bool clearOnReturn = false)
+    /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit and that many arrays are out; use <see cref="TryRent"/> to handle that.</exception>
+    // AllocatedFrom(pool): Patina reports the array outliving a pool this method created (PAT025). The shared pool lives forever.
+    [return: AllocatedFrom(nameof(pool))]
+    public static PooledArray<T> Rent(int length, ArrayPool<T>? pool = null, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            return new PooledArray<T>([], 0, Source.Heap, clearOnReturn: false);
+            return new PooledArray<T>([], 0, pool: null, clearOnReturn: false);
         }
 
-        var array = Rental<T>.Rent(length);
+        pool ??= ArrayPool<T>.Shared;
+        var array = Rental<T>.Rent(length, pool);
         array.AsSpan(0, length).Clear();
-        return new PooledArray<T>(array, length, Source.Shared, clearOnReturn);
+        return new PooledArray<T>(array, length, pool, clearOnReturn);
+    }
+
+    /// <summary>
+    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as <see cref="Rent"/> does, or returns
+    /// false when the pool is at its limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>). A pool without a limit always
+    /// succeeds.
+    /// </summary>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="pool">The pool to rent from and return to.</param>
+    /// <param name="array">The rented array, which the caller owns when this returns true.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
+    public static bool TryRent(int length, ArrayPool<T> pool, [OwnsWhen(true)] out PooledArray<T> array, bool clearOnReturn = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ArgumentNullException.ThrowIfNull(pool);
+        if (length == 0)
+        {
+            array = new PooledArray<T>([], 0, pool: null, clearOnReturn: false);
+            return true;
+        }
+
+        if (!pool.TryRent(length, out var rented))
+        {
+            array = default;
+            return false;
+        }
+
+        if (DebugGuards.IsEnabled)
+        {
+            DebugGuards.OnRent(rented);
+        }
+
+        rented.AsSpan(0, length).Clear();
+        array = new PooledArray<T>(rented, length, pool, clearOnReturn);
+        return true;
     }
 
     /// <summary>
@@ -118,7 +146,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     public static PooledArray<T> Allocate(int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new PooledArray<T>(length == 0 ? [] : new T[length], length, Source.Heap, clearOnReturn: false);
+        return new PooledArray<T>(length == 0 ? [] : new T[length], length, pool: null, clearOnReturn: false);
     }
 
     /// <summary>Whether the buffer holds memory (false for a default or disposed buffer).</summary>
@@ -225,20 +253,17 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 
     /// <summary>
     /// Drops the elements when <typeparamref name="T"/> is disposable, in index order, then gives the memory back: a
-    /// pool's slot to its pool, a rental to <see cref="ArrayPool{T}.Shared"/>, and a GC array to the GC. Empties this
-    /// buffer; safe to call twice on the same value.
+    /// rental to the pool it came from, and a GC array to the GC. Empties this array; safe to call twice on the same value.
     /// </summary>
-    /// <exception cref="InvalidOperationException">A pool's buffer was already returned through a copy of this one.</exception>
+    /// <exception cref="InvalidOperationException">Debug guards are on, and the array was already returned through a copy of this one.</exception>
     public void Dispose()
     {
         var array = _array;
         var length = _length;
         var pool = _pool;
-        var source = _source;
         _array = null;
         _pool = null;
         _length = 0;
-        _source = Source.Heap;
         if (array is null)
         {
             return;
@@ -254,16 +279,13 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
         finally
         {
             // The memory goes back even when an element's Dispose threw.
-            switch (source)
+            if (pool is not null)
             {
-                case Source.Pool:
-                    pool!.Return(_slot, _generation, array);
-                    break;
-                case Source.Shared:
-                    Rental<T>.Return(array, length, _clearOnReturn);
-                    break;
-                default:
-                    break; // a GC array: the GC reclaims it
+                Rental<T>.Return(array, length, _clearOnReturn, pool);
+            }
+            else
+            {
+                Own.Forget(array); // a GC array: the GC reclaims it
             }
         }
     }
@@ -309,11 +331,4 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 
     [DoesNotReturn]
     private static void ThrowNotAllocated() => throw new InvalidOperationException("The buffer holds no memory.");
-
-    private enum Source : byte
-    {
-        Heap,
-        Shared,
-        Pool,
-    }
 }
