@@ -20,7 +20,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Owned]` + `: IDisposable` | partial class or struct | No `Dispose` of your own: Patina generates one from the `[Owns]` fields ([Generated Dispose](GeneratedDispose.md)) |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
-| `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
+| `[Owns]` | parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` | field, auto-property | The containing type owns the value (for a collection of disposables, every element) and must release it in `Dispose` |
 | `[Owns(Pool = …, Release = …)]` | field | How generated `Dispose` releases this field |
 | `[Borrowed]` | parameter, field | Explicit borrow; documents intent |
@@ -31,9 +31,9 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`pool.New(n)`); a default argument (the shared pool) isn't judged |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
-| `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
+| `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is given away, and the method must release `this` or give it away |
 | `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
-| `[return: Moved]` | owned struct method's return value | A clearing move: the method returns the receiver's value and leaves the receiver `default`, so `x.Move()` moves `x` like `Own.Move(ref x)`, and works on a `using` variable (PAT041) |
+| `[return: Given]` | owned struct method's return value | A clearing give: the method returns the receiver's value and leaves the receiver `default`, so `x.Give()` gives `x` away like `Own.Give(ref x)`, and works on a `using` variable (PAT041) |
 | `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). For a struct, the values are pointers to it |
 | `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
 | `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
@@ -43,7 +43,7 @@ on the return value). The rules (PAT027-PAT031) are unchanged; Patina 1.3.0 code
 
 ## Passing ownership to another object
 
-Mark the parameter `[Owns]`. The caller's variable is moved at the call, and the callee now owns the value.
+Mark the parameter `[Owns]`. The caller's variable is given away at the call, and the callee now owns the value.
 
 ```csharp
 [Owned]
@@ -62,11 +62,12 @@ public sealed class LogTail : IDisposable
 }
 
 var s = File.OpenRead(path);
-using var tail = new LogTail(s, Console.Out);    // 's' is moved: no leak reported for it
-s.ReadByte();                                    // PAT002: used after move
+using var tail = new LogTail(s, Console.Out);    // 's' is given away: no leak reported for it
+s.ReadByte();                                    // PAT002: used after give
 ```
 
-`Own.Move(s)` is optional at the call site; write it when you want the move to stand out.
+`Own.Give(s)` is optional at the call site; write it when you want the hand-off to stand out. `Give` is what Rust and
+C++ call a move.
 
 ## Collections that own their elements
 
@@ -108,7 +109,7 @@ returns true: `if (!_byId.TryAdd(id, s)) s.Dispose();` is clean. Taking a value 
 
 ## Try-patterns
 
-`[OwnsWhen(true)]` moves ownership only on the success branch, like `[NotNullWhen(true)]` for nullability:
+`[OwnsWhen(true)]` hands ownership over only on the success branch, like `[NotNullWhen(true)]` for nullability:
 
 ```csharp
 sealed class Registry
@@ -152,7 +153,7 @@ annotations:
 public sealed class RequestBuilder : IDisposable
 {
     [return: This] public RequestBuilder Url(string url) { _url = url; return this; }   // must return 'this' (PAT029)
-    [Consuming] public Request Build() { var r = new Request(_url); Dispose(); return r; }  // must release or move 'this'
+    [Consuming] public Request Build() { var r = new Request(_url); Dispose(); return r; }  // must release 'this' or give it away
     public void Dispose() { ... }
 }
 
@@ -160,16 +161,16 @@ var request = new RequestBuilder().Url("x").Build();   // fine: the temporary fl
 
 var b = new RequestBuilder();
 b.Url("x");                  // a borrow of b: no new owner, nothing to release
-b.Build();                   // b is moved into Build
+b.Build();                   // b is given to Build
 b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Build()'
 ```
 
-- **Call sites of `[Consuming]`:** the receiver must be owned: an owned local, a temporary, or a field moved out
+- **Call sites of `[Consuming]`:** the receiver must be owned: an owned local, a temporary, or a field taken out
   first (`Own.Take(ref _builder).Build()`). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
   `this` in a method that only borrows it) is PAT028. So is `b.Url("x").Build()`: `Url` returns a borrow of `b`; write
-  `b.Build()` or start the chain from `Own.Move(b)`.
-- **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), move it
-  (`return this`, pass it to an `[Owns]` parameter), or move its `[Owns]` fields out, on every path (PAT001). Owned
+  `b.Build()` or start the chain from `Own.Give(b)`.
+- **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), give it away
+  (`return this`, pass it to an `[Owns]` parameter), or take its `[Owns]` fields out, on every path (PAT001). Owned
   structs work the same way (`[Consuming] public void Complete()` on a `Lease<T>`). The containing type must be
   tracked, and the method must not be static (PAT027).
 - **`[return: This]`:** every return must be `return this;` or `=> this`, and the return type must be the containing
@@ -178,26 +179,26 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
 
-## Moving out of a `using` variable
+## Giving away a `using` variable
 
-C# won't pass a `using` local by `ref` (CS1657), so `Own.Move(ref x)` can't move out of one, and a plain move out
-of it is PAT009: the `using` would dispose a value that someone else now owns. But a struct method called on a
+C# won't pass a `using` local by `ref` (CS1657), so `Own.Give(ref x)` can't give one away, and a plain give from
+one is PAT009: the `using` would dispose a value that someone else now owns. But a struct method called on a
 `using` local runs on the variable itself, not on a copy (the same rule that lets a struct enumerator advance), so a
-method can empty it. `[return: Moved]` marks such a method:
+method can empty it. `[return: Given]` marks such a method:
 
 ```csharp
 [Owned]
 public struct Frame : IDisposable
 {
-    [return: Moved]
-    public Frame Move() { var moved = this; this = default; return moved; }   // or: => Own.Take(ref this);
+    [return: Given]
+    public Frame Give() { var given = this; this = default; return given; }   // or: => Own.Take(ref this);
     public void Dispose() { ... }                                             // must do nothing on a default Frame
 }
 
 using var frame = new Frame(pool.New(16));
 if (frame.Priority >= threshold)
 {
-    urgent.Enqueue(frame.Move());   // moved: 'frame' is empty, and the using's Dispose does nothing
+    urgent.Enqueue(frame.Give());   // given away: 'frame' is empty, and the using's Dispose does nothing
     continue;
 }
 
@@ -206,11 +207,11 @@ log(frame);                         // otherwise the using releases it
 
 No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value is still the `using`'s.
 
-- **The call site** is `Own.Move(ref x)`: `x` is moved, so reading it afterwards is PAT002 (PAT003 after a
-  conditional move) until it is assigned again, the result is owned by whoever receives it, and disposing the empty
-  `x`, by hand or through `using`, is quiet. PAT009 doesn't fire. A discarded `x.Move();` is PAT008.
+- **The call site** is `Own.Give(ref x)`: `x` is given away, so reading it afterwards is PAT002 (PAT003 after a
+  conditional give) until it is assigned again, the result is owned by whoever receives it, and disposing the empty
+  `x`, by hand or through `using`, is quiet. PAT009 doesn't fire. A discarded `x.Give();` is PAT008.
 - **The receiver** must be one this method owns: an owned local or `[Owns]` parameter, a `ref` parameter, or a mutable
-  field (which `_field.Move()` empties, like `Own.Take(ref _field)`). A borrowed parameter is PAT028, and so is an `in`
+  field (which `_field.Give()` empties, like `Own.Take(ref _field)`). A borrowed parameter is PAT028, and so is an `in`
   parameter, a readonly field or a property: the call would run on a defensive copy and leave the original holding
   the value.
 - **The method** must be an instance method of a struct Patina tracks (`[Owned]` or disposable), return that struct,
@@ -219,7 +220,7 @@ No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value
 - **Patina.Runtime's owned structs all have one:** `RentedArray<T>`, `TempArray<T>`,
   `ObjectPool<T>`, `Arena`, and in Patina.Runtime.Native `NativeArray<T>`, `NativeArrayPool<T>` and
   `NativeArena`. A mutable struct whose `Dispose` Patina generates gets one too ([Generated Dispose](GeneratedDispose.md)).
-- **A class** can't do this: a method can't empty the caller's variable. For a class moved out of a `using`, PAT009's
+- **A class** can't do this: a method can't empty the caller's variable. For a class given away from a `using`, PAT009's
   fix releases it in a `finally` instead.
 
 ## Allocators
@@ -338,11 +339,11 @@ Generic methods and delegate types that take the type parameter only by referenc
 ```csharp
 public static class Own
 {
-    public static T Move<[MoveSafe] T>(T value);                 // move to a new owner; the source is dead afterward
-    public static T Move<[MoveSafe] T>(ref T location);          // clearing move: also resets the source to default
-    public static T Take<[MoveSafe] T>(ref T? location);         // move that also clears the source (null, or default for a struct)
+    public static T Give<[MoveSafe] T>(T value);                 // give to a new owner; the source is dead afterward
+    public static T Give<[MoveSafe] T>(ref T location);          // clearing give: also resets the source to default
+    public static T Take<[MoveSafe] T>(ref T? location);         // take the value out and clear the source (null, or default for a struct)
     public static void Replace<[MoveSafe] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
-    public static T Escape<[MoveSafe] T>(T value);               // move to an owner Patina can't see; the source is dead afterward
+    public static T Escape<[MoveSafe] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
     public static T Claim<[MoveSafe] T>(T value);                // take ownership from an API that doesn't declare it
     public static void Forget<[MoveSafe] T>(T value);            // deliberate leak: still usable, never released
 }
@@ -354,32 +355,32 @@ boundary explicitly:
 | You write | Meaning | Afterwards |
 | --- | --- | --- |
 | `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
-| `foo(Own.Move(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
-| `foo(Own.Move(ref x))` | The same move, and `x` is reset to `default` | `x` is moved: reading it is PAT002 until it is assigned again, but dropping what is left (`x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned |
-| `foo(Own.Take(ref x))` | Move out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
-| `Own.Replace(ref _field, next)` | Overwrite an owned field or element, dropping what it held, like Rust's assignment to an owned place | `next` is moved into `_field`; the old value was disposed (nothing for an empty slot) |
+| `foo(Own.Give(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
+| `foo(Own.Give(ref x))` | The same give, and `x` is reset to `default` | `x` is given away: reading it is PAT002 until it is assigned again, but dropping what is left (`x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned |
+| `foo(Own.Take(ref x))` | Take the value out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
+| `Own.Replace(ref _field, next)` | Overwrite an owned field or element, dropping what it held, like Rust's assignment to an owned place | `next` is given to `_field`; the old value was disposed (nothing for an empty slot) |
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
 | `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
 
-`Own.Claim` and `Own.Move` into an unannotated parameter are assertions Patina can't verify. When the API is
+`Own.Claim` and `Own.Give` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
 caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
-The clearing move suits code that drops every owned local at the end of its scope, as generated code often does:
+The clearing give suits code that drops every owned local at the end of its scope, as generated code often does:
 
 ```csharp
 var lease = pool.New();
 try
 {
-    if (done) Keeper.Keep(Own.Move(ref lease));   // moved on this path
-    lease.Touch();                                // PAT003: may be used after it was moved
+    if (done) Keeper.Keep(Own.Give(ref lease));   // given away on this path
+    lease.Touch();                                // PAT003: may be used after it was given away
 }
 finally
 {
-    lease.Dispose();                              // quiet: a no-op where it was moved, a release where it wasn't
+    lease.Dispose();                              // quiet: a no-op where it was given away, a release where it wasn't
 }
 ```
 
-`Own.Replace(ref slot, value)` is assignment to an owned place: it stores `value` (moved in, like any `[Owns]`
+`Own.Replace(ref slot, value)` is assignment to an owned place: it stores `value` (given to it, like any `[Owns]`
 argument), then disposes what the slot held, so the old value is dropped rather than leaked. The new value is stored
 first, so the slot holds it even if the old value's `Dispose` throws; an empty slot (`null`, or a `default` struct)
 drops nothing, and an owned struct is disposed in place, without boxing. It works on fields, array elements and `ref`

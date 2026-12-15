@@ -14,7 +14,7 @@ yourself.
 | 2 | Use after move | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
 | 3 | Double free | ✅ [PAT004](rules/PAT004.md), [PAT011](rules/PAT011.md) |
 | 4 | Leak (forgot to free) | ✅ [PAT001](rules/PAT001.md) / [PAT006](rules/PAT006.md) / [PAT008](rules/PAT008.md); strict also tracks every `IDisposable` |
-| 5 | Drop after a conditional move | ✅ [PAT001](rules/PAT001.md) / [PAT003](rules/PAT003.md); an owned struct keeps its `using` and moves out with `x.Move()` ([`[return: Moved]`](Annotations.md#moving-out-of-a-using-variable)), a class needs `finally` + `Own.Take` |
+| 5 | Drop after a conditional move | ✅ [PAT001](rules/PAT001.md) / [PAT003](rules/PAT003.md); an owned struct keeps its `using` and gives the value away with `x.Give()` ([`[return: Given]`](Annotations.md#giving-away-a-using-variable)), a class needs `finally` + `Own.Take` |
 | 6 | Implicit copy, two owners | ✅ [PAT010](rules/PAT010.md) ¹ |
 | 7 | Owned value in a copying generic | ✅ [PAT026](rules/PAT026.md) |
 | 8 | Owned value escapes to unowned storage | ✅ [PAT005](rules/PAT005.md) |

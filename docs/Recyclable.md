@@ -137,7 +137,7 @@ The factories carry the same annotations as `NewObject`, so the existing rules s
 - `arena.New<T>(...)` is `[return: RegionOf(nameof(arena))]`. With `[ArenaObject]` on the class, Patina reports an
   object escaping its arena (PAT032) or used after `Reset()` (PAT035). Arguments the constructor may keep are
   `[StoredIn(nameof(arena))]`, so linking objects of the same arena is fine.
-- `pool.New(...)` is `[return: Owned]`: the caller owns the object, which must be disposed or moved (PAT001 and the rest).
+- `pool.New(...)` is `[return: Owned]`: the caller owns the object, which must be disposed or given away (PAT001 and the rest).
 
 And the new rules:
 

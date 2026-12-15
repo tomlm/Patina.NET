@@ -28,18 +28,18 @@ corrupt data quietly, under load, somewhere far from the cause.
 
 Rust showed that this class of bug can be stopped at compile time, without giving up performance, by making
 lifetimes part of the program: **every buffer has exactly one owner, everyone else borrows it, and the owner releases
-it exactly once or moves it to a new owner.** [Patina](https://github.com/tomlm/Patina.NET) brings that model to C#
+it exactly once or gives it to a new owner.** [Patina](https://github.com/tomlm/Patina.NET) brings that model to C#
 as an analyzer, and Patina.Runtime provides allocation types built around it:
 
 | Concept | In Patina.Runtime |
 | --- | --- |
 | **Own** | The buffer variable: `using var buffer = ArrayPool<byte>.Shared.New(n);`. It is responsible for returning the rental. |
 | **Borrow** | `buffer.Span`, `buffer.Memory`, or passing the buffer to an ordinary parameter. Valid only while the owner is alive. |
-| **Move** | Passing it to an `[Owns]` parameter, `return`, `Own.Move`, `Own.Take`, `Own.Replace`. The old variable is dead afterwards. |
+| **Give** | Passing it to an `[Owns]` parameter, `return`, `Own.Give`, `Own.Take`, `Own.Replace`. The old variable is dead afterwards. |
 | **Release** | `Dispose`, usually through `using`. Exactly once, on every path. |
 
 Patina then checks the rules at build time: a buffer that isn't released (PAT001), used after it was released or
-moved (PAT002), released twice (PAT004), silently copied so two variables own it (PAT010), or a `Span`/`Memory` that
+given away (PAT002), released twice (PAT004), silently copied so two variables own it (PAT010), or a `Span`/`Memory` that
 outlives its buffer (PAT021). The types do their part by construction: lengths are exact, growth and returns happen
 inside, and `TempArray<T>`'s span can't escape at all.
 

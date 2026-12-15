@@ -81,8 +81,8 @@ and its fix lists `IAsyncDisposable` too.
 > `Dispose` finds nothing left to release. Readonly members, and every member of a readonly struct, can't be cleared and
 > are released as they are. `DisposeAsync` doesn't clear: an async struct method runs on a copy of the struct.
 >
-> A mutable struct whose `Dispose` is generated also gets a clearing `Move()` (`[return: Moved]`), unless it declares
-> a parameterless `Move` itself. `using var frame = ...; Keep(frame.Move());` hands the value on and leaves `frame`
-> empty, so the `using` releases nothing; see [Moving out of a `using` variable](Annotations.md#moving-out-of-a-using-variable).
+> A mutable struct whose `Dispose` is generated also gets a clearing `Give()` (`[return: Given]`), unless it declares
+> a parameterless `Give` itself. `using var frame = ...; Keep(frame.Give());` hands the value on and leaves `frame`
+> empty, so the `using` releases nothing; see [Giving away a `using` variable](Annotations.md#giving-away-a-using-variable).
 
 The analyzer reports problems with a generation request (PAT013–PAT016) using the same model the generator uses, so the diagnostics always match what gets generated.

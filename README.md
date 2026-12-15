@@ -10,7 +10,7 @@
 
 **Compile-time ownership checking for .NET.** 
 
-Patina is a Roslyn analyzer and source generator that brings Rust-style move and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
+Patina is a Roslyn analyzer and source generator that brings Rust-style ownership and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
 
 ---
 
@@ -24,20 +24,20 @@ Patina is a Roslyn analyzer and source generator that brings Rust-style move and
 
 Underneath all three is the same problem. .NET's garbage collector manages memory for you, but not everything else. Files, sockets, handles, and connections must be released on time, and fast code goes further: it rents buffers from pools, slices `Span`s instead of copying, and allocates native memory, all to keep the GC out of the hot path. Each of those hands a lifetime back to you, and with it the classic C bugs: leaks, use after free, double free, and dangling views into memory that was already returned. The compiler doesn't help, and these bugs rarely crash. They leak under load or corrupt data far from the cause.
 
-Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value has exactly one owner, everyone else borrows it, and the owner releases it exactly once or moves it to a new owner.** Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the editor and at build time.
+Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value has exactly one owner, everyone else borrows it, and the owner releases it exactly once or gives it to a new owner.** Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the editor and at build time.
 
 Patina makes ownership **stated and checked, not guessed**. Most code needs no annotations at all; where intent is ambiguous, one attribute says it.
 
 ## How it works
 
 Every tracked value has **exactly one owner** at a time; everyone else only **borrows** it. The owner must
-**release** the value exactly once, or **move** it to a new owner, on every control-flow path.
+**release** the value exactly once, or **give** it to a new owner, on every control-flow path.
 
 | Term | Meaning | C# surface |
 | --- | --- | --- |
 | **Owner** | The one local, field, or parameter responsible for releasing the value | `using var`, `[Owns]` field, `[Owns]` parameter |
 | **Borrow** | Temporary use that must not release or keep the value | any unannotated parameter, a `Span` or `Memory` into a buffer |
-| **Move** | Transfer of ownership; the source is dead afterward | `Own.Move(x)`, passing to an `[Owns]` parameter, `return x` |
+| **Give** | Transfer of ownership; the source is dead afterward | `Own.Give(x)`, passing to an `[Owns]` parameter, `return x` |
 | **Release** | Ends the lifetime | `Dispose`, `DisposeAsync`, `ArrayPool.Return`, `NativeMemory.Free`, `[Releases]` methods |
 
 Patina follows every owned variable through Roslyn's control-flow graph, in every method, lambda, and local
@@ -75,7 +75,7 @@ s.Dispose();
 
 var t = File.OpenRead(path);
 using var reader = new StreamReader(t); // StreamReader takes ownership of the stream
-t.ReadByte();                           // PAT002: 't' is used after it was moved
+t.ReadByte();                           // PAT002: 't' is used after it was given away
 
 byte[] buf = ArrayPool<byte>.Shared.Rent(256);
 var span = buf.AsSpan(0, 16);
@@ -97,7 +97,7 @@ void Close(Stream borrowed) => borrowed.Dispose();   // PAT007: 'borrowed' is bo
 ```
 
 Also: double release of native memory, rentals returned to the wrong pool, owned values stored where nothing will
-release them, aliasing without `Own.Move`, moves inside loops, discarded results, and more.
+release them, aliasing without `Own.Give`, giving away inside loops, discarded results, and more.
 **[What Patina checks without annotations →](docs/Analysis.md)**
 
 ## 2. Patina.Annotations - Ownership Annotations 
@@ -120,23 +120,23 @@ public sealed partial class Session : IDisposable // no Dispose written: Patina 
 }
 
 var s = File.OpenRead(path);
-using var session = new Session(s);              // 's' moves into the session
-s.ReadByte();                                    // PAT002: 's' is used after it was moved
+using var session = new Session(s);              // 's' is given to the session
+s.ReadByte();                                    // PAT002: 's' is used after it was given away
 ```
 
 | Annotation | What it brings |
 | --- | --- |
-| `[Owns]` on a parameter | The callee takes ownership; the caller's variable is moved |
+| `[Owns]` on a parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` on a field or collection | The type owns it (or every element) and must release it: PAT006 checks your `Dispose`, or Patina [generates it](docs/GeneratedDispose.md) |
 | `[return: Owned]` / `[return: Borrowed]` | Whether the caller owns a result, overriding the naming conventions |
-| `[OwnsWhen(bool)]` | Try-patterns: ownership moves only when the method returns that value |
+| `[OwnsWhen(bool)]` | Try-patterns: ownership is given only when the method returns that value |
 | `[Releases]` | Custom release methods and pools (`Close()`, `pool.Put(buffer)`) |
 | `[Owned]` | Track a type that isn't disposable, or a library type |
 | `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
 | `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
 | `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031). Renamed in 1.4.1 from `[ConsumesThis]` / `[ReturnsThis]` |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
-| `Own.Move`, `Move(ref)`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+| `Own.Give`, `Give(ref)`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 A fluent builder needs only its receiver contracts:
 
@@ -153,13 +153,13 @@ var request = new RequestBuilder().Url("x").Build();   // fine: the temporary fl
 
 var b = new RequestBuilder();
 b.Url("x");                                             // a borrow of b, not a second owner
-b.Build();                                              // b is moved into Build
+b.Build();                                              // b is given to Build
 b.Url("y");                                             // PAT002: 'b' is used after it was consumed by 'Build()'
 ```
 
-`Own.Move(x)` moves a value out of a variable; `Own.Move(ref x)` also resets the variable to `default`, so dropping it
-afterwards (`x?.Dispose()` in a `finally`) is quiet, while any other use is still PAT002. `Own.Take(ref x)` moves out
-and leaves the variable empty and usable, and `Own.Replace(ref _field, value)` stores a new value and disposes the old.
+`Own.Give(x)` gives a variable's value away; `Own.Give(ref x)` also resets the variable to `default`, so dropping it
+afterwards (`x?.Dispose()` in a `finally`) is quiet, while any other use is still PAT002. `Own.Take(ref x)` takes
+the value out and leaves the variable empty and usable, and `Own.Replace(ref _field, value)` stores a new value and disposes the old.
 
 **[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
 
@@ -253,7 +253,7 @@ The full design is in the [design document](docs/Design%20Document.md).
 - CA2000/CA2213 in the .NET SDK.
 - The Rust borrow checker, Swift `~Copyable`, and Mojo.
 
-Patina's difference: ownership is *stated* (`[Owns]`, `Own.Move`, the manifest) and *checked* flow-sensitively, in the IDE, as a standard NuGet analyzer, and it covers pools and native memory.
+Patina's difference: ownership is *stated* (`[Owns]`, `Own.Give`, the manifest) and *checked* flow-sensitively, in the IDE, as a standard NuGet analyzer, and it covers pools and native memory.
 
 ## License
 

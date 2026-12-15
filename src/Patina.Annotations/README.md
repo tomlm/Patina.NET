@@ -27,7 +27,7 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[Owned]` + `: IDisposable` | partial class or struct | With no `Dispose` of your own, Patina.NET generates one from the `[Owns]` fields |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow |
-| `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
+| `[Owns]` | parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` | field, auto-property | The containing type owns the value and releases it in `Dispose` |
 | `[Owns(Pool = …, Release = …)]` | field | How a generated `Dispose` releases this field |
 | `[Borrowed]` | parameter, field | Explicit borrow |
@@ -38,7 +38,7 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, allocated from the argument passed for `pool` |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every span or pointer into the receiver without releasing it (`Reset()`) |
 | `[MoveSafe]` | generic type parameter | The generic only moves values of this type, never copies them, so `[Owned]` types may be used for it |
-| `[Consuming]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is moved |
+| `[Consuming]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is given away |
 | `[return: This]` | instance method | The method returns its receiver: owned when called on an owned temporary, a borrow otherwise |
 | `[ArenaObject]` | class, struct | Instances live in an arena's region: shared freely inside it, never outliving it |
 | `[return: RegionOf]` | method | The result lives in the region of the receiver, or of the named argument (`nameof(arena)`) |
@@ -75,10 +75,10 @@ public sealed class Registry
 
 | Call | Meaning |
 | --- | --- |
-| `Own.Move(x)` | Move to a new owner; `x` is dead afterwards |
-| `Own.Take(ref x)` | Move that also clears `x` (to `null`, or `default` for a struct) |
+| `Own.Give(x)` | Give to a new owner; `x` is dead afterwards |
+| `Own.Take(ref x)` | Take the value out and clear `x` (to `null`, or `default` for a struct) |
 | `Own.Replace(ref slot, x)` | Store `x` in an owned field or element, then dispose what it held |
-| `Own.Escape(x)` | Move to an owner Patina can't see |
+| `Own.Escape(x)` | Give to an owner Patina can't see |
 | `Own.Claim(x)` | Take ownership from an API that doesn't declare it |
 | `Own.Forget(x)` | Deliberate leak: still usable, never released |
 
