@@ -33,7 +33,7 @@ public interface IArena
     /// holds, never on its own: it lives in the arena's region (Patina's <c>[return: RegionOf]</c>, PAT032).
     /// </summary>
     [return: RegionOf]
-    T NewObject<[MoveSafe] T>()
+    T NewObject<[NoCopy] T>()
         where T : class, IRecyclable<T>;
 
     /// <summary>

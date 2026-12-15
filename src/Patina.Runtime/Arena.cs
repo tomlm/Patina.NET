@@ -135,7 +135,7 @@ public struct Arena : IArena, IDisposable
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: RegionOf]
-    public readonly T NewObject<[MoveSafe] T>()
+    public readonly T NewObject<[NoCopy] T>()
         where T : class, IRecyclable<T>
     {
         var state = State;
@@ -238,7 +238,7 @@ public struct Arena : IArena, IDisposable
 
         /// <summary>The first object of class <typeparamref name="T"/> from this arena: a list for its slot.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        public ObjectArena<T> AddObjectList<[MoveSafe] T>(int slot)
+        public ObjectArena<T> AddObjectList<[NoCopy] T>(int slot)
             where T : class, IRecyclable<T>
         {
             if (slot >= _objects.Length)

@@ -33,7 +33,7 @@ internal abstract class ObjectArena
 /// constructor on it. References a recycled object still holds keep their
 /// targets alive until they are overwritten or the arena is disposed.
 /// </remarks>
-internal sealed class ObjectArena<[MoveSafe] T> : ObjectArena
+internal sealed class ObjectArena<[NoCopy] T> : ObjectArena
     where T : class, IRecyclable<T>
 {
     public const int InitialCapacity = 64;
@@ -47,7 +47,7 @@ internal sealed class ObjectArena<[MoveSafe] T> : ObjectArena
         if (Created == Items.Length)
         {
             var larger = new T[checked(Items.Length * 2)];
-            Array.Copy(Items, larger, Items.Length);    // not AsSpan: T is [MoveSafe], and the old list is dropped
+            Array.Copy(Items, larger, Items.Length);    // not AsSpan: T is [NoCopy], and the old list is dropped
             Items = larger;
         }
 

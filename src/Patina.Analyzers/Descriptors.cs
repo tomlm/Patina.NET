@@ -188,9 +188,9 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT026_OwnedTypeInCopyingGeneric = Create(
         "PAT026",
         "Owned type passed to a copying generic",
-        "'{0}' is {1}, but '{2}' may copy its '{3}'; use a generic whose type parameter is [MoveSafe]",
+        "'{0}' is {1}, but '{2}' may copy its '{3}'; use a generic whose type parameter is [NoCopy]",
         DiagnosticSeverity.Warning,
-        "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [MoveSafe] (it only moves values), or pass the value by ref.");
+        "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [NoCopy] (it never copies values), or pass the value by ref.");
 
     public static readonly DiagnosticDescriptor PAT027_InvalidConsuming = Create(
         "PAT027",

@@ -30,7 +30,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`pool.New(n)`); a default argument (the shared pool) isn't judged |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
-| `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
+| `[NoCopy]` | generic type parameter | The generic never copies a value of this type, so `[Owned]` types may be its type argument (PAT026) |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is given away, and the method must release `this` or give it away |
 | `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
 | `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). On a class it implies `[Recyclable]` ([Recycled objects](Recyclable.md#arenaobject-or-recyclable)); for a struct, the values are pointers to it |
@@ -295,23 +295,23 @@ Task.Run(() => node.Check());            // PAT032: 'node' ... can't be captured
 borrows, and return the argument (a result without `[return: RegionOf]` lives as long as the shortest-lived arena-object
 argument or receiver), but not keep it. An async method can't use such a parameter after an `await` (PAT033).
 
-## Move-only types and generics
+## Non-copyable types and generics
 
-An `[Owned]` type is move-only: a copy would be a second owner. Generic code assumes it may copy its type
+An `[Owned]` type is non-copyable: a copy would be a second owner. Generic code assumes it may copy its type
 parameters freely (`List<T>` copies elements when it grows, LINQ copies values into iterators), so using an
-`[Owned]` type as a type argument is PAT026, unless the type parameter is `[MoveSafe]`:
+`[Owned]` type as a type argument is PAT026, unless the type parameter is `[NoCopy]`:
 
 ```csharp
-public sealed class MoveList<[MoveSafe] T> { ... }  // moves elements on growth, never duplicates one
+public sealed class NoCopyList<[NoCopy] T> { ... }  // never keeps a copy of an element, even as it grows
 
 var a = new List<Lease<int>>();      // PAT026: List<T> may copy its T
-var b = new MoveList<Lease<int>>();  // fine
+var b = new NoCopyList<Lease<int>>();  // fine
 var c = new List<int>();             // fine: int is copyable
 ```
 
 Generic methods and delegate types that take the type parameter only by reference (`ref`, `in`, `out`), and
 `Span<T>`/`ReadOnlySpan<T>`, never copy on their own and are accepted as they are. For a library generic, add
-`movesafe=true` to its manifest entry (see [Manifest](Manifest.md)).
+`nocopy=true` to its manifest entry (see [Manifest](Manifest.md)).
 
 ## Generated `Dispose`
 
@@ -323,12 +323,12 @@ Generic methods and delegate types that take the type parameter only by referenc
 ```csharp
 public static class Own
 {
-    public static T Give<[MoveSafe] T>(in T value);              // give to a new owner and clear the source (default, or null)
-    public static T Take<[MoveSafe] T>(ref T? location);         // take the value out and clear the source (null, or default for a struct)
-    public static void Replace<[MoveSafe] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
-    public static T Escape<[MoveSafe] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
-    public static T Claim<[MoveSafe] T>(T value);                // take ownership from an API that doesn't declare it
-    public static void Forget<[MoveSafe] T>(T value);            // deliberate leak: still usable, never released
+    public static T Give<[NoCopy] T>(in T value);              // give to a new owner and clear the source (default, or null)
+    public static T Take<[NoCopy] T>(ref T? location);         // take the value out and clear the source (null, or default for a struct)
+    public static void Replace<[NoCopy] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
+    public static T Escape<[NoCopy] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
+    public static T Claim<[NoCopy] T>(T value);                // take ownership from an API that doesn't declare it
+    public static void Forget<[NoCopy] T>(T value);            // deliberate leak: still usable, never released
 }
 ```
 

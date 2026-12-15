@@ -133,7 +133,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[Releases]` | Custom release methods and pools (`Close()`, `pool.Put(buffer)`) |
 | `[Owned]` | Track a type that isn't disposable, or a library type |
 | `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
-| `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
+| `[NoCopy]` | A generic that never copies its `T`, so `[Owned]` (non-copyable) types may use it; other generics are reported (PAT026) |
 | `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031). Renamed in 1.4.1 from `[ConsumesThis]` / `[ReturnsThis]` |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
 | `Own.Give`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |

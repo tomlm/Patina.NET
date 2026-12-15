@@ -26,7 +26,7 @@ public static class ArrayPoolExtensions
     /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit and that many arrays are out; use <see cref="TryNew{T}"/> to handle that.</exception>
     // AllocatedFrom(pool): Patina reports the array outliving a pool this method created (PAT025). The shared pool lives forever.
     [return: AllocatedFrom(nameof(pool))]
-    public static RentedArray<T> New<[MoveSafe] T>(this ArrayPool<T> pool, int length, bool clearOnReturn = false)
+    public static RentedArray<T> New<[NoCopy] T>(this ArrayPool<T> pool, int length, bool clearOnReturn = false)
         => RentedArray<T>.Rent(pool, length, clearOnReturn);
 
     /// <summary>
@@ -39,7 +39,7 @@ public static class ArrayPoolExtensions
     /// <param name="array">The rented array, which the caller owns when this returns true.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static bool TryNew<[MoveSafe] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
+    public static bool TryNew<[NoCopy] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
         => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn);
 
     /// <summary>
@@ -55,7 +55,7 @@ public static class ArrayPoolExtensions
     /// <param name="pool">The pool to rent from: <see cref="ArrayPool{T}.Shared"/>, or one from <see cref="ArrayPool{T}.Create()"/>.</param>
     /// <param name="maxRented">The most arrays out at once.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxRented"/> is negative or zero.</exception>
-    public static ArrayPool<T> WithLimit<[MoveSafe] T>(this ArrayPool<T> pool, int maxRented)
+    public static ArrayPool<T> WithLimit<[NoCopy] T>(this ArrayPool<T> pool, int maxRented)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRented);
@@ -68,7 +68,7 @@ public static class ArrayPoolExtensions
     /// </summary>
     /// <param name="pool">A pool from <see cref="WithLimit{T}"/>.</param>
     /// <exception cref="NotSupportedException"><paramref name="pool"/> has no limit, so it doesn't count.</exception>
-    public static int RentedCount<[MoveSafe] T>(this ArrayPool<T> pool)
+    public static int RentedCount<[NoCopy] T>(this ArrayPool<T> pool)
     {
         ArgumentNullException.ThrowIfNull(pool);
         return pool is LimitedArrayPool<T> limited
@@ -77,7 +77,7 @@ public static class ArrayPoolExtensions
     }
 
     /// <summary>A raw rental, or false at a limited pool's limit: what <see cref="TryNew{T}"/> wraps.</summary>
-    internal static bool TryRentArray<[MoveSafe] T>(this ArrayPool<T> pool, int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
+    internal static bool TryRentArray<[NoCopy] T>(this ArrayPool<T> pool, int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
     {
         if (pool is LimitedArrayPool<T> limited)
         {
@@ -90,7 +90,7 @@ public static class ArrayPoolExtensions
 }
 
 /// <summary>A pool that counts what it has out, for <see cref="ArrayPoolExtensions.WithLimit{T}"/>.</summary>
-internal sealed class LimitedArrayPool<[MoveSafe] T> : ArrayPool<T>
+internal sealed class LimitedArrayPool<[NoCopy] T> : ArrayPool<T>
 {
     private readonly ArrayPool<T> _inner;
     private readonly int _maxRented;

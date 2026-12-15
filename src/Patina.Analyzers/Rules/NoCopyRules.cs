@@ -8,15 +8,15 @@ using Patina.Analyzers.Model;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT026: a move-only (<c>[Owned]</c>) type used as the type argument of a generic that may copy it. Checked where
+/// PAT026: a non-copyable (<c>[Owned]</c>) type used as the type argument of a generic that may copy it. Checked where
 /// code names a constructed generic type (declarations of locals, fields, parameters, properties, and returns, and
 /// object creation) and at generic method invocations, with explicit or inferred type arguments.
 /// </summary>
 /// <remarks>
-/// Only the call site is checked: inside a generic declared with <c>[MoveSafe] T</c>, values of type <c>T</c> are not
+/// Only the call site is checked: inside a generic declared with <c>[NoCopy] T</c>, values of type <c>T</c> are not
 /// (yet) tracked as owned, so the body's own copies are not reported.
 /// </remarks>
-internal static class MoveSafeRules
+internal static class NoCopyRules
 {
     /// <summary><c>List&lt;Lease&lt;int&gt;&gt; xs</c>, <c>new List&lt;Lease&lt;int&gt;&gt;()</c>: a generic type named in a declaration or creation.</summary>
     public static void AnalyzeGenericName(SyntaxNodeAnalysisContext context, OwnershipModel model)
@@ -32,14 +32,14 @@ internal static class MoveSafeRules
         var parameters = type.TypeParameters;
         for (var i = 0; i < arguments.Length && i < parameters.Length; i++)
         {
-            if (model.IsMoveOnly(arguments[i]) && !model.IsMoveSafe(parameters[i]))
+            if (model.IsNonCopyable(arguments[i]) && !model.IsNoCopy(parameters[i]))
             {
                 Report(context.ReportDiagnostic, name.GetLocation(), arguments[i], type.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), parameters[i]);
             }
         }
     }
 
-    /// <summary><c>leases.ToList()</c>, <c>Task.FromResult(lease)</c>: a generic method instantiated with a move-only type.</summary>
+    /// <summary><c>leases.ToList()</c>, <c>Task.FromResult(lease)</c>: a generic method instantiated with a non-copyable type.</summary>
     public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model)
     {
         var invocation = (IInvocationOperation)context.Operation;
@@ -59,7 +59,7 @@ internal static class MoveSafeRules
         var parameters = method.TypeParameters;
         for (var i = 0; i < arguments.Length && i < parameters.Length; i++)
         {
-            if (model.IsMoveOnly(arguments[i]) && !model.IsMoveSafe(parameters[i]))
+            if (model.IsNonCopyable(arguments[i]) && !model.IsNoCopy(parameters[i]))
             {
                 var display = method.ContainingType is { } type ? type.Name + "." + method.Name : method.Name;
                 Report(context.ReportDiagnostic, NameLocation(invocation.Syntax), arguments[i], display, parameters[i]);
@@ -69,7 +69,7 @@ internal static class MoveSafeRules
 
     private static void Report(System.Action<Diagnostic> report, Location location, ITypeSymbol argument, string generic, ITypeParameterSymbol parameter)
     {
-        var what = argument is ITypeParameterSymbol ? "[MoveSafe] (it may be move-only)" : "move-only ([Owned])";
+        var what = argument is ITypeParameterSymbol ? "[NoCopy] (it may be non-copyable)" : "non-copyable ([Owned])";
         report(Diagnostic.Create(
             Descriptors.PAT026_OwnedTypeInCopyingGeneric,
             location,

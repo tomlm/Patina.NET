@@ -26,7 +26,7 @@ namespace Patina.Runtime;
 /// </para>
 /// </remarks>
 /// <typeparam name="TSelf">The class itself.</typeparam>
-public interface IRecyclable<[MoveSafe] TSelf>
+public interface IRecyclable<[NoCopy] TSelf>
     where TSelf : class, IRecyclable<TSelf>
 {
     /// <summary>A blank object for the allocator to hold. Its fields are set each time it is handed out.</summary>
@@ -48,7 +48,7 @@ internal static class ArenaObjectSlot
 }
 
 /// <summary>The slot of <typeparamref name="T"/>'s object list in every arena.</summary>
-internal static class ArenaObjectSlot<[MoveSafe] T>
+internal static class ArenaObjectSlot<[NoCopy] T>
 {
     public static readonly int Index = ArenaObjectSlot.Next();
 }

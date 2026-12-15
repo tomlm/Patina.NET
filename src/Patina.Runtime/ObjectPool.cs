@@ -40,7 +40,7 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">A <c>[Recyclable]</c> class (or one implementing <see cref="IRecyclable{TSelf}"/> by hand).</typeparam>
 [Owned]
-public struct ObjectPool<[MoveSafe] T> : IDisposable
+public struct ObjectPool<[NoCopy] T> : IDisposable
     where T : class, IRecyclable<T>
 {
     /// <summary>The returned objects a pool keeps by default.</summary>
@@ -171,7 +171,7 @@ internal interface IObjectPoolHome
 /// A pool's store of returned objects: a bounded stack. The shared pool puts a small per-thread cache in front of it and
 /// takes a lock for the stack itself, as <see cref="System.Buffers.ArrayPool{T}.Shared"/> does per size.
 /// </summary>
-internal sealed class ObjectPoolState<[MoveSafe] T> : IObjectPoolHome
+internal sealed class ObjectPoolState<[NoCopy] T> : IObjectPoolHome
     where T : class, IRecyclable<T>
 {
     /// <summary>The objects each thread's cache holds for the shared pool.</summary>

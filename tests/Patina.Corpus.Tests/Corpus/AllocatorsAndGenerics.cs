@@ -1,5 +1,5 @@
 // Native-style allocators (a slot pool and a bump arena) used correctly, and generics over
-// copyable, merely disposable, and move-only types used the way PAT025 and PAT026 allow.
+// copyable, merely disposable, and non-copyable types used the way PAT025 and PAT026 allow.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -43,8 +43,8 @@ public struct BumpArena : IDisposable
     public void Dispose() { }
 }
 
-/// <summary>A collection that moves its elements; move-only types are welcome.</summary>
-public sealed class MoveQueue<[MoveSafe] T>
+/// <summary>A collection that moves its elements; non-copyable types are welcome.</summary>
+public sealed class MoveQueue<[NoCopy] T>
 {
     private T _head = default!;
 

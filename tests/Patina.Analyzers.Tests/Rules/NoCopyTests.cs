@@ -4,7 +4,7 @@ using static Patina.Analyzers.Tests.Infrastructure.Verify;
 
 namespace Patina.Analyzers.Tests.Rules;
 
-/// <summary>PAT026: move-only ([Owned]) types used as type arguments of generics that may copy them.</summary>
+/// <summary>PAT026: non-copyable ([Owned]) types used as type arguments of generics that may copy them.</summary>
 public class PAT026_OwnedTypeInCopyingGenericTests
 {
     /// <summary>Test members plus an owned struct, an owned class, and a disposable that is tracked but not [Owned].</summary>
@@ -33,7 +33,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
         public delegate void InAction<T>(in T state);
 
-        public sealed class MoveList<[MoveSafe] T>
+        public sealed class NoCopyList<[NoCopy] T>
         {
             private T _last = default!;
 
@@ -88,7 +88,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
                 var leases = new {|#0:List<Lease<int>>|}();
             }
             """),
-        Diagnostic("PAT026").WithLocation(0).WithArguments("Lease<int>", "move-only ([Owned])", "List<T>", "T"));
+        Diagnostic("PAT026").WithLocation(0).WithArguments("Lease<int>", "non-copyable ([Owned])", "List<T>", "T"));
 
     [Fact]
     public Task Generic_Methods_With_Explicit_Or_Inferred_Type_Arguments() => VerifyAnalyzerAsync(Types("""
@@ -102,15 +102,15 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """).Replace("using System;", "using System;\nusing System.Linq;"));
 
     [Fact]
-    public Task MoveSafe_Type_Parameter_Forwarded_To_A_Copying_Generic() => VerifyAnalyzerAsync(
+    public Task NoCopy_Type_Parameter_Forwarded_To_A_Copying_Generic() => VerifyAnalyzerAsync(
         Types("""
-            sealed class Slots<[MoveSafe] T>
+            sealed class Slots<[NoCopy] T>
             {
                 private readonly {|#0:List<T>|} _copying = new();
-                private readonly MoveList<T> _moving = new();
+                private readonly NoCopyList<T> _moving = new();
             }
             """),
-        Diagnostic("PAT026").WithLocation(0).WithArguments("T", "[MoveSafe] (it may be move-only)", "List<T>", "T"));
+        Diagnostic("PAT026").WithLocation(0).WithArguments("T", "[NoCopy] (it may be non-copyable)", "List<T>", "T"));
 
     [Fact]
     public Task By_Reference_Only_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
@@ -142,7 +142,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
         void Collection()
         {
-            var list = new MoveList<Lease<int>>();
+            var list = new NoCopyList<Lease<int>>();
             list.Add(new Lease<int>());
         }
 
@@ -210,9 +210,9 @@ public class PAT026_OwnedTypeInCopyingGenericTests
                 public static T Copy<T>(T value) => value;
             }
             """,
-        test => test.TestState.AdditionalFiles.Add(("movesafe.patina.txt", """
-            T:Ring`1 movesafe=true
-            M:Factory.Move``1 movesafe=true
+        test => test.TestState.AdditionalFiles.Add(("nocopy.patina.txt", """
+            T:Ring`1 nocopy=true
+            M:Factory.Move``1 nocopy=true
             """)));
 
     [Fact]

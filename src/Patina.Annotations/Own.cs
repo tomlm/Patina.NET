@@ -29,7 +29,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The variable to give from; set to <see langword="default"/>.</param>
     /// <returns>The value it held, now owned by whoever receives it.</returns>
-    public static T Give<[MoveSafe] T>(in T value)
+    public static T Give<[NoCopy] T>(in T value)
     {
         ref var slot = ref System.Runtime.CompilerServices.Unsafe.AsRef(in value);   // the caller's variable itself
         var taken = slot;
@@ -44,7 +44,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
     /// <returns>The value previously stored in <paramref name="location"/>.</returns>
-    public static T Take<[MoveSafe] T>(ref T? location)
+    public static T Take<[NoCopy] T>(ref T? location)
     {
         var value = location!;
         location = default;
@@ -62,10 +62,10 @@ public static class Own
     /// (<see langword="null"/>, or a <see langword="default"/> struct, whose <c>Dispose</c> does nothing) drops nothing.
     /// For Patina, <paramref name="value"/> is given to the call, which releases the old value itself.
     /// </remarks>
-    /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="MoveSafeAttribute"/>.</typeparam>
+    /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="NoCopyAttribute"/>.</typeparam>
     /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
     /// <param name="value">The new value, given to the slot.</param>
-    public static void Replace<[MoveSafe] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
+    public static void Replace<[NoCopy] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
         where T : IDisposable?
     {
         var old = slot;
@@ -81,7 +81,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership leaves.</param>
     /// <returns><paramref name="value"/>, now owned elsewhere.</returns>
-    public static T Escape<[MoveSafe] T>(T value) => value;
+    public static T Escape<[NoCopy] T>(T value) => value;
 
     /// <summary>
     /// Take ownership of a value from an API that does not declare it (no <c>[return: Owned]</c>, no manifest
@@ -91,7 +91,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership the caller takes.</param>
     /// <returns><paramref name="value"/>, now owned by the caller.</returns>
-    public static T Claim<[MoveSafe] T>(T value) => value;
+    public static T Claim<[NoCopy] T>(T value) => value;
 
     /// <summary>
     /// Deliberate leak: nobody will release the value (a process-lifetime singleton, a handle the OS reclaims at
@@ -99,7 +99,7 @@ public static class Own
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value to leak.</param>
-    public static void Forget<[MoveSafe] T>(T value)
+    public static void Forget<[NoCopy] T>(T value)
     {
     }
 }

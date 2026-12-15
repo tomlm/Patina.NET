@@ -233,7 +233,7 @@ internal static class RecyclableEmitter
             w.Line($"/// <summary>A recycled <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{arena}\"/>, built by its constructor. It lives as long as the arena's region.</summary>");
             w.Line($"[return: global::Patina.RegionOf(nameof({arena}))]");
             w.Line("[return: global::Patina.Borrowed]");
-            w.Line($"{constructor.Accessibility} static {self} Construct<[global::Patina.MoveSafe] {names.TArena}>(ref {names.TArena} {arena}{Parameters(constructor, arena)})");
+            w.Line($"{constructor.Accessibility} static {self} Construct<[global::Patina.NoCopy] {names.TArena}>(ref {names.TArena} {arena}{Parameters(constructor, arena)})");
             w.Line($"    where {names.TArena} : struct, {Runtime}.IArena");
             w.Open("");
             w.Line($"var {names.Self} = {nested}.Take(ref {arena});");
@@ -283,7 +283,7 @@ internal static class RecyclableEmitter
             }
 
             first = false;
-            var methodTypeParameters = "<" + string.Join(", ", new[] { "[global::Patina.MoveSafe] " + tSelf }.Concat(model.TypeParameters)) + ">";
+            var methodTypeParameters = "<" + string.Join(", ", new[] { "[global::Patina.NoCopy] " + tSelf }.Concat(model.TypeParameters)) + ">";
             w.Line("/// <summary>");
             w.Line($"/// A <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{arena}\"/>: an object the arena holds (or a new one while it grows),");
             w.Line("/// with every field reset and then set by the constructor. It is released with everything else at the arena's");

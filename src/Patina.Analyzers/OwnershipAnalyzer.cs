@@ -115,10 +115,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
         context.RegisterSyntaxNodeAction(
-            syntaxContext => MoveSafeRules.AnalyzeGenericName(syntaxContext, model),
+            syntaxContext => NoCopyRules.AnalyzeGenericName(syntaxContext, model),
             Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
         context.RegisterOperationAction(
-            operationContext => MoveSafeRules.AnalyzeInvocation(operationContext, model),
+            operationContext => NoCopyRules.AnalyzeInvocation(operationContext, model),
             OperationKind.Invocation);
         context.RegisterSymbolAction(
             symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),

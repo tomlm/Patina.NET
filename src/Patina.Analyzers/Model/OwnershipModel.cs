@@ -42,8 +42,8 @@ internal sealed class OwnershipModel
                ?? _inference[index]!;
     }
     private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _awareCache = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<ITypeSymbol, bool> _moveOnlyCache = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<ITypeParameterSymbol, bool> _moveSafeCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ITypeSymbol, bool> _nonCopyableCache = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<ITypeParameterSymbol, bool> _noCopyCache = new(SymbolEqualityComparer.Default);
 
     private readonly INamedTypeSymbol? _disposable;
     private readonly INamedTypeSymbol? _asyncDisposable;
@@ -757,32 +757,32 @@ internal sealed class OwnershipModel
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Move-only types and generics (PAT026)
+    // Non-copyable types and generics (PAT026)
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
     /// Whether values of <paramref name="type"/> must never be duplicated: an <c>[Owned]</c> type (by the attribute on the
     /// type, a base type, or an interface; types tracked only as disposables or through the manifest do not count),
-    /// a <c>[MoveSafe]</c> type parameter (it may stand for one), or a nullable or tuple holding one.
+    /// a <c>[NoCopy]</c> type parameter (it may stand for one), or a nullable or tuple holding one.
     /// </summary>
-    public bool IsMoveOnly(ITypeSymbol? type)
+    public bool IsNonCopyable(ITypeSymbol? type)
     {
         if (type is null || type.TypeKind == TypeKind.Error)
         {
             return false;
         }
 
-        if (_moveOnlyCache.TryGetValue(type, out var moveOnly))
+        if (_nonCopyableCache.TryGetValue(type, out var nonCopyable))
         {
-            return moveOnly;
+            return nonCopyable;
         }
 
-        moveOnly = ComputeMoveOnly(type, depth: 0);
-        _moveOnlyCache.TryAdd(type, moveOnly);
-        return moveOnly;
+        nonCopyable = ComputeNonCopyable(type, depth: 0);
+        _nonCopyableCache.TryAdd(type, nonCopyable);
+        return nonCopyable;
     }
 
-    private static bool ComputeMoveOnly(ITypeSymbol type, int depth)
+    private static bool ComputeNonCopyable(ITypeSymbol type, int depth)
     {
         if (depth > 8)
         {
@@ -792,19 +792,19 @@ internal sealed class OwnershipModel
         switch (type)
         {
             case ITypeParameterSymbol typeParameter:
-                return HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.MoveSafe);
+                return HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.NoCopy);
 
             case INamedTypeSymbol named:
                 if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
                 {
-                    return ComputeMoveOnly(named.TypeArguments[0], depth + 1);
+                    return ComputeNonCopyable(named.TypeArguments[0], depth + 1);
                 }
 
                 if (named.IsTupleType)
                 {
                     foreach (var element in named.TupleElements)
                     {
-                        if (ComputeMoveOnly(element.Type, depth + 1))
+                        if (ComputeNonCopyable(element.Type, depth + 1))
                         {
                             return true;
                         }
@@ -838,28 +838,28 @@ internal sealed class OwnershipModel
 
     /// <summary>
     /// Whether the generic declaring <paramref name="typeParameter"/> never duplicates a value of it: the parameter is
-    /// <c>[MoveSafe]</c>; its generic is marked <c>movesafe=true</c> in the manifest (the built-in one marks <c>Span&lt;T&gt;</c>,
+    /// <c>[NoCopy]</c>; its generic is marked <c>nocopy=true</c> in the manifest (the built-in one marks <c>Span&lt;T&gt;</c>,
     /// <c>ReadOnlySpan&lt;T&gt;</c>, <c>Task&lt;T&gt;</c>, <c>ValueTask&lt;T&gt;</c>, and channels); it belongs to a <c>Patina.Own</c> helper;
     /// or it belongs to a generic method or delegate type whose signature uses it only as by-reference parameters
     /// (<c>ref</c>, <c>in</c>, <c>out</c>), directly or through other move-safe type parameters.
     /// </summary>
-    public bool IsMoveSafe(ITypeParameterSymbol typeParameter)
+    public bool IsNoCopy(ITypeParameterSymbol typeParameter)
     {
         typeParameter = typeParameter.OriginalDefinition;
-        if (_moveSafeCache.TryGetValue(typeParameter, out var safe))
+        if (_noCopyCache.TryGetValue(typeParameter, out var safe))
         {
             return safe;
         }
 
-        safe = ComputeMoveSafe(typeParameter, new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default));
-        _moveSafeCache.TryAdd(typeParameter, safe);
+        safe = ComputeNoCopy(typeParameter, new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default));
+        _noCopyCache.TryAdd(typeParameter, safe);
         return safe;
     }
 
-    private bool ComputeMoveSafe(ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting)
+    private bool ComputeNoCopy(ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting)
     {
         typeParameter = typeParameter.OriginalDefinition;
-        if (HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.MoveSafe))
+        if (HasPatinaAttribute(typeParameter.GetAttributes(), PatinaNames.NoCopy))
         {
             return true;
         }
@@ -880,7 +880,7 @@ internal sealed class OwnershipModel
 
                 foreach (var entry in GetManifestEntries(method.OriginalDefinition))
                 {
-                    if (entry.MoveSafe is { } declared)
+                    if (entry.NoCopy is { } declared)
                     {
                         return declared;
                     }
@@ -892,7 +892,7 @@ internal sealed class OwnershipModel
             if (typeParameter.DeclaringType is { } type)
             {
                 var id = type.OriginalDefinition.GetDocumentationCommentId();
-                if (id is not null && Manifest.TryGet(id, out var entry) && entry.MoveSafe is { } declared)
+                if (id is not null && Manifest.TryGet(id, out var entry) && entry.NoCopy is { } declared)
                 {
                     return declared;
                 }
@@ -930,7 +930,7 @@ internal sealed class OwnershipModel
                     return false;
                 }
             }
-            else if (Mentions(parameter.Type, typeParameter, depth: 0) && !OnlyInMoveSafePositions(parameter.Type, typeParameter, visiting, depth: 0))
+            else if (Mentions(parameter.Type, typeParameter, depth: 0) && !OnlyInNoCopyPositions(parameter.Type, typeParameter, visiting, depth: 0))
             {
                 return false;
             }
@@ -940,7 +940,7 @@ internal sealed class OwnershipModel
     }
 
     /// <summary>Whether every occurrence of <paramref name="typeParameter"/> in <paramref name="type"/> is a type argument for a move-safe type parameter.</summary>
-    private bool OnlyInMoveSafePositions(ITypeSymbol type, ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting, int depth)
+    private bool OnlyInNoCopyPositions(ITypeSymbol type, ITypeParameterSymbol typeParameter, HashSet<ITypeParameterSymbol> visiting, int depth)
     {
         if (depth > 8 || type is not INamedTypeSymbol named)
         {
@@ -956,12 +956,12 @@ internal sealed class OwnershipModel
                 var argument = arguments[i];
                 if (SymbolEqualityComparer.Default.Equals(argument, typeParameter))
                 {
-                    if (!ComputeMoveSafe(parameters[i], visiting))
+                    if (!ComputeNoCopy(parameters[i], visiting))
                     {
                         return false;
                     }
                 }
-                else if (Mentions(argument, typeParameter, depth + 1) && !OnlyInMoveSafePositions(argument, typeParameter, visiting, depth + 1))
+                else if (Mentions(argument, typeParameter, depth + 1) && !OnlyInNoCopyPositions(argument, typeParameter, visiting, depth + 1))
                 {
                     return false;
                 }
@@ -1129,7 +1129,7 @@ internal static class PatinaNames
     public const string OwnsWhen = "OwnsWhenAttribute";
     public const string AllocatedFrom = "AllocatedFromAttribute";
     public const string InvalidatesBorrows = "InvalidatesBorrowsAttribute";
-    public const string MoveSafe = "MoveSafeAttribute";
+    public const string NoCopy = "NoCopyAttribute";
     public const string Consuming = "ConsumingAttribute";
     public const string ReturnsThis = "ThisAttribute";
     public const string ArenaObject = "ArenaObjectAttribute";

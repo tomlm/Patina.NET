@@ -97,7 +97,7 @@ namespace Demo
         /// <summary>A recycled <see cref="global::Demo.Node"/> from <paramref name="arena"/>, built by its constructor. It lives as long as the arena's region.</summary>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        public static global::Demo.Node Construct<[global::Patina.MoveSafe] TArena>(ref TArena arena, int key, [global::Patina.StoredIn(nameof(arena))] global::Demo.Node? next = null)
+        public static global::Demo.Node Construct<[global::Patina.NoCopy] TArena>(ref TArena arena, int key, [global::Patina.StoredIn(nameof(arena))] global::Demo.Node? next = null)
             where TArena : struct, global::Patina.Runtime.IArena
         {
             var self = global::Demo.Node.__PatinaRecycling_Node.Take(ref arena);
@@ -127,7 +127,7 @@ namespace Demo
         /// <typeparam name="TSelf"><see cref="global::Demo.Node"/> itself.</typeparam>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        public static TSelf New<[global::Patina.MoveSafe] TSelf>(this in global::Patina.Runtime.Arena arena, int key, [global::Patina.StoredIn(nameof(arena))] global::Demo.Node? next = null)
+        public static TSelf New<[global::Patina.NoCopy] TSelf>(this in global::Patina.Runtime.Arena arena, int key, [global::Patina.StoredIn(nameof(arena))] global::Demo.Node? next = null)
             where TSelf : class, global::Patina.Runtime.IRecyclable<TSelf>, global::Patina.Runtime.IRecyclable<global::Demo.Node>
         {
             if (typeof(TSelf) != typeof(global::Demo.Node))
