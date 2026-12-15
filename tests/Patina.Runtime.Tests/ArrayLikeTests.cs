@@ -148,7 +148,11 @@ public class ArrayLikeTests
     public void A_RentedArray_Of_Owned_Structs_Drops_Them_Without_Boxing()
     {
         var pool = ArrayPool<byte>.Shared.WithLimit(3);
-        for (var round = 0; round < 3; round++)
+
+        // Round 0 isn't measured. ArrayPool<T>.Shared allocates once per thread on its first Return (584 bytes), and
+        // again the first time two arrays of one size come back together (5200 bytes on 16 cores, for its per-core
+        // stacks). Neither is a box, and neither happens again.
+        for (var round = 0; round < 4; round++)
         {
             var array = ArrayPool<RentedArray<byte>>.Shared.New(2);
             array[0] = pool.New(4);
@@ -160,7 +164,7 @@ public class ArrayLikeTests
             Assert.Equal(0, Limits.Rented(pool));
 
             // The JIT removes the box when it optimizes Patina.Runtime, as in a Release build; a Debug build boxes.
-            if (RuntimeIsOptimized)
+            if (round > 0 && RuntimeIsOptimized)
             {
                 Assert.Equal(0, allocated);
             }

@@ -357,6 +357,7 @@ public partial class RecyclableTests
         }
     }
 
+#if DEBUG // ThrowIfStale is [Conditional("DEBUG")]: a Release build has no check to test
     [Fact]
     public void Debug_Builds_Catch_An_Object_Used_After_Its_Arena_Was_Reset()
     {
@@ -383,6 +384,7 @@ public partial class RecyclableTests
             arena.Dispose();
         }
     }
+#endif
 
     [Fact]
     public void Build_And_Reset_Cycles_Allocate_Nothing_After_Warmup()
