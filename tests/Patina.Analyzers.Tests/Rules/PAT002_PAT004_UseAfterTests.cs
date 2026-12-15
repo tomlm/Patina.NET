@@ -4,7 +4,7 @@ using static Patina.Analyzers.Tests.Infrastructure.Verify;
 
 namespace Patina.Analyzers.Tests.Rules;
 
-public class PAT002_UseAfterMoveOrReleaseTests
+public class PAT002_UseAfterGiveOrReleaseTests
 {
     [Fact]
     public Task UseAfterMove_Reports() => VerifyAnalyzerAsync("""

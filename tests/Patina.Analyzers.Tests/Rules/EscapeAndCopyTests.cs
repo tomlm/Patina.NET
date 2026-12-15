@@ -187,7 +187,7 @@ public class PAT005_EscapeTests
         """));
 }
 
-public class PAT009_MoveOutOfUsingTests
+public class PAT009_GiveAwayUsingTests
 {
     [Fact]
     public Task Returning_A_Using_Local_Reports() => VerifyAnalyzerAsync(Code.Members("""
@@ -346,7 +346,7 @@ public class PAT010_ImplicitCopyTests
         """));
 }
 
-public class PAT012_MoveInLoopTests
+public class PAT012_GiveInLoopTests
 {
     [Fact]
     public Task Move_Repeated_By_Loop_Reports() => VerifyAnalyzerAsync(Code.Members("""

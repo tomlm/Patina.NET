@@ -97,8 +97,8 @@ internal static class FlowRules
                 case FlowEventKind.ImplicitGive:
                     if ((state & OwnState.Dead) != 0 && (flowEvent.Flags & FlowEventFlags.InLoop) != 0)
                     {
-                        // PAT012: the loop's back edge brings an already-moved value back to this move.
-                        Add(Descriptors.PAT012_MoveInLoop, flowEvent.Location, name);
+                        // PAT012: the loop's back edge brings a value already given away back to this give.
+                        Add(Descriptors.PAT012_GiveInLoop, flowEvent.Location, name);
                     }
                     else
                     {
@@ -121,7 +121,7 @@ internal static class FlowRules
                         var how = DescribeInvalidation(dead);
                         var definiteView = (state & ~(OwnState.Dead | OwnState.Invalidated)) == 0;
                         Add(
-                            definiteView ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
+                            definiteView ? Descriptors.PAT002_UseAfterGiveOrRelease : Descriptors.PAT003_PossibleUseAfterGiveOrRelease,
                             flowEvent.Location,
                             name,
                             $"invalidated: it points into '{flowEvent.Detail}', which was {how}");
@@ -158,7 +158,7 @@ internal static class FlowRules
                 case FlowEventKind.MoveOutOfUsing:
                     if (live)
                     {
-                        Add(Descriptors.PAT009_MoveOutOfUsing, flowEvent.Location, name);
+                        Add(Descriptors.PAT009_GiveAwayUsing, flowEvent.Location, name);
                     }
 
                     break;
@@ -166,7 +166,7 @@ internal static class FlowRules
         }
     }
 
-    /// <summary>"moved", "released", "reset", or a combination of them, for a view's owner.</summary>
+    /// <summary>"given away", "released", "reset", or a combination of them, for a view's owner.</summary>
     private static string DescribeInvalidation(OwnState dead)
     {
         var parts = new List<string>(3);
@@ -213,6 +213,6 @@ internal static class FlowRules
         };
 
         var definite = (state & ~OwnState.Dead) == 0;
-        add(definite ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease, location, new object[] { name, what });
+        add(definite ? Descriptors.PAT002_UseAfterGiveOrRelease : Descriptors.PAT003_PossibleUseAfterGiveOrRelease, location, new object[] { name, what });
     }
 }

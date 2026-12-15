@@ -31,14 +31,14 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "An owned local is still Live on some path to method exit, or is overwritten while Live. Release it with 'using', give it away with Own.Give, or mark a deliberate leak with Own.Forget.");
 
-    public static readonly DiagnosticDescriptor PAT002_UseAfterMoveOrRelease = Create(
+    public static readonly DiagnosticDescriptor PAT002_UseAfterGiveOrRelease = Create(
         "PAT002",
         "Use after give or release",
         "'{0}' is used after it was {1}",
         DiagnosticSeverity.Error,
         "The variable is read after its value was given to a new owner or released on every path that reaches this use.");
 
-    public static readonly DiagnosticDescriptor PAT003_PossibleUseAfterMoveOrRelease = Create(
+    public static readonly DiagnosticDescriptor PAT003_PossibleUseAfterGiveOrRelease = Create(
         "PAT003",
         "Possible use after give or release",
         "'{0}' may be used after it was {1}",
@@ -80,7 +80,7 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "The result of an owned-returning call is ignored, used once as a temporary, or passed to a parameter that only borrows it, so nothing releases it. Keep it in a 'using' variable.");
 
-    public static readonly DiagnosticDescriptor PAT009_MoveOutOfUsing = Create(
+    public static readonly DiagnosticDescriptor PAT009_GiveAwayUsing = Create(
         "PAT009",
         "Giving away a using variable",
         "'{0}' is declared with 'using' and will be disposed at the end of its scope, but ownership leaves that scope here",
@@ -101,7 +101,7 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A pooled buffer must go back to the pool it came from; returning it elsewhere corrupts both pools.");
 
-    public static readonly DiagnosticDescriptor PAT012_MoveInLoop = Create(
+    public static readonly DiagnosticDescriptor PAT012_GiveInLoop = Create(
         "PAT012",
         "Owned value given away inside a loop",
         "'{0}' is given away inside a loop but assigned outside it, so a later iteration gives away a value it no longer owns",

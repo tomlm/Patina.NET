@@ -20,7 +20,7 @@ namespace Patina.CodeFixes;
 
 /// <summary>
 /// PAT001 fixes for a leaking local: add <c>using</c>; wrap the rest of the scope in try/finally (when the value
-/// is moved on some path, those moves become <c>Own.Take(ref x)</c> so the finally only releases what is still
+/// is given away on some path, those hand-offs become <c>Own.Take(ref x)</c> so the finally only releases what is still
 /// owned); or mark a deliberate leak with <c>Own.Forget</c>.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(LeakFixer)), Shared]
@@ -273,8 +273,8 @@ public sealed class LeakFixer : PatinaFixer
 }
 
 /// <summary>
-/// PAT009: a <c>using</c> local is moved out (returned, handed to an owner), so the <c>using</c> would dispose a
-/// value someone else now owns. For a struct with a clearing <c>Move()</c> (<c>[return: Given]</c>), the hand-off
+/// PAT009: a <c>using</c> local is given away (returned, handed to an owner), so the <c>using</c> would dispose a
+/// value someone else now owns. For a struct with a clearing <c>Give()</c> (<c>[return: Given]</c>), the hand-off
 /// becomes <c>x.Give()</c>, which empties the variable so the <c>using</c> releases nothing; that fix comes first.
 /// Otherwise, drop the <c>using</c> and release it in a <c>finally</c> instead, where every hand-off becomes
 /// <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
@@ -282,7 +282,7 @@ public sealed class LeakFixer : PatinaFixer
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingMoveFixer)), Shared]
 public sealed class UsingMoveFixer : PatinaFixer
 {
-    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_MoveOutOfUsing.Id);
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_GiveAwayUsing.Id);
 
     internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {

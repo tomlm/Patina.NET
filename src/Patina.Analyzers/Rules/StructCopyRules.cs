@@ -11,7 +11,7 @@ namespace Patina.Analyzers.Rules;
 /// members that change it. The copy shares the caller's storage: if the callee grows or clears its copy (a
 /// a list's <c>Add</c> that reallocates), it returns storage the caller still points at. Structs whose
 /// only mutating members release them or move them out (<c>RentedArray&lt;T&gt;</c>, <c>TempArray&lt;T&gt;</c>; a
-/// borrower's <c>Move()</c> is PAT028) are not reported,
+/// borrower's <c>Give()</c> is PAT028) are not reported,
 /// and neither are fresh values (nobody keeps the original) or hand-offs to <c>[Owns]</c> parameters.
 /// </summary>
 internal static class StructCopyRules
