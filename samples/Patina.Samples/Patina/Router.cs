@@ -12,8 +12,8 @@ namespace Patina.Samples;
 /// Patina rejects 'var copy = frame;' (PAT010), the copy that makes two structs return one buffer in plain C#.
 /// Compare Original/Router.cs.
 /// </summary>
-[Owned(AutoDispose = true)]
-public partial struct Frame
+[Owned]
+public partial struct Frame : IDisposable
 {
     [Owns] private Buffer<byte> _data;   // goes back to the pool that served it when the frame is disposed
 
@@ -25,8 +25,8 @@ public partial struct Frame
 }
 
 /// <summary>A FIFO that owns every frame moved into it. Disposing it disposes the frames still in it.</summary>
-[Owned(AutoDispose = true)]
-public sealed partial class FrameQueue
+[Owned]
+public sealed partial class FrameQueue : IDisposable
 {
     [Owns] private Buffer<Frame> _items;
     private int _head;
@@ -52,8 +52,8 @@ public sealed partial class FrameQueue
 }
 
 /// <summary>Disposing the router disposes the queue (and its frames), then the pool they came from.</summary>
-[Owned(AutoDispose = true)]
-public sealed partial class Router
+[Owned]
+public sealed partial class Router : IDisposable
 {
     public const int FrameSize = 16;
 

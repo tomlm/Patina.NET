@@ -104,8 +104,8 @@ public class BufferTests
     }
 }
 
-[Owned(AutoDispose = true)]
-public sealed partial class Parser
+[Owned]
+public sealed partial class Parser : IDisposable
 {
     [Owns]
     private Buffer<byte> _scratch;

@@ -65,9 +65,9 @@ public partial class RecyclableTests
         public Box(T value) => Value = value;
     }
 
-    [Patina.Owned(AutoDispose = true)]
+    [Patina.Owned]
     [Recyclable]
-    public sealed partial class Message
+    public sealed partial class Message : IDisposable
     {
         [Patina.Owns] private MemoryStream _body;
         public readonly int Id;
@@ -83,9 +83,9 @@ public partial class RecyclableTests
         public bool BodyDisposed => !_body.CanRead;
     }
 
-    [Patina.Owned(AutoDispose = true)]
+    [Patina.Owned]
     [Recyclable]
-    public partial class Pooled
+    public partial class Pooled : IDisposable
     {
         public int Value;
 

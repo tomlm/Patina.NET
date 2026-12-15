@@ -128,8 +128,8 @@ public partial class MoveTests
         Assert.Equal(0, pool.InUse);
     }
 
-    [Owned(AutoDispose = true)]
-    private partial struct Frame
+    [Owned]
+    private partial struct Frame : IDisposable
     {
         [Owns] private Buffer<byte> _data;
 

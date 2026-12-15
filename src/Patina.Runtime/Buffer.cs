@@ -22,7 +22,7 @@ namespace Patina.Runtime;
 /// <remarks>
 /// <para>
 /// Unlike <see cref="ValueBuffer{T}"/> it can cross <c>await</c>, hand out <see cref="Memory"/>, and live in an
-/// <c>[Owns]</c> field (an <c>[Owned(AutoDispose = true)]</c> type releases it). It implements <see cref="IMemoryOwner{T}"/>,
+/// <c>[Owns]</c> field (the <c>Dispose</c> Patina generates for a type declaring <c>IDisposable</c> releases it). It implements <see cref="IMemoryOwner{T}"/>,
 /// so <see cref="Memory{T}"/>-based APIs can borrow it and code that takes an <see cref="IMemoryOwner{T}"/> can own it.
 /// </para>
 /// <para>

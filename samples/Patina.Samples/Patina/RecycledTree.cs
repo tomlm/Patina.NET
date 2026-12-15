@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Patina.Runtime;
@@ -30,9 +31,9 @@ internal static partial class RecycledTree
         public int Count() => 1 + (Left?.Count() ?? 0) + (Right?.Count() ?? 0);
     }
 
-    [Owned(AutoDispose = true)]
+    [Owned]
     [Recyclable]
-    public sealed partial class Box<T>
+    public sealed partial class Box<T> : IDisposable
     {
         public readonly T Value;
         public List<string> Notes = new();      // an initializer: a new list on every construction
