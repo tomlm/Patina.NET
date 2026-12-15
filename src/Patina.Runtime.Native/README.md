@@ -4,9 +4,18 @@
 
 # Patina.Runtime.Native
 
-**Native memory, checked at compile time.** Pools, arenas and a heap over `NativeMemory`, behind the same allocator
-interfaces as [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime), and checked by the
-[Patina](https://github.com/tomlm/Patina.NET) ownership analyzer. Nothing they do touches the GC heap.
+**Native memory, checked at compile time.** Each native type is its managed partner from
+[Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime) with `Native` in front, with the same methods, checked
+by the [Patina](https://github.com/tomlm/Patina.NET) ownership analyzer. Nothing they do touches the GC heap.
+
+| Managed | Native | Methods on both |
+| --- | --- | --- |
+| `ArrayPool<T>` (with Patina.Runtime's extensions) | `NativeArrayPool<T>` | `New(n)`, `TryNew(n, out a)`, `WithLimit(n)`, `RentedCount()` |
+| `ObjectPool<T>` | `NativeObjectPool<T>` | `New(args)`, `.Shared`, returned on `Dispose` |
+| `Arena` | `NativeArena` | `New<T>(args)`, `NewArray<T>(n)`, `Reset()`, `Dispose()` |
+
+Native keeps its own rules: unmanaged types only, links between objects are pointers or `[NativeObject]` handles, and
+nothing is disposed on reset.
 
 ```shell
 dotnet add package Patina.Runtime.Native
@@ -17,22 +26,25 @@ net8.0 and later. NativeAOT and trim compatible, no reflection. Depends on Patin
 
 ## When to use it
 
-Patina.Runtime's managed types are the default (`RentedArray<T>` over .NET's `ArrayPool<T>`, and `Arena`): they never
-leak memory the GC can't see, and their arrays work with any `Memory<T>` API. Reach for the native types when the code must make no GC allocations at all,
-when it needs memory that never moves (pointers, alignment stricter than 8 bytes, interop), or when a large working
-set should stay out of the GC's view.
+Patina.Runtime's managed types are the default: they never leak memory the GC can't see, and their arrays work with any
+`Memory<T>` API. Reach for the native types when the code must make no GC allocations at all, when it needs memory that
+never moves (pointers, alignment stricter than 8 bytes, interop), or when a large working set should stay out of the
+GC's view.
 
 ## Types
 
-| Type                     | What it is                                                   |
-| ------------------------ | ------------------------------------------------------------ |
-| `NativeArrayPool<T>`    | A fixed number of fixed-length slots of an unmanaged `T` in one native block, shaped like a limited `ArrayPool<T>`: `pool.New(n)` lends a slot's first `n` elements as a `NativeArray<T>` and throws when every slot is out; `pool.TryNew(n, out var array)` returns false instead. Disposing the array returns the slot, and a copy returning a slot twice always throws. Implements `INativeAllocator`. |
-| `NativeArray<T>`        | An array in a slot of a `NativeArrayPool<T>`: `Length`, `Span`, `Value`, a `ref` indexer. Owned: dispose it exactly once; it must not outlive its pool. |
-| `NativeArena`            | A bump arena over native chunks that double as it grows: `New<T>()`, `NewArray<T>(n)`, freed all at once by `Reset()`, `Trim()` or `Dispose()`. Implements `IArena` and `INativeAllocator`. |
-| `NativeHeap`             | The C runtime's aligned `malloc`/`free`, as a stateless `INativeAllocator`: each block freed on its own. |
-| `INativeAllocator`       | The low-level layer under all three: `Allocate(size, alignment)` and `Free(block)` on raw, zeroed blocks. |
-| `NativeAllocator`        | Typed allocation over any `INativeAllocator` (`NativeAllocator.New<T, TAlloc>(ref alloc)`, `NativeAllocator.Free`) and over any `IArena` (`NewObject<T, TArena>`). |
+| Type | What it is |
+| --- | --- |
+| `NativeArrayPool<T>` | A fixed number of fixed-length slots of an unmanaged `T` in one native block: `pool.New(n)` lends a slot's first `n` elements as a `NativeArray<T>` and throws at the limit (its capacity, or less with `WithLimit(n)`); `pool.TryNew(n, out var array)` returns false instead. Disposing the array returns the slot, and a copy returning a slot twice always throws. |
+| `NativeArray<T>` | An array in a slot of a `NativeArrayPool<T>`: `Length`, `Span`, `Value`, a `ref` indexer. Owned: dispose it exactly once; it must not outlive its pool. |
+| `NativeObjectPool<T>` | A pool of `[NativeObject]` structs that declare `IDisposable`, one per slot: `pool.New(args)` (generated per constructor) runs the constructor in place and returns the object's handle, which owns its slot; disposing the handle returns it. `NativeObjectPool<T>.Shared` is a thread-safe pool per type. |
+| `NativeArena` | A bump arena over native chunks that double as it grows: `New<T>()`, `NewArray<T>(n)`, `arena.New<Node>(args)` for a `[NativeObject]` struct, freed all at once by `Reset()`, `Trim()` or `Dispose()`. |
 | `NativeMemoryManager<T>` | Lends a native block or a `NativeArray<T>` to `Memory<T>`-based APIs (`Stream.ReadAsync`, sockets, pipelines). Create it once and retarget it. |
+
+**Low level.** `NativeHeap` (the C runtime's aligned `malloc`/`free`, each block freed on its own), the
+`INativeAllocator` interface the heap, the arena and the array pool all implement (`Allocate(size, alignment)` and
+`Free(block)` on raw, zeroed blocks), and `NativeAllocator` (typed allocation over any of them:
+`NativeAllocator.New<T, TAlloc>(ref alloc)`, `NativeAllocator.Free`). See [The allocator layers](#the-allocator-layers).
 
 ## Native objects: `[NativeObject]`
 

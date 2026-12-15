@@ -75,6 +75,44 @@ the handle. The allocation then carries a small header; Release builds have no h
 | [PAT045](rules/PAT045.md) (Info) | A field holds another native object by value, where its handle was probably meant |
 | [PAT046](rules/PAT046.md) | A native object allocated from a managed `Arena`, whose memory can move |
 
+## Pools: `NativeObjectPool<T>`
+
+A native object from an arena lives in the arena's region and goes when the arena resets. For objects that come and go
+one at a time, declare `IDisposable` on the struct, as a `[Recyclable]` class does to come from an `ObjectPool<T>`: it
+becomes poolable, and the generator writes `pool.New(args)` and `pool.TryNew(args, out var h)` for each constructor.
+
+```csharp
+[NativeObject]
+public partial struct Particle : IDisposable      // poolable: no Dispose to write
+{
+    public int X, Velocity, Life;
+    public Particle(int x, int velocity, int life) { X = x; Velocity = velocity; Life = life; }
+}
+
+using var pool = new NativeObjectPool<Particle>(capacity: 64);   // slots allocated up front; single-threaded
+using var p = pool.New(0, 1, 10);                                 // a slot, zeroed, the constructor run in place
+p.X += p.Velocity;
+// p.Dispose() returns the slot; the next New reuses it
+
+var q = NativeObjectPool<Particle>.Shared.New(0, 2, 5);           // thread-safe, one pool per type
+q.Dispose();                                                      // from any thread
+```
+
+- **The handle owns its slot.** Disposing it returns the slot and clears the handle, so a second `Dispose` of the same
+  handle does nothing. Pool objects are owned values: Patina reports a leak (PAT001), a use after `Dispose` (PAT002) and
+  a double dispose (PAT004). They aren't region-bound, so PAT032 and PAT035 don't apply.
+- **A limit.** `new NativeObjectPool<T>(capacity)` hands out at most its capacity, or less with `.WithLimit(n)`: at the
+  limit `New` throws and `TryNew` returns false. `RentedCount()` says how many are out. `Shared` has no limit: it
+  allocates a slot when its caches are empty.
+- **From an arena too.** A poolable struct can still come from a `NativeArena`; disposing that handle does nothing, and
+  the arena frees it with everything else.
+- **The cost.** Each poolable object carries a 16-byte header before it (its pool, and whether it is out), also in an
+  arena. Arena-only types (no `IDisposable`) have no header.
+- **Debug guards.** A returned slot is poisoned, returning one twice (through a copy of the handle) throws, a handle used
+  after its object went back throws `ObjectDisposedException`, and disposing a pool with objects out throws.
+
+The [Particles sample](../samples/Patina.Samples/Patina/Particles.cs) compares it with a hand-written free list.
+
 ## Performance
 
 A handle is one pointer, and its members are inlined: in Release builds `node.Left.Check()` compiles to pointer
