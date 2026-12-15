@@ -141,16 +141,16 @@ public unsafe class AllocatorTests
 
             var a = (byte*)pool.Allocate(32, 16);
             new Span<byte>(a, 32).Fill(0xCC);
-            Assert.Equal(1, pool.InUse);
+            Assert.Equal(1, pool.RentedCount());
             pool.Free(a);
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, pool.RentedCount());
 
             var p = NativeAllocator.New<Point, NativeArrayPool<int>>(ref pool);
             Assert.True((byte*)p == a); // the same slot, zeroed again
             Assert.Equal(default, *p);
             Assert.All(new Span<byte>(p, 32).ToArray(), v => Assert.Equal(0, v));
             NativeAllocator.Free(ref pool, p);
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, pool.RentedCount());
         }
         finally
         {
@@ -164,7 +164,7 @@ public unsafe class AllocatorTests
         using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 4);
         Assert.Throws<ArgumentException>(() => pool.Allocate(17, 16));
         Assert.Throws<ArgumentException>(() => pool.Allocate(16, 32));
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
     }
 
     [Fact]
@@ -185,11 +185,11 @@ public unsafe class AllocatorTests
         using var pool = new NativeArrayPool<int>(capacity: 2);
         var block = pool.Allocate(4, 4);
         using var lease = pool.New();
-        Assert.Equal(2, pool.InUse);
+        Assert.Equal(2, pool.RentedCount());
         Assert.False(pool.TryNew(out _));
         Assert.Throws<InvalidOperationException>(() => pool.Allocate(4, 4));
         pool.Free(block);
-        Assert.Equal(1, pool.InUse);
+        Assert.Equal(1, pool.RentedCount());
     }
 
     [Fact]

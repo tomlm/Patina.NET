@@ -15,9 +15,10 @@ namespace Patina.Runtime.Native;
 /// the struct would alias that memory; pass it by <c>ref</c> (Patina reports copies, PAT010).
 /// </para>
 /// <para>
-/// Its shape follows a limited <c>ArrayPool&lt;T&gt;</c> (<c>WithLimit</c>): <see cref="New(int)"/> throws when every slot
-/// is out and <see cref="TryNew(int, out NativeArray{T})"/> returns false. The limit is the <see cref="Capacity"/> it was
-/// created with, since its slots are allocated up front.
+/// Its methods are an <c>ArrayPool&lt;T&gt;</c>'s with Patina's extensions: <see cref="New(int)"/>,
+/// <see cref="TryNew(int, out NativeArray{T})"/>, <see cref="WithLimit"/> and <see cref="RentedCount"/>. At the limit
+/// (<see cref="Capacity"/>, the slots allocated up front, or less with <see cref="WithLimit"/>) <c>New</c> throws and
+/// <c>TryNew</c> returns false.
 /// </para>
 /// <para>
 /// Not thread-safe: create and dispose arrays on one thread, or synchronize around the pool.
@@ -25,7 +26,7 @@ namespace Patina.Runtime.Native;
 /// <para>
 /// As an <see cref="INativeAllocator"/> it hands out whole slots as raw blocks: a request must fit in a slot
 /// (<see cref="SlotBytes"/> bytes, 16-byte aligned), and <see cref="Free"/> finds the slot from the block's address.
-/// Raw blocks and arrays share the same slots, so <see cref="InUse"/> counts both.
+/// Raw blocks and arrays share the same slots, so <see cref="RentedCount"/> counts both.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The element type of a slot.</typeparam>
@@ -58,11 +59,28 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// <summary>The bytes in each slot: the slot length times the element size, rounded up to 16.</summary>
     public readonly int SlotBytes => _state == null ? 0 : _state->SlotBytes;
 
-    /// <summary>The arrays (and raw blocks) currently out.</summary>
-    public readonly int InUse => _state == null ? 0 : _state->Capacity - _state->FreeCount;
+    /// <summary>The arrays (and raw blocks) currently out: as <c>ArrayPool&lt;T&gt;.RentedCount()</c> on a pool with a limit.</summary>
+    public readonly int RentedCount() => _state == null ? 0 : _state->Capacity - _state->FreeCount;
 
-    /// <summary>The slots still free.</summary>
-    public readonly int Available => _state == null ? 0 : _state->FreeCount;
+    /// <summary>The most arrays out at once: <see cref="Capacity"/>, or less after <see cref="WithLimit"/>.</summary>
+    public readonly int Limit => _state == null ? 0 : _state->Limit;
+
+    /// <summary>
+    /// Limits this pool to <paramref name="maxRented"/> arrays out at once, as <c>ArrayPool&lt;T&gt;.WithLimit(n)</c> does:
+    /// <see cref="New(int)"/> throws at the limit and <see cref="TryNew(int, out NativeArray{T})"/> returns false. Returns
+    /// this pool (<c>[return: This]</c>), so it chains: <c>using var pool = new NativeArrayPool&lt;byte&gt;(64, 4096).WithLimit(8);</c>.
+    /// </summary>
+    /// <param name="maxRented">The most arrays out at once, from 1 to <see cref="Capacity"/>: the slots are allocated up front.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxRented"/> is not between 1 and <see cref="Capacity"/>.</exception>
+    [return: This]
+    public NativeArrayPool<T> WithLimit(int maxRented)
+    {
+        ThrowIfDisposed();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRented);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxRented, _state->Capacity);
+        _state->Limit = maxRented;
+        return this;
+    }
 
     /// <summary>Takes a free slot, zeroed, as an array of the whole slot. Throws when every slot is in use; use <see cref="TryNew(out NativeArray{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
@@ -85,7 +103,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     {
         if (!TryNew(length, out var lease))
         {
-            ThrowExhausted(Capacity);
+            ThrowExhausted(Limit);
         }
 
         return lease;
@@ -214,7 +232,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 
     // Panics: formatting the message allocates, which is fine on the way out.
     private static void ThrowExhausted(int capacity)
-        => throw new InvalidOperationException($"All {capacity} slots of the NativeArrayPool<{typeof(T).Name}> are in use.");
+        => throw new InvalidOperationException($"The NativeArrayPool<{typeof(T).Name}> has its limit of {capacity} arrays out. Return one first, or use TryNew to handle the limit.");
 
     private static void ThrowNotFromThisPool()
         => throw new ArgumentException($"The token doesn't name a slot of this NativeArrayPool<{typeof(T).Name}>.", "token");
@@ -329,6 +347,7 @@ public unsafe struct NativeArray<T> : IDisposable
 internal unsafe struct PoolState
 {
     public int Capacity;
+    public int Limit;
     public int SlotLength;
     public int SlotBytes;
     public int FreeCount;
@@ -350,6 +369,7 @@ internal unsafe struct PoolState
         // One block: the header, then the free stack, the rented flags and the slots.
         var state = (PoolState*)NativeMemory.AlignedAlloc(total, SlotAlignment);
         state->Capacity = capacity;
+        state->Limit = capacity;
         state->SlotLength = slotLength;
         state->SlotBytes = slotBytes;
         state->FreeCount = capacity;
@@ -386,7 +406,7 @@ internal unsafe struct PoolState
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Take(PoolState* state)
     {
-        if (state->FreeCount == 0)
+        if (state->FreeCount == 0 || state->Capacity - state->FreeCount >= state->Limit)
         {
             return -1;
         }

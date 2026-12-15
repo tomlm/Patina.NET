@@ -19,11 +19,11 @@ public class MoveTests
             }
         }
 
-        Assert.Equal(move ? 1 : 0, pool.InUse);
+        Assert.Equal(move ? 1 : 0, pool.RentedCount());
         kept.Dispose();
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
         kept.Dispose();
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
     }
 
     [Fact]

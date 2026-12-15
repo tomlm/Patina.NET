@@ -12,8 +12,8 @@ public class NativeArrayPoolTests
         Assert.True(lease.IsAllocated);
         Assert.Equal(8, lease.Length);
         Assert.All(lease.Span.ToArray(), value => Assert.Equal(0, value));
-        Assert.Equal(1, pool.InUse);
-        Assert.Equal(1, pool.Available);
+        Assert.Equal(1, pool.RentedCount());
+        Assert.Equal(1, (pool.Limit - pool.RentedCount()));
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public class NativeArrayPoolTests
         var first = pool.New();
         first.Span.Fill(7);
         first.Dispose();
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
 
         using var second = pool.New();
         Assert.All(second.Span.ToArray(), value => Assert.Equal(0L, value));
@@ -63,7 +63,7 @@ public class NativeArrayPoolTests
         Assert.False(pool.TryNew(out var none));
         Assert.False(none.IsAllocated);
         var ex = Assert.Throws<InvalidOperationException>(() => NewFrom(pool));
-        Assert.Contains("All 1 slots", ex.Message);
+        Assert.Contains("limit of 1 arrays", ex.Message);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class NativeArrayPoolTests
         lease.Dispose();
         lease.Dispose(); // the same lease: a no-op
         Assert.Throws<InvalidOperationException>(() => copy.Dispose());
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
     }
 
     [Fact]
@@ -134,11 +134,11 @@ public class NativeArrayPoolTests
             Assert.Equal(3, lease.Length);
             Assert.All(lease.Span.ToArray(), x => Assert.Equal(0, x));
             lease.Span.Fill(7);
-            Assert.Equal(1, pool.InUse);
+            Assert.Equal(1, pool.RentedCount());
             Assert.False(pool.TryNew(1, out _));
             Assert.Throws<InvalidOperationException>(() => pool.New(1));
             lease.Dispose();
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, pool.RentedCount());
             Assert.Throws<ArgumentOutOfRangeException>(() => pool.New(9));
         }
         finally
