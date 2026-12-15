@@ -211,12 +211,12 @@ public class DeclaredDisposableTests
     }
 
     [Fact]
-    public async Task A_Generated_Dispose_Releases_A_PooledArray_Field()
+    public async Task A_Generated_Dispose_Releases_A_RentedArray_Field()
         => Assert.Empty(await IdsAsync("""
             [Owned]
             public sealed partial class Generated : IDisposable
             {
-                [Owns] private PooledArray<byte> _scratch = PooledArray<byte>.Rent(4096);
+                [Owns] private RentedArray<byte> _scratch = ArrayPool<byte>.Shared.New(4096);
             }
             """));
 

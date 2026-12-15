@@ -6,15 +6,46 @@ using System.Threading;
 namespace Patina.Runtime;
 
 /// <summary>
-/// A limit for any <see cref="ArrayPool{T}"/>: <see cref="WithLimit{T}"/> wraps a pool so that at most a given number of
-/// its arrays are out at once, and <see cref="TryRent{T}"/> rents unless that limit is reached.
+/// Owned arrays from any <see cref="ArrayPool{T}"/>: <see cref="New{T}"/> and <see cref="TryNew{T}"/> hand out a
+/// <see cref="RentedArray{T}"/> that goes back to the pool when disposed. <see cref="WithLimit{T}"/> wraps a pool so that at most a given number
+/// of its arrays are out at once; <see cref="RentedCount{T}"/> says how many are.
 /// </summary>
 public static class ArrayPoolExtensions
 {
     /// <summary>
+    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as an owned
+    /// <see cref="RentedArray{T}"/>, which returns them to <paramref name="pool"/> when disposed:
+    /// <c>using var a = ArrayPool&lt;byte&gt;.Shared.New(4096);</c>. <see cref="RentedArray{T}.Length"/> is exactly
+    /// <paramref name="length"/>, though the rented array may be longer. Zero rents nothing.
+    /// </summary>
+    /// <param name="pool">The pool to rent from and return to: <see cref="ArrayPool{T}.Shared"/>, a pool of your own
+    /// (<see cref="ArrayPool{T}.Create()"/>), or one with a limit (<see cref="WithLimit{T}"/>).</param>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets). Types with references are always cleared.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit and that many arrays are out; use <see cref="TryNew{T}"/> to handle that.</exception>
+    // AllocatedFrom(pool): Patina reports the array outliving a pool this method created (PAT025). The shared pool lives forever.
+    [return: AllocatedFrom(nameof(pool))]
+    public static RentedArray<T> New<[MoveSafe] T>(this ArrayPool<T> pool, int length, bool clearOnReturn = false)
+        => RentedArray<T>.Rent(pool, length, clearOnReturn);
+
+    /// <summary>
+    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as <see cref="New{T}"/> does, or returns
+    /// false when <paramref name="pool"/> came from <see cref="WithLimit{T}"/> and is at its limit. Any other pool always
+    /// succeeds.
+    /// </summary>
+    /// <param name="pool">The pool to rent from and return to.</param>
+    /// <param name="length">The number of elements.</param>
+    /// <param name="array">The rented array, which the caller owns when this returns true.</param>
+    /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
+    public static bool TryNew<[MoveSafe] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
+        => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn);
+
+    /// <summary>
     /// Wraps <paramref name="pool"/> in a pool that counts the arrays rented through it and not yet returned. At
-    /// <paramref name="maxRented"/>, <see cref="ArrayPool{T}.Rent"/> throws (it can't return null) and
-    /// <see cref="TryRent{T}"/> returns false. Thread-safe, as <see cref="ArrayPool{T}"/>'s contract requires.
+    /// <paramref name="maxRented"/>, <see cref="ArrayPool{T}.Rent"/> and <see cref="New{T}"/> throw (they can't return
+    /// null) and <see cref="TryNew{T}"/> returns false. Thread-safe, as <see cref="ArrayPool{T}"/>'s contract requires.
     /// </summary>
     /// <remarks>
     /// The arrays still come from (and go back to) <paramref name="pool"/>; the wrapper only counts. Return every array to
@@ -45,17 +76,9 @@ public static class ArrayPoolExtensions
             : throw new NotSupportedException("Only a pool from WithLimit counts the arrays it has out.");
     }
 
-    /// <summary>
-    /// Rents an array of at least <paramref name="minimumLength"/> elements from <paramref name="pool"/>, or returns false
-    /// when <paramref name="pool"/> came from <see cref="WithLimit{T}"/> and is at its limit. Any other pool always
-    /// succeeds. Return the array to <paramref name="pool"/>.
-    /// </summary>
-    /// <param name="pool">The pool to rent from.</param>
-    /// <param name="minimumLength">The fewest elements the array must have.</param>
-    /// <param name="array">The array, which the caller owns when this returns true.</param>
-    public static bool TryRent<[MoveSafe] T>(this ArrayPool<T> pool, int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
+    /// <summary>A raw rental, or false at a limited pool's limit: what <see cref="TryNew{T}"/> wraps.</summary>
+    internal static bool TryRentArray<[MoveSafe] T>(this ArrayPool<T> pool, int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
     {
-        ArgumentNullException.ThrowIfNull(pool);
         if (pool is LimitedArrayPool<T> limited)
         {
             return limited.TryRent(minimumLength, out array);

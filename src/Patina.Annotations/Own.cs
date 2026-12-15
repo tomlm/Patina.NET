@@ -34,7 +34,7 @@ public static class Own
 
     /// <summary>
     /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
-    /// (<c>Own.Take(ref _buffer)</c> on a <c>PooledArray&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
+    /// (<c>Own.Take(ref _buffer)</c> on a <c>RentedArray&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>

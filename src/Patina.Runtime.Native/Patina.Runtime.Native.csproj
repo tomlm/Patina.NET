@@ -4,7 +4,7 @@
     Native memory behind the same allocator interfaces as Patina.Runtime: pools, arenas and a heap over NativeMemory
     (NativeArrayPool<T> and its NativeArray<T>, NativeArena, NativeHeap), the low-level INativeAllocator layer with
     NativeAllocator.New/Free, and NativeMemoryManager<T> to lend native blocks to Memory<T>-based APIs. Patina.Runtime's
-    managed PooledArray<T> (over ArrayPool<T>) and Arena are the default; reach for these when the code must make no GC allocations at all, or
+    managed RentedArray<T> (over ArrayPool<T>) and Arena are the default; reach for these when the code must make no GC allocations at all, or
     needs memory that never moves. The Patina analyzer runs over this project too.
   -->
   <PropertyGroup>

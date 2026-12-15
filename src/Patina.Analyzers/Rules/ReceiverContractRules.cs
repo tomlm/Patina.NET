@@ -388,7 +388,7 @@ internal static class ReceiverContractRules
                     : null;
 
             case IPropertyReferenceOperation { Property: var property }:
-                // A 'ref' return (PooledArray<T>'s indexer) is the storage itself; a value or 'ref readonly' return is a copy.
+                // A 'ref' return (RentedArray<T>'s indexer) is the storage itself; a value or 'ref readonly' return is a copy.
                 return property.ReturnsByRef
                     ? null
                     : $"{(property.IsIndexer ? "the indexer" : $"property '{property.Name}'")} returns a copy: the move would empty the copy and leave the stored value in place";

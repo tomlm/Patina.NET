@@ -34,36 +34,25 @@ public class OwnershipRulesTests
             static int Scoped()
             {
                 var pool = ArrayPool<int>.Shared.WithLimit(4);
-                using var lease = PooledArray<int>.Rent(16, pool);
+                using var lease = pool.New(16);
                 lease.Span.Fill(2);
                 return Sum(lease.Span);
             }
 
             static int Try(ArrayPool<int> pool)
             {
-                if (!PooledArray<int>.TryRent(16, pool, out var lease))
+                if (!pool.TryNew(16, out var lease))
                     return 0;
 
                 using (lease)
                     return lease.Memory.Length;
             }
 
-            static void HandOff(ArrayPool<int> pool) => Keep(PooledArray<int>.Rent(16, pool));
-            static void Keep([Owns] PooledArray<int> lease) => lease.Dispose();
+            static void HandOff(ArrayPool<int> pool) => Keep(pool.New(16));
+            static void Keep([Owns] RentedArray<int> lease) => lease.Dispose();
 
             // The shared pool lives forever: an array from it may go anywhere.
-            static PooledArray<int> FromShared() => PooledArray<int>.Rent(16);
-
-            static int Raw()
-            {
-                var pool = ArrayPool<byte>.Shared.WithLimit(2);
-                if (!pool.TryRent(16, out var array))
-                    return 0;
-
-                var length = array.Length;
-                pool.Return(array);
-                return length;
-            }
+            static RentedArray<int> FromShared() => ArrayPool<int>.Shared.New(16);
 
             static int FromArena()
             {
@@ -157,17 +146,17 @@ public class OwnershipRulesTests
     [InlineData("PAT001", """
         static void Leak(ArrayPool<int> pool)
         {
-            var lease = PooledArray<int>.Rent(4, pool);
+            var lease = pool.New(4);
             lease.Span.Fill(1);
         }
         """)]
     [InlineData("PAT008", """
-        static int Discarded(ArrayPool<int> pool) => PooledArray<int>.Rent(4, pool).Length;
+        static int Discarded(ArrayPool<int> pool) => pool.New(4).Length;
         """)]
     [InlineData("PAT002", """
         static void UseAfterReturn(ArrayPool<int> pool)
         {
-            var lease = PooledArray<int>.Rent(4, pool);
+            var lease = pool.New(4);
             lease.Dispose();
             lease.Span.Fill(1);
         }
@@ -175,7 +164,7 @@ public class OwnershipRulesTests
     [InlineData("PAT004", """
         static void ReturnedTwice(ArrayPool<int> pool)
         {
-            var lease = PooledArray<int>.Rent(4, pool);
+            var lease = pool.New(4);
             lease.Dispose();
             lease.Dispose();
         }
@@ -183,7 +172,7 @@ public class OwnershipRulesTests
     [InlineData("PAT010", """
         static void Copied(ArrayPool<int> pool)
         {
-            using var lease = PooledArray<int>.Rent(4, pool);
+            using var lease = pool.New(4);
             var copy = lease;
         }
         """)]
@@ -194,21 +183,21 @@ public class OwnershipRulesTests
             arena.New<long>() = 1;
         }
         """)]
-    // An array outlives the local pool it came from: PooledArray<T>.Rent is [return: AllocatedFrom(nameof(pool))].
+    // An array outlives the local pool it came from: pool.New(n) is [return: AllocatedFrom(nameof(pool))].
     [InlineData("PAT025", """
-        static PooledArray<int> Escapes()
+        static RentedArray<int> Escapes()
         {
             var pool = ArrayPool<int>.Shared.WithLimit(4);
-            return PooledArray<int>.Rent(4, pool);
+            return pool.New(4);
         }
         """)]
     [InlineData("PAT025", """
-        static PooledArray<int> s_kept;
+        static RentedArray<int> s_kept;
 
         static void Stored()
         {
             var pool = ArrayPool<int>.Create(maxArrayLength: 64, maxArraysPerBucket: 4);
-            var lease = PooledArray<int>.Rent(4, pool);
+            var lease = pool.New(4);
             s_kept = lease;
         }
         """)]
@@ -356,7 +345,7 @@ public class OwnershipRulesTests
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "netstandard.dll")
-            .Append(typeof(PooledArray<>).Assembly.Location)
+            .Append(typeof(RentedArray<>).Assembly.Location)
             .Append(typeof(NativeArrayPool<>).Assembly.Location)
             .Append(typeof(OwnedAttribute).Assembly.Location)
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));

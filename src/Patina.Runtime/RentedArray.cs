@@ -7,15 +7,11 @@ using System.Runtime.InteropServices;
 namespace Patina.Runtime;
 
 /// <summary>
-/// An owned array of exactly <see cref="Length"/> elements that gives its memory back when disposed, wherever it came
-/// from and wherever it has been moved to:
-/// <list type="bullet">
-///   <item><see cref="Rent"/>: rented from an <see cref="ArrayPool{T}"/> (<see cref="ArrayPool{T}.Shared"/> unless you pass
-///   one), the one-line form of rent/try/finally/return (<c>using var array = PooledArray&lt;byte&gt;.Rent(size);</c>), and
-///   returned to that pool. A pool with a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) bounds how many are out;
-///   <see cref="TryRent"/> handles reaching it;</item>
-///   <item><see cref="Allocate"/>: an ordinary GC array, which disposing simply lets go of: the one case that isn't pooled.</item>
-/// </list>
+/// An owned array of exactly <see cref="Length"/> elements, rented from an <see cref="ArrayPool{T}"/>, that goes back to
+/// that pool when disposed, wherever it has been moved to. Get one from the pool:
+/// <c>using var array = ArrayPool&lt;byte&gt;.Shared.New(size);</c> (<see cref="ArrayPoolExtensions.New{T}"/>), the one-line
+/// form of rent/try/finally/return. A pool with a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) bounds how many
+/// are out; <see cref="ArrayPoolExtensions.TryNew{T}"/> handles reaching it.
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
 /// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). The elements start zeroed.
 /// When <typeparamref name="T"/> is disposable the array owns its elements too: disposing it disposes each one first.
@@ -34,7 +30,7 @@ namespace Patina.Runtime;
 /// </para>
 /// <para>
 /// <b>Owned elements.</b> When <typeparamref name="T"/> implements <see cref="IDisposable"/>, <see cref="Dispose"/> drops
-/// every element, in index order, before giving the memory back: what Keen# lowers a <c>T[]</c> of owned values to.
+/// every element, in index order, before giving the memory back.
 /// Elements are taken out of their slots and disposed without boxing in optimized code (a Release build of this library,
 /// NativeAOT; a Debug build boxes a struct element); an empty element (<see langword="null"/>, or a
 /// <see langword="default"/> struct) drops nothing. Overwriting an element should drop the old value:
@@ -52,7 +48,7 @@ namespace Patina.Runtime;
 /// The element type. <see cref="MoveSafeAttribute"/>: the array only moves its elements, so it may hold owned ones.
 /// </typeparam>
 [Owned]
-public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
+public struct RentedArray<[MoveSafe] T> : IMemoryOwner<T>
 {
     // Whether the buffer owns its elements: decided once per T, and a constant the JIT folds for a struct T.
     private static readonly bool s_ownsElements = typeof(IDisposable).IsAssignableFrom(typeof(T));
@@ -60,13 +56,13 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     [Owns]
     private T[]? _array;
 
-    // The pool the array goes back to; null for a GC array (Allocate, or an empty rental).
+    // The pool the array goes back to; null for an empty one (length 0 rents nothing).
     private ArrayPool<T>? _pool;
 
     private int _length;
     private bool _clearOnReturn;
 
-    private PooledArray([Owns] T[] array, int length, ArrayPool<T>? pool, bool clearOnReturn)
+    private RentedArray([Owns] T[] array, int length, ArrayPool<T>? pool, bool clearOnReturn)
     {
         _array = array;
         _length = length;
@@ -74,54 +70,33 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
         _clearOnReturn = clearOnReturn;
     }
 
-    /// <summary>
-    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> (<see cref="ArrayPool{T}.Shared"/>
-    /// when null), remembers the pool, and returns the array to it on <see cref="Dispose"/>. <see cref="Length"/> is
-    /// exactly <paramref name="length"/>, though the rented array may be longer. Zero rents nothing.
-    /// </summary>
-    /// <param name="length">The number of elements.</param>
-    /// <param name="pool">The pool to rent from and return to: a pool of your own (<c>ArrayPool&lt;T&gt;.Create(...)</c>,
-    /// or one with a limit, <c>ArrayPool&lt;T&gt;.Shared.WithLimit(n)</c>), or null for the shared pool.</param>
-    /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Types with references are always cleared.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    /// <exception cref="InvalidOperationException"><paramref name="pool"/> has a limit and that many arrays are out; use <see cref="TryRent"/> to handle that.</exception>
-    // AllocatedFrom(pool): Patina reports the array outliving a pool this method created (PAT025). The shared pool lives forever.
-    [return: AllocatedFrom(nameof(pool))]
-    public static PooledArray<T> Rent(int length, ArrayPool<T>? pool = null, bool clearOnReturn = false)
+    /// <summary>What <see cref="ArrayPoolExtensions.New{T}"/> calls: <paramref name="length"/> zeroed elements from <paramref name="pool"/>.</summary>
+    internal static RentedArray<T> Rent(ArrayPool<T> pool, int length, bool clearOnReturn)
     {
+        ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            return new PooledArray<T>([], 0, pool: null, clearOnReturn: false);
+            return new RentedArray<T>([], 0, pool: null, clearOnReturn: false);
         }
 
-        pool ??= ArrayPool<T>.Shared;
         var array = Rental<T>.Rent(length, pool);
         array.AsSpan(0, length).Clear();
-        return new PooledArray<T>(array, length, pool, clearOnReturn);
+        return new RentedArray<T>(array, length, pool, clearOnReturn);
     }
 
-    /// <summary>
-    /// Rents <paramref name="length"/> zeroed elements from <paramref name="pool"/> as <see cref="Rent"/> does, or returns
-    /// false when the pool is at its limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>). A pool without a limit always
-    /// succeeds.
-    /// </summary>
-    /// <param name="length">The number of elements.</param>
-    /// <param name="pool">The pool to rent from and return to.</param>
-    /// <param name="array">The rented array, which the caller owns when this returns true.</param>
-    /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets).</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static bool TryRent(int length, ArrayPool<T> pool, [OwnsWhen(true)] out PooledArray<T> array, bool clearOnReturn = false)
+    /// <summary>What <see cref="ArrayPoolExtensions.TryNew{T}"/> calls: <see cref="Rent"/>, or false at a limited pool's limit.</summary>
+    internal static bool TryRent(ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(length);
         ArgumentNullException.ThrowIfNull(pool);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            array = new PooledArray<T>([], 0, pool: null, clearOnReturn: false);
+            array = new RentedArray<T>([], 0, pool: null, clearOnReturn: false);
             return true;
         }
 
-        if (!pool.TryRent(length, out var rented))
+        if (!pool.TryRentArray(length, out var rented))
         {
             array = default;
             return false;
@@ -133,20 +108,8 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
         }
 
         rented.AsSpan(0, length).Clear();
-        array = new PooledArray<T>(rented, length, pool, clearOnReturn);
+        array = new RentedArray<T>(rented, length, pool, clearOnReturn);
         return true;
-    }
-
-    /// <summary>
-    /// A new GC array of <paramref name="length"/> zeroed elements, exactly like <c>new T[length]</c>: what Keen#'s
-    /// <c>new T[n]</c> lowers to when no allocator serves <c>T[]</c>. Disposing it lets go of the array and the GC
-    /// reclaims it.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static PooledArray<T> Allocate(int length)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new PooledArray<T>(length == 0 ? [] : new T[length], length, pool: null, clearOnReturn: false);
     }
 
     /// <summary>Whether the array holds memory (false for a default or disposed array).</summary>
@@ -238,13 +201,13 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
-    /// Moves this PooledArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// Moves this RentedArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
     /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
     /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
     [return: Moved]
-    public PooledArray<T> Move()
+    public RentedArray<T> Move()
     {
         var moved = this;
         this = default;
@@ -253,7 +216,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 
     /// <summary>
     /// Drops the elements when <typeparamref name="T"/> is disposable, in index order, then gives the memory back: a
-    /// rental to the pool it came from, and a GC array to the GC. Empties this array; safe to call twice on the same value.
+    /// rental to the pool it came from. Empties this array; safe to call twice on the same value.
     /// </summary>
     /// <exception cref="InvalidOperationException">Debug guards are on, and the array was already returned through a copy of this one.</exception>
     public void Dispose()
@@ -285,7 +248,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
             }
             else
             {
-                Own.Forget(array); // a GC array: the GC reclaims it
+                Own.Forget(array); // the empty array of a zero-length rental: nothing to return
             }
         }
     }
@@ -324,11 +287,11 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     [DoesNotReturn]
     private static void ThrowOwnsElements()
         => throw new NotSupportedException(
-            $"A PooledArray<{typeof(T).Name}> owns its elements, so it lends them only as a Span: a Memory<T> or an array kept past Dispose would let them be copied.");
+            $"A RentedArray<{typeof(T).Name}> owns its elements, so it lends them only as a Span: a Memory<T> or an array kept past Dispose would let them be copied.");
 
     [DoesNotReturn]
     private static void ThrowIndexOutOfRange() => throw new IndexOutOfRangeException();
 
     [DoesNotReturn]
-    private static void ThrowNotAllocated() => throw new InvalidOperationException("The buffer holds no memory.");
+    private static void ThrowNotAllocated() => throw new InvalidOperationException("The array holds no memory.");
 }

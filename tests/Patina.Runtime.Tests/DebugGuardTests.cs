@@ -83,13 +83,19 @@ public class DebugGuardTests
         }
     }
 
+    /// <summary><c>pool.New(length)</c> on the guarded copy, boxed.</summary>
+    private static object NewFrom(ArrayPool<byte> pool, int length)
+        => s_guarded.Value.GetType("Patina.Runtime.ArrayPoolExtensions", throwOnError: true)!
+            .GetMethod("New")!.MakeGenericMethod(typeof(byte))
+            .Invoke(null, new object?[] { pool, length, false })!;
+
     [Fact]
     public void Returned_Arrays_Are_Poisoned()
     {
         // A pool of its own, so the poisoned array isn't handed to anyone else before it is checked.
-        var leaseType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var leaseType = s_guarded.Value.GetType("Patina.Runtime.RentedArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
         var pool = ArrayPool<byte>.Create(maxArrayLength: 16, maxArraysPerBucket: 1);
-        var lease = leaseType.GetMethod("Rent")!.Invoke(null, new object?[] { 4, pool, false })!;
+        var lease = NewFrom(pool, 4);
         var memory = (Memory<byte>)leaseType.GetProperty("Memory")!.GetValue(lease)!;
         leaseType.GetMethod("Dispose")!.Invoke(lease, null);
         Assert.All(memory.ToArray(), value => Assert.Equal(DebugGuards.PoisonByte, value));
@@ -99,8 +105,8 @@ public class DebugGuardTests
     public void A_Copy_Of_A_Rented_Buffer_Returning_It_Again_Throws()
     {
         // Boxed through reflection: each box is a copy of the buffer, as 'var copy = buffer;' would make.
-        var bufferType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
-        var original = bufferType.GetMethod("Rent")!.Invoke(null, new object?[] { 6007, null, false })!;
+        var bufferType = s_guarded.Value.GetType("Patina.Runtime.RentedArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var original = NewFrom(ArrayPool<byte>.Shared, 6007);
         var copy = Activator.CreateInstance(bufferType)!;
         foreach (var field in bufferType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
         {

@@ -7,15 +7,15 @@ using System.Reflection;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// The array-like surface of <see cref="PooledArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
-/// <see cref="PooledArray{T}.Rent"/> from a pool, what <c>new(pool) T[n]</c> calls (rule 8).
+/// The array-like surface of <see cref="RentedArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
+/// <see cref="RentedArray{T}.Rent"/> from a pool, what <c>new(pool) T[n]</c> calls (rule 8).
 /// </summary>
 public class ArrayLikeTests
 {
     [Fact]
     public void New_Gives_A_GC_Array_Of_Zeroed_Elements_Of_The_Requested_Length()
     {
-        using var array = PooledArray<int>.Allocate(10);
+        using var array = ArrayPool<int>.Shared.New(10);
         Assert.True(array.IsAllocated);
         Assert.Equal(10, array.Length);
         Assert.Equal(10, array.Span.Length);
@@ -26,7 +26,7 @@ public class ArrayLikeTests
     [Fact]
     public void Reads_Like_An_Array()
     {
-        using var array = PooledArray<int>.Allocate(5);
+        using var array = ArrayPool<int>.Shared.New(5);
         for (var i = 0; i < array.Length; i++)
         {
             array[i] = i * 10;
@@ -58,7 +58,7 @@ public class ArrayLikeTests
     public void Indexing_Past_The_Length_Throws_Even_When_The_Pool_Buffer_Is_Longer()
     {
         var pool = ArrayPool<byte>.Shared.WithLimit(1);
-        var array = PooledArray<byte>.Rent(3, pool); // the rented array holds 16
+        var array = pool.New(3); // the rented array holds 16
         try
         {
             var threw = false;
@@ -82,18 +82,18 @@ public class ArrayLikeTests
     [Fact]
     public void Dispose_Empties_The_Array_And_Is_Safe_Twice()
     {
-        var array = PooledArray<int>.Allocate(4);
+        var array = ArrayPool<int>.Shared.New(4);
         array.Dispose();
         Assert.False(array.IsAllocated);
         Assert.Equal(0, array.Length);
         array.Dispose();
-        Assert.False(default(PooledArray<int>).IsAllocated);
+        Assert.False(default(RentedArray<int>).IsAllocated);
     }
 
     [Fact]
     public void Is_An_IMemoryOwner()
     {
-        IMemoryOwner<char> owner = PooledArray<char>.Allocate(3);
+        IMemoryOwner<char> owner = ArrayPool<char>.Shared.New(3);
         using (owner)
         {
             owner.Memory.Span[0] = 'k';
@@ -106,12 +106,12 @@ public class ArrayLikeTests
     public void Rent_From_A_Pool_Hands_Out_That_Many_Elements()
     {
         var pool = ArrayPool<int>.Shared.WithLimit(2);
-        using var lease = PooledArray<int>.Rent(5, pool);
+        using var lease = pool.New(5);
         Assert.Equal(5, lease.Length);
         Assert.Equal(5, lease.Span.Length);
         Assert.Equal(1, Limits.Rented(pool));
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => PooledArray<int>.Rent(-1, pool));
+        Assert.Throws<ArgumentOutOfRangeException>(() => pool.New(-1));
         Assert.Equal(1, Limits.Rented(pool));
     }
 
@@ -119,22 +119,22 @@ public class ArrayLikeTests
     public void A_Pool_Backed_Array_Returns_Its_Buffer_To_The_Pool()
     {
         var pool = ArrayPool<int>.Shared.WithLimit(1);
-        var array = PooledArray<int>.Rent(6, pool);
+        var array = pool.New(6);
         Assert.Equal(1, Limits.Rented(pool));
         Assert.Equal(6, array.Length);
         array.Span.Fill(3);
         array.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
 
-        using var again = PooledArray<int>.Rent(8, pool);
+        using var again = pool.New(8);
         Assert.All(again.Span.ToArray(), value => Assert.Equal(0, value));
     }
 
     [Fact]
-    public void A_PooledArray_Of_Disposables_Drops_Every_Element_Then_Returns_Its_Memory()
+    public void A_RentedArray_Of_Disposables_Drops_Every_Element_Then_Returns_Its_Memory()
     {
         var log = new List<string>();
-        var array = PooledArray<Probe>.Allocate(3);
+        var array = ArrayPool<Probe>.Shared.New(3);
         array[0] = new Probe(log, "a");
         array[2] = new Probe(log, "c");
         array.Dispose();
@@ -146,14 +146,14 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_PooledArray_Of_Owned_Structs_Drops_Them_Without_Boxing()
+    public void A_RentedArray_Of_Owned_Structs_Drops_Them_Without_Boxing()
     {
         var pool = ArrayPool<byte>.Shared.WithLimit(3);
         for (var round = 0; round < 3; round++)
         {
-            var array = PooledArray<PooledArray<byte>>.Allocate(2);
-            array[0] = PooledArray<byte>.Rent(4, pool);
-            array[1] = PooledArray<byte>.Rent(4, pool);
+            var array = ArrayPool<RentedArray<byte>>.Shared.New(2);
+            array[0] = pool.New(4);
+            array[1] = pool.New(4);
             Assert.Equal(2, Limits.Rented(pool));
             var before = GC.GetAllocatedBytesForCurrentThread();
             array.Dispose();
@@ -169,9 +169,9 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_PooledArray_Of_Disposables_Lends_Its_Elements_Only_As_A_Span()
+    public void A_RentedArray_Of_Disposables_Lends_Its_Elements_Only_As_A_Span()
     {
-        using var array = PooledArray<Probe>.Allocate(2);
+        using var array = ArrayPool<Probe>.Shared.New(2);
         Assert.Equal(2, array.Span.Length);
         Assert.Throws<NotSupportedException>(() => array.Memory);
         Assert.Throws<NotSupportedException>(() => array.Segment);
@@ -179,11 +179,11 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_PooledArray_Of_Disposables_Can_Come_From_A_Pool()
+    public void A_RentedArray_Of_Disposables_Can_Come_From_A_Pool()
     {
         var log = new List<string>();
         var pool = ArrayPool<Probe>.Shared.WithLimit(1);
-        var array = PooledArray<Probe>.Rent(2, pool);
+        var array = pool.New(2);
         array[1] = new Probe(log, "b");
         Assert.Equal(2, array.Length);
         Assert.Equal(1, Limits.Rented(pool));
@@ -193,17 +193,17 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_PooledArray_Gives_Its_Memory_Back_Even_When_An_Element_Throws()
+    public void A_RentedArray_Gives_Its_Memory_Back_Even_When_An_Element_Throws()
     {
         var pool = ArrayPool<Thrower>.Shared.WithLimit(1);
-        var array = PooledArray<Thrower>.Rent(2, pool);
+        var array = pool.New(2);
         array[0] = new Thrower();
         Assert.Throws<InvalidOperationException>(() => array.Dispose());
         Assert.Equal(0, Limits.Rented(pool));
     }
 
     private static bool RuntimeIsOptimized
-        => typeof(PooledArray<>).Assembly.GetCustomAttribute<DebuggableAttribute>() is not { IsJITOptimizerDisabled: true };
+        => typeof(RentedArray<>).Assembly.GetCustomAttribute<DebuggableAttribute>() is not { IsJITOptimizerDisabled: true };
 
     private sealed class Thrower : IDisposable
     {

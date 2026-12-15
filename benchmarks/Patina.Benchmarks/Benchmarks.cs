@@ -43,7 +43,7 @@ public class ScratchBenchmarks
     }
 }
 
-/// <summary>Rent/try/finally/return against <see cref="PooledArray{T}"/>, and against a plain allocation.</summary>
+/// <summary>Rent/try/finally/return against <see cref="RentedArray{T}"/>, and against a plain allocation.</summary>
 [MemoryDiagnoser]
 public class RentalBenchmarks
 {
@@ -75,9 +75,9 @@ public class RentalBenchmarks
     }
 
     [Benchmark]
-    public int PooledArray()
+    public int RentedArray()
     {
-        using var buffer = PooledArray<byte>.Rent(Length);
+        using var buffer = ArrayPool<byte>.Shared.New(Length);
         var span = buffer.Span;
         span.Fill(1);
         return span[^1];

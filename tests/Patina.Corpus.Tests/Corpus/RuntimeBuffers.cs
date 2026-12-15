@@ -1,6 +1,7 @@
 // Patina.Runtime's pooled buffers used the way the docs recommend: scratch space, rentals across await, owned
 // fields with generated Dispose, hand-offs to [Owns] parameters, and lists built from collection expressions.
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -74,7 +75,7 @@ internal static class Rentals
 {
     public static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
     {
-        using var buffer = PooledArray<byte>.Rent(81920);
+        using var buffer = ArrayPool<byte>.Shared.New(81920);
         long total = 0;
         int read;
         while ((read = await source.ReadAsync(buffer.Memory, cancellationToken).ConfigureAwait(false)) > 0)
@@ -87,9 +88,9 @@ internal static class Rentals
     }
 
     [return: Owned]
-    public static PooledArray<byte> ReadChunk(Stream stream, int size)
+    public static RentedArray<byte> ReadChunk(Stream stream, int size)
     {
-        var chunk = PooledArray<byte>.Rent(size);
+        var chunk = ArrayPool<byte>.Shared.New(size);
         try
         {
             stream.ReadExactly(chunk.Span);
@@ -107,7 +108,7 @@ internal static class Rentals
 /// <summary>A producer hands chunks to a consumer that owns them from then on.</summary>
 internal sealed class ChunkPipeline
 {
-    private readonly Channel<PooledArray<byte>> _channel = Channel.CreateUnbounded<PooledArray<byte>>();
+    private readonly Channel<RentedArray<byte>> _channel = Channel.CreateUnbounded<RentedArray<byte>>();
 
     public void Produce(Stream stream, int size)
     {
@@ -115,7 +116,7 @@ internal sealed class ChunkPipeline
         Enqueue(chunk);
     }
 
-    private void Enqueue([Owns] PooledArray<byte> chunk)
+    private void Enqueue([Owns] RentedArray<byte> chunk)
     {
         if (!_channel.Writer.TryWrite(Own.Escape(chunk)))
         {
@@ -139,14 +140,14 @@ internal sealed class ChunkPipeline
 [Owned]
 internal sealed partial class LineReader : IDisposable
 {
-    [Owns] private PooledArray<char> _line;
+    [Owns] private RentedArray<char> _line;
     [Owns] private PooledList<int> _breaks;
     private readonly TextReader _reader;
 
     public LineReader(TextReader reader, int maxLine)
     {
         _reader = reader;
-        _line = PooledArray<char>.Rent(maxLine);
+        _line = ArrayPool<char>.Shared.New(maxLine);
         _breaks = new PooledList<int>(16);
     }
 

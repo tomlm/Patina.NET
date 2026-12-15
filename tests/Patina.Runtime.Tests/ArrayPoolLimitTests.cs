@@ -32,33 +32,27 @@ public class ArrayPoolLimitTests
     }
 
     [Fact]
-    public void TryRent_At_The_Limit_Returns_False()
+    public void TryNew_At_The_Limit_Returns_False()
     {
         var pool = ArrayPool<int>.Shared.WithLimit(1);
-        Assert.True(pool.TryRent(8, out var first));
-        Assert.NotNull(first);
-        Assert.True(first!.Length >= 8);
-        Assert.False(pool.TryRent(8, out var none));
-        Assert.Null(none);
+        Assert.True(pool.TryNew(8, out var first));
+        Assert.Equal(8, first.Length);
+        Assert.False(pool.TryNew(8, out var none));
+        Assert.False(none.IsAllocated);
 
-        pool.Return(first);
-        Assert.True(pool.TryRent(8, out var again));
-        pool.Return(again!);
+        first.Dispose();
+        Assert.True(pool.TryNew(8, out var again));
+        again.Dispose();
     }
 
     [Fact]
-    public void TryRent_On_A_Pool_Without_A_Limit_Always_Succeeds()
+    public void TryNew_On_A_Pool_Without_A_Limit_Always_Succeeds()
     {
-        var arrays = new List<int[]>();
-        for (var i = 0; i < 100; i++)
+        using var arrays = ArrayPool<RentedArray<int>>.Shared.New(100);
+        for (var i = 0; i < arrays.Length; i++)
         {
-            Assert.True(ArrayPool<int>.Shared.TryRent(4, out var array));
-            arrays.Add(array!);
-        }
-
-        foreach (var array in arrays)
-        {
-            ArrayPool<int>.Shared.Return(array);
+            Assert.True(ArrayPool<int>.Shared.TryNew(4, out var array));
+            Own.Replace(ref arrays[i], array);
         }
     }
 
@@ -79,7 +73,7 @@ public class ArrayPoolLimitTests
                 go.SignalAndWait();
                 for (var i = 0; i < 20_000; i++)
                 {
-                    if (!pool.TryRent(32, out var array))
+                    if (!pool.TryNew(32, out var array))
                     {
                         Interlocked.Increment(ref refused);
                         continue;
@@ -92,7 +86,7 @@ public class ArrayPoolLimitTests
                     }
 
                     Interlocked.Decrement(ref inUse);
-                    pool.Return(array!);
+                    array.Dispose();
                 }
             }, TaskCreationOptions.LongRunning);
         }
@@ -104,18 +98,18 @@ public class ArrayPoolLimitTests
     }
 
     [Fact]
-    public void A_PooledArray_Goes_Back_To_The_Pool_It_Came_From()
+    public void A_RentedArray_Goes_Back_To_The_Pool_It_Came_From()
     {
         var pool = ArrayPool<byte>.Shared.WithLimit(1);
-        var array = PooledArray<byte>.Rent(10, pool);
+        var array = pool.New(10);
         Assert.Equal(10, array.Length);
         Assert.Equal(1, Limits.Rented(pool));
-        Assert.False(PooledArray<byte>.TryRent(10, pool, out _));
-        Assert.Throws<InvalidOperationException>(() => PooledArray<byte>.Rent(10, pool));
+        Assert.False(pool.TryNew(10, out _));
+        Assert.Throws<InvalidOperationException>(() => pool.New(10));
 
         array.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
-        Assert.True(PooledArray<byte>.TryRent(10, pool, out var again));
+        Assert.True(pool.TryNew(10, out var again));
         Assert.All(again.Span.ToArray(), value => Assert.Equal(0, value));
         again.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
@@ -143,8 +137,8 @@ public class ArrayPoolLimitTests
     {
         var pool = ArrayPool<int>.Shared.WithLimit(4);
         Assert.Equal(0, pool.RentedCount());
-        using var a = PooledArray<int>.Rent(8, pool);
-        using var b = PooledArray<int>.Rent(8, pool);
+        using var a = pool.New(8);
+        using var b = pool.New(8);
         Assert.Equal(2, pool.RentedCount());
         Assert.Throws<NotSupportedException>(() => ArrayPool<int>.Shared.RentedCount());
     }

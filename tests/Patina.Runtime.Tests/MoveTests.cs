@@ -16,9 +16,9 @@ public partial class MoveTests
     public void A_Using_Variable_Releases_Its_Buffer_Exactly_Once(bool move)
     {
         var pool = ArrayPool<byte>.Shared.WithLimit(2);
-        var kept = default(PooledArray<byte>);
+        var kept = default(RentedArray<byte>);
         {
-            using var buffer = PooledArray<byte>.Rent(16, pool);
+            using var buffer = pool.New(16);
             buffer[0] = 7;
             if (move)
             {
@@ -44,7 +44,7 @@ public partial class MoveTests
     [Fact]
     public void A_Rented_Buffer_Moves()
     {
-        using var buffer = PooledArray<int>.Rent(4);
+        using var buffer = ArrayPool<int>.Shared.New(4);
         buffer[3] = 42;
         using var moved = buffer.Move();
         Assert.False(buffer.IsAllocated);
@@ -53,11 +53,11 @@ public partial class MoveTests
     }
 
     [Fact]
-    public void A_PooledArray_Of_Disposables_Drops_Its_Elements_Once()
+    public void A_RentedArray_Of_Disposables_Drops_Its_Elements_Once()
     {
         var drops = 0;
         {
-            using var outer = PooledArray<Counter>.Allocate(2);
+            using var outer = ArrayPool<Counter>.Shared.New(2);
             outer[0] = new Counter(() => drops++);
             outer[1] = new Counter(() => drops++);
             using var moved = outer.Move();
@@ -111,7 +111,7 @@ public partial class MoveTests
         var pool = ArrayPool<byte>.Shared.WithLimit(2);
         var kept = default(Frame);
         {
-            using var frame = new Frame(PooledArray<byte>.Rent(8, pool));
+            using var frame = new Frame(pool.New(8));
             if (move)
             {
                 kept = frame.Move();
@@ -127,9 +127,9 @@ public partial class MoveTests
     [Owned]
     private partial struct Frame : IDisposable
     {
-        [Owns] private PooledArray<byte> _data;
+        [Owns] private RentedArray<byte> _data;
 
-        public Frame([Owns] PooledArray<byte> data) => _data = data;
+        public Frame([Owns] RentedArray<byte> data) => _data = data;
     }
 
     private sealed class Counter(Action? onDispose) : IDisposable, IRecyclable<Counter>
