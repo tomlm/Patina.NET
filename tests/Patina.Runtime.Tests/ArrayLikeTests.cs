@@ -1,11 +1,13 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
 
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// The array-like surface of <see cref="Buffer{T}"/> and <see cref="DisposingArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
+/// The array-like surface of <see cref="Buffer{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
 /// <see cref="BufferPool{T}.New(int)"/>, what <c>new T[n]</c> calls when a pool serves <c>T[]</c> (rule 8).
 /// </summary>
 public class ArrayLikeTests
@@ -139,10 +141,10 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_Disposing_Array_Drops_Every_Element_Then_Returns_Its_Buffer()
+    public void A_Buffer_Of_Disposables_Drops_Every_Element_Then_Returns_Its_Memory()
     {
         var log = new List<string>();
-        var array = DisposingArray<Probe>.Allocate(3);
+        var array = Buffer<Probe>.Allocate(3);
         array[0] = new Probe(log, "a");
         array[2] = new Probe(log, "c");
         array.Dispose();
@@ -154,29 +156,68 @@ public class ArrayLikeTests
     }
 
     [Fact]
-    public void A_Disposing_Array_Of_Structs_Drops_Them_Without_Boxing()
+    public void A_Buffer_Of_Owned_Structs_Drops_Them_Without_Boxing()
     {
         using var pool = new BufferPool<byte>(capacity: 3, slotLength: 4);
-        var array = DisposingArray<Buffer<byte>>.Allocate(2);
-        array[0] = pool.New();
-        array[1] = pool.New();
-        Assert.Equal(2, pool.InUse);
-        array.Dispose();
-        Assert.Equal(0, pool.InUse);
+        for (var round = 0; round < 3; round++)
+        {
+            var array = Buffer<Buffer<byte>>.Allocate(2);
+            array[0] = pool.New();
+            array[1] = pool.New();
+            Assert.Equal(2, pool.InUse);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            array.Dispose();
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(0, pool.InUse);
+
+            // The JIT removes the box when it optimizes Patina.Runtime, as in a Release build; a Debug build boxes.
+            if (RuntimeIsOptimized)
+            {
+                Assert.Equal(0, allocated);
+            }
+        }
     }
 
     [Fact]
-    public void A_Disposing_Array_Can_Come_From_A_Pool()
+    public void A_Buffer_Of_Disposables_Lends_Its_Elements_Only_As_A_Span()
+    {
+        using var array = Buffer<Probe>.Allocate(2);
+        Assert.Equal(2, array.Span.Length);
+        Assert.Throws<NotSupportedException>(() => array.Memory);
+        Assert.Throws<NotSupportedException>(() => array.Segment);
+        Assert.Throws<NotSupportedException>(() => ((IMemoryOwner<Probe>)array).Memory);
+    }
+
+    [Fact]
+    public void A_Buffer_Of_Disposables_Can_Come_From_A_Pool()
     {
         var log = new List<string>();
         using var pool = new BufferPool<Probe>(capacity: 1, slotLength: 4);
-        var array = new DisposingArray<Probe>(pool.New(2));
+        var array = pool.New(2);
         array[1] = new Probe(log, "b");
         Assert.Equal(2, array.Length);
         Assert.Equal(1, pool.InUse);
         array.Dispose();
         Assert.Equal(["drop b"], log);
         Assert.Equal(0, pool.InUse);
+    }
+
+    [Fact]
+    public void A_Buffer_Gives_Its_Memory_Back_Even_When_An_Element_Throws()
+    {
+        using var pool = new BufferPool<Thrower>(capacity: 1, slotLength: 2);
+        var array = pool.New(2);
+        array[0] = new Thrower();
+        Assert.Throws<InvalidOperationException>(() => array.Dispose());
+        Assert.Equal(0, pool.InUse);
+    }
+
+    private static bool RuntimeIsOptimized
+        => typeof(Buffer<>).Assembly.GetCustomAttribute<DebuggableAttribute>() is not { IsJITOptimizerDisabled: true };
+
+    private sealed class Thrower : IDisposable
+    {
+        public void Dispose() => throw new InvalidOperationException("drop failed");
     }
 
     private sealed class Probe(List<string> log, string name) : IDisposable

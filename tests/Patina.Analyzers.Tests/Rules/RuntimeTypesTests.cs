@@ -550,4 +550,21 @@ public class RuntimeTypesTests
 
         static void Forward(PooledList<int> borrowed) => Grow({|PAT024:borrowed|});
         """));
+    [Fact]
+    public Task Buffer_Of_Owned_Elements_Lends_Them_By_Reference() => VerifyAnalyzerAsync(Code.Members("""
+        static void Owns(int n)
+        {
+            using var rows = Buffer<Buffer<byte>>.Allocate(n);
+            Own.Replace(ref rows[0], Buffer<byte>.Rent(16));
+            ref var row = ref rows[0];
+            row.Span.Clear();
+            foreach (ref var each in rows.Span) each.Span.Clear();
+        }
+
+        static void LendsAsMemory(Buffer<Buffer<byte>> rows)
+        {
+            {|PAT026:Memory<Buffer<byte>>|} memory = rows.Memory;
+            {|PAT026:IMemoryOwner<Buffer<byte>>|} owner = rows;
+        }
+        """));
 }

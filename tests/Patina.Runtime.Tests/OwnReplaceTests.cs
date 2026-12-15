@@ -58,7 +58,7 @@ public class OwnReplaceTests
     public void Array_Elements_Can_Be_Replaced()
     {
         var log = new List<string>();
-        using var items = DisposingArray<Probe>.Allocate(2);
+        using var items = Buffer<Probe>.Allocate(2);
         Own.Replace(ref items[0], new Probe(log, "a", null));
         Own.Replace(ref items[0], new Probe(log, "b", null));
         Assert.Equal(["drop a"], log);

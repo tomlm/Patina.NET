@@ -224,7 +224,7 @@ public struct BufferPool<T> : IBufferPool<T>, IDisposable
 /// A pool's bookkeeping: the private <see cref="ArrayPool{T}"/>, a stack of free slot numbers, and a return count per
 /// slot that catches a double return however it happens.
 /// </summary>
-internal sealed class PoolState<T>
+internal sealed class PoolState<[MoveSafe] T>
 {
     private readonly ArrayPool<T> _arrays;
     private readonly int[] _freeStack;

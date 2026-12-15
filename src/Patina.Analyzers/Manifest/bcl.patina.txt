@@ -75,6 +75,11 @@ T:System.Threading.Channels.ChannelReader`1 movesafe=true
 T:System.Threading.Channels.ChannelWriter`1 movesafe=true
 M:System.Threading.Channels.Channel.CreateUnbounded``1 movesafe=true
 M:System.Threading.Channels.Channel.CreateBounded``1 movesafe=true
+# Arrays handed out and taken back, views and references into an array: no element is ever read out of it.
+T:System.Buffers.ArrayPool`1 movesafe=true
+M:System.MemoryExtensions.AsSpan``1 movesafe=true
+M:System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference``1 movesafe=true
+M:System.Runtime.CompilerServices.Unsafe.Add``1 movesafe=true
 
 # ---------------------------------------------------------------------------
 # Borrowed parameters: used only during the call, never kept. An arena object (PAT032) may be passed to them, and a

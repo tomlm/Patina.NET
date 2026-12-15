@@ -4,8 +4,8 @@
 
 # Patina.Runtime
 
-**Allocation without the GC churn, checked at compile time.** A small allocation library (buffers, pools, arenas and
-owned arrays) that replaces the stackalloc-or-rent and rent/try/finally/return idioms and the hand-rolled object pool,
+**Allocation without the GC churn, checked at compile time.** A small allocation library (buffers, pools and arenas)
+that replaces the stackalloc-or-rent and rent/try/finally/return idioms and the hand-rolled object pool,
 designed to be checked by the [Patina](https://github.com/tomlm/Patina.NET) ownership analyzer. Its native-memory
 counterpart is [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native).
 
@@ -56,21 +56,20 @@ common ways to get pooled memory wrong are caught before they ship.
 | Type              | What it is                                                   |
 | ----------------- | ------------------------------------------------------------ |
 | `ValueBuffer<T>`  | A `ref struct` of exactly `Length` elements. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`. `Span` cannot be returned or stored: the compiler refuses. |
-| `Buffer<T>`       | An owned buffer of exactly `Length` zeroed elements that reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`) and gives its memory back on `Dispose`, wherever it came from: `Buffer<T>.Rent(n)` (an `ArrayPool<T>.Shared` rental), `pool.New(n)` (a slot of a `BufferPool<T>`), or `Buffer<T>.Allocate(n)` (a plain GC array). `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. |
+| `Buffer<T>`       | An owned buffer of exactly `Length` zeroed elements that reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`) and gives its memory back on `Dispose`, wherever it came from: `Buffer<T>.Rent(n)` (an `ArrayPool<T>.Shared` rental), `pool.New(n)` (a slot of a `BufferPool<T>`), or `Buffer<T>.Allocate(n)` (a plain GC array). `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
 | `PooledList<T>`   | A growable list over pooled arrays. Growing rents a larger array and returns the old one. Supports collection expressions. |
 
 `ValueBuffer<T>`, `Buffer<T>.Rent` and `PooledList<T>` take `clearOnReturn: true` to clear elements before they
 go back to the pool (for secrets); rentals of types with references are always cleared, so the pool doesn't keep
 objects alive.
 
-**Pools, arenas and owned arrays**
+**Pools and arenas**
 
 | Type                | What it is                                                   |
 | ------------------- | ------------------------------------------------------------ |
 | `BufferPool<T>`     | A bounded pool of fixed-length buffers over a private `ArrayPool<T>`: `pool.New()` / `pool.New(n)` hand out `Buffer<T>` leases. After warm-up, taking and returning makes no GC allocations, and a copy returning a buffer twice always throws. |
 | `InstancePool<T>`   | A pool of objects of one class (`[Recyclable]`, or `IRecyclable<T>` by hand), each individually owned and returned when its owner drops it: `pool.New(args)` runs the constructor. `InstancePool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `Arena`             | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class, `NewObject<T>()` underneath), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
-| `DisposingArray<T>` | An owned array of owned values: a `Buffer<T>` that disposes its elements, in order, before giving its memory back. |
 
 Generic code can take any backing through the allocator interfaces, `IArena`, `IBufferPool<T>` (with `BufferPoolToken`) and
 `IInstancePool<T>`, which Patina.Runtime.Native's `NativeArena` and `NativeBufferPool<T>` implement too:

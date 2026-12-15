@@ -17,6 +17,7 @@ namespace Patina.Runtime;
 /// </list>
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
 /// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). The elements start zeroed.
+/// When <typeparamref name="T"/> is disposable the buffer owns its elements too: disposing it disposes each one first.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,15 +32,31 @@ namespace Patina.Runtime;
 /// one escape a buffer that is disposed here is PAT021. A buffer from a pool must not outlive the pool (PAT025).
 /// </para>
 /// <para>
+/// <b>Owned elements.</b> When <typeparamref name="T"/> implements <see cref="IDisposable"/>, <see cref="Dispose"/> drops
+/// every element, in index order, before giving the memory back: what Keen# lowers a <c>T[]</c> of owned values to.
+/// Elements are taken out of their slots and disposed without boxing in optimized code (a Release build of this library,
+/// NativeAOT; a Debug build boxes a struct element); an empty element (<see langword="null"/>, or a
+/// <see langword="default"/> struct) drops nothing. Overwriting an element should drop the old value:
+/// <c>Own.Replace(ref b[i], value)</c>. The choice is made once per <typeparamref name="T"/>, so a buffer of plain data
+/// pays nothing for it. Such a buffer lends its elements only as a <see cref="Span"/> (which can't outlive the call that
+/// borrows it): <see cref="Memory"/> and <see cref="Segment"/> throw, since a <see cref="Memory{T}"/> or an array kept
+/// past <see cref="Dispose"/> would let owned values be copied out after they are dropped.
+/// </para>
+/// <para>
 /// <b>Double returns.</b> A pool's buffer carries its slot and the slot's return count, so a copy returning it again
 /// throws, always, at the cost of two integer reads and a write. A rented buffer is checked when
 /// <see cref="DebugGuards"/> are on.
 /// </para>
 /// </remarks>
-/// <typeparam name="T">The element type.</typeparam>
+/// <typeparam name="T">
+/// The element type. <see cref="MoveSafeAttribute"/>: the buffer only moves its elements, so it may hold owned ones.
+/// </typeparam>
 [Owned]
-public struct Buffer<T> : IMemoryOwner<T>
+public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
 {
+    // Whether the buffer owns its elements: decided once per T, and a constant the JIT folds for a struct T.
+    private static readonly bool s_ownsElements = typeof(IDisposable).IsAssignableFrom(typeof(T));
+
     [Owns]
     private T[]? _array;
 
@@ -84,7 +101,7 @@ public struct Buffer<T> : IMemoryOwner<T>
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            return new Buffer<T>(Array.Empty<T>(), 0, Source.Heap, clearOnReturn: false);
+            return new Buffer<T>([], 0, Source.Heap, clearOnReturn: false);
         }
 
         var array = Rental<T>.Rent(length);
@@ -101,7 +118,7 @@ public struct Buffer<T> : IMemoryOwner<T>
     public static Buffer<T> Allocate(int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new Buffer<T>(length == 0 ? Array.Empty<T>() : new T[length], length, Source.Heap, clearOnReturn: false);
+        return new Buffer<T>(length == 0 ? [] : new T[length], length, Source.Heap, clearOnReturn: false);
     }
 
     /// <summary>Whether the buffer holds memory (false for a default or disposed buffer).</summary>
@@ -116,14 +133,35 @@ public struct Buffer<T> : IMemoryOwner<T>
     /// <summary>The elements, borrowed for as long as the buffer is held.</summary>
     public readonly Span<T> Span => new(_array, 0, _length);
 
+    // Memory<T> and ArraySegment<T> may copy their T (PAT026). They are only handed out for a T the buffer doesn't
+    // own: for a disposable T both throw (ThrowIfOwnsElements), so an owned element is never lent beyond a Span.
+#pragma warning disable PAT026
+
     /// <summary>
     /// The elements as <see cref="Memory{T}"/>, for <see cref="Memory{T}"/>-based APIs (<c>Stream.ReadAsync</c>, sockets,
     /// pipelines) with no wrapper. Borrowed like <see cref="Span"/>: await the operation, then dispose the buffer.
     /// </summary>
-    public readonly Memory<T> Memory => new(_array, 0, _length);
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the buffer owns its elements: use <see cref="Span"/>.</exception>
+    public readonly Memory<T> Memory
+    {
+        get
+        {
+            ThrowIfOwnsElements();
+            return new(_array, 0, _length);
+        }
+    }
 
     /// <summary>The elements, for APIs that take an array, offset and count. Valid until <see cref="Dispose"/>.</summary>
-    public readonly ArraySegment<T> Segment => _array is null ? ArraySegment<T>.Empty : new(_array, 0, _length);
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the buffer owns its elements: use <see cref="Span"/>.</exception>
+    public readonly ArraySegment<T> Segment
+    {
+        get
+        {
+            ThrowIfOwnsElements();
+            return _array is null ? ArraySegment<T>.Empty : new(_array, 0, _length);
+        }
+    }
+#pragma warning restore PAT026
 
     /// <summary>The first element: the value, for a pool of single values.</summary>
     /// <exception cref="InvalidOperationException">The buffer holds no memory.</exception>
@@ -172,8 +210,9 @@ public struct Buffer<T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
-    /// Gives the memory back: a pool's slot to its pool, a rental to <see cref="ArrayPool{T}.Shared"/>, and a GC array to
-    /// the GC. Empties this buffer; safe to call twice on the same value.
+    /// Drops the elements when <typeparamref name="T"/> is disposable, in index order, then gives the memory back: a
+    /// pool's slot to its pool, a rental to <see cref="ArrayPool{T}.Shared"/>, and a GC array to the GC. Empties this
+    /// buffer; safe to call twice on the same value.
     /// </summary>
     /// <exception cref="InvalidOperationException">A pool's buffer was already returned through a copy of this one.</exception>
     public void Dispose()
@@ -191,18 +230,65 @@ public struct Buffer<T> : IMemoryOwner<T>
             return;
         }
 
-        switch (source)
+        try
         {
-            case Source.Pool:
-                pool!.Return(_slot, _generation, array);
-                break;
-            case Source.Shared:
-                Rental<T>.Return(array, length, _clearOnReturn);
-                break;
-            default:
-                break; // a GC array: the GC reclaims it
+            if (s_ownsElements)
+            {
+                DisposeElements(array.AsSpan(0, length));
+            }
+        }
+        finally
+        {
+            // The memory goes back even when an element's Dispose threw.
+            switch (source)
+            {
+                case Source.Pool:
+                    pool!.Return(_slot, _generation, array);
+                    break;
+                case Source.Shared:
+                    Rental<T>.Return(array, length, _clearOnReturn);
+                    break;
+                default:
+                    break; // a GC array: the GC reclaims it
+            }
         }
     }
+
+    /// <summary>
+    /// Takes each element out of its slot and disposes it. Always optimized (unless this library is a Debug build): for a
+    /// struct <typeparamref name="T"/> the JIT knows the exact type, so the interface call is devirtualized and the box
+    /// removed, from the first call on.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void DisposeElements(Span<T> items)
+    {
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            items[i] = default!;
+            if (typeof(T).IsValueType)
+            {
+                ((IDisposable)item!).Dispose();
+            }
+            else
+            {
+                ((IDisposable?)(object?)item)?.Dispose();
+            }
+        }
+    }
+
+    private static void ThrowIfOwnsElements()
+    {
+        if (s_ownsElements)
+        {
+            ThrowOwnsElements();
+        }
+    }
+
+    [DoesNotReturn]
+    private static void ThrowOwnsElements()
+        => throw new NotSupportedException(
+            $"A Buffer<{typeof(T).Name}> owns its elements, so it lends them only as a Span: a Memory<T> or an array kept past Dispose would let them be copied.");
 
     [DoesNotReturn]
     private static void ThrowIndexOutOfRange() => throw new IndexOutOfRangeException();

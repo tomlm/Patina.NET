@@ -350,7 +350,7 @@ using PooledList<int> ids = [1, 2, 3];        // growable, pooled
 | Type | Kind | What it is |
 | --- | --- | --- |
 | `ValueBuffer<T>` | `[Owned] ref struct` | Exactly `Length` elements. Inline storage when `T` holds no references and the size fits in 512 bytes; otherwise rented from `ArrayPool<T>.Shared`. `Span`, `Length`, `Dispose`. |
-| `Buffer<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; `[Owned(AutoDispose = true)]` releases it. |
+| `Buffer<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; `[Owned(AutoDispose = true)]` releases it. When `T` is disposable it owns the elements too, and lends them only as a `Span`. |
 | `PooledList<T>` | `[Owned] struct` | A growable list over rented arrays. Growth returns the old array. `[CollectionBuilder]`, so `using PooledList<int> xs = [1, 2, 3];` works. `Add`, `AddRange`, indexer, `Span`, `Clear`, `RemoveAt`, `ToArray`, `foreach`, `Dispose`. |
 
 All three accept a `clearOnReturn` option: the rental is cleared before it goes back to the pool (always for reference-containing `T`, so the pool does not root objects).
