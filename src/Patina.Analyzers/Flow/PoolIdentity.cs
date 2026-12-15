@@ -34,7 +34,7 @@ internal readonly struct PoolIdentity
             method = overridden;
         }
 
-        // An extension on a pool (pool.TryRent(n, out var a)): the pool is the first argument, and its type the pool type.
+        // An extension on a pool (pool.New(n), pool.TryNew(n, out var a)): the pool is the first argument, and its type the pool type.
         var extension = invocation.Instance is null && method.IsExtensionMethod && invocation.Arguments.Length > 0
                         && method.Parameters[0].Type is INamedTypeSymbol;
         var poolType = extension

@@ -327,6 +327,46 @@ public class RuntimeTypesTests
         """));
 
     [Fact]
+    public Task ArrayPool_New_Is_Judged_Against_A_Local_Pool_Only() => VerifyAnalyzerAsync(Code.Members("""
+        static RentedArray<int> s_kept;
+
+        static RentedArray<int> FromShared() => ArrayPool<int>.Shared.New(8);         // Shared lives forever
+
+        static RentedArray<int> FromCaller(ArrayPool<int> pool) => pool.New(8);       // the caller's pool outlives the call
+
+        static RentedArray<int> Escapes()
+        {
+            var pool = ArrayPool<int>.Shared.WithLimit(4);
+            return {|PAT025:pool.New(8)|};                                            // outlives the pool made here
+        }
+
+        static void Stored()
+        {
+            var pool = ArrayPool<int>.Create(maxArrayLength: 64, maxArraysPerBucket: 4);
+            var array = pool.New(8);
+            s_kept = {|PAT005:{|PAT025:array|}|};                                        // escapes to a static
+        }
+
+        static int Local()
+        {
+            var pool = ArrayPool<int>.Shared.WithLimit(4);
+            using var array = pool.New(8);
+            if (pool.TryNew(8, out var more))
+            {
+                using (more) return array.Length + more.Length;
+            }
+
+            return array.Length;
+        }
+
+        static void Leaks(ArrayPool<int> pool)
+        {
+            var {|PAT001:array|} = pool.New(8);
+            array.Span.Fill(1);
+        }
+        """));
+
+    [Fact]
     public Task RentedArray_Fields() => VerifyAnalyzerAsync(Code.Members("""
         }
 
