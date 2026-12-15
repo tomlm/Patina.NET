@@ -77,11 +77,9 @@ internal sealed class MethodOwnership
         bool invalidatesBorrows = false,
         bool consumesThis = false,
         bool returnsThis = false,
-        bool givesReceiver = false,
         int allocatedFromParameter = -1)
     {
         AllocatedFromParameter = allocatedFromParameter;
-        GivesReceiver = givesReceiver;
         Consuming = consumesThis;
         ReturnsThis = returnsThis;
         AllocatedFromReceiver = allocatedFromReceiver;
@@ -123,13 +121,6 @@ internal sealed class MethodOwnership
     /// </summary>
     public bool Consuming { get; }
 
-    /// <summary>
-    /// The method is a clearing move, <c>[return: Given]</c> on a struct method: <c>x.Give()</c> moves <c>x</c> into
-    /// the result and leaves <c>x</c> default, exactly like <c>Own.Give(ref x)</c>. Unlike <c>Own.Give(ref x)</c> it
-    /// works on a <c>using</c> variable, which C# won't pass by <c>ref</c>. <see cref="Returns"/> is
-    /// <see cref="ReturnOwnership.Owned"/>; where the receiver is a variable, the dataflow decides.
-    /// </summary>
-    public bool GivesReceiver { get; }
 
     /// <summary>
     /// The method is <c>[return: This]</c>: the result is the receiver, owned when the receiver is an owned temporary

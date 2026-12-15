@@ -9,7 +9,7 @@ namespace Patina.Samples;
 /// <summary>
 /// Frames from a pool, some moved into a queue and the rest dropped where they are. A frame is an owned struct whose
 /// Dispose and clearing Give() are generated, so Pump keeps its 'using' and hands an urgent frame on with
-/// frame.Give(): the variable is left empty and the using releases nothing on that path. No try/finally, no flag.
+/// Own.Give(frame): the variable is left empty and the using releases nothing on that path. No try/finally, no flag.
 /// Patina rejects 'var copy = frame;' (PAT010), the copy that makes two structs return one buffer in plain C#.
 /// Compare Original/Router.cs.
 /// </summary>
@@ -45,7 +45,7 @@ public sealed partial class FrameQueue : IDisposable
 
     public Frame Dequeue()
     {
-        var frame = _items[_head].Give();      // the slot is empty afterwards
+        var frame = Own.Give(_items[_head]);      // the slot is empty afterwards
         _head = (_head + 1) % _items.Length;
         _count--;
         return frame;
@@ -82,12 +82,12 @@ public sealed partial class Router : IDisposable
 
             if (frame.Priority >= threshold)
             {
-                _urgent.Enqueue(frame.Give());  // the queue owns it now; 'frame' is empty, so the using releases nothing
+                _urgent.Enqueue(Own.Give(frame));  // the queue owns it now; 'frame' is empty, so the using releases nothing
                 continue;
             }
 
             _logged += CountAtLeast(frame.Data, threshold);
-        }                                       // the using returns every frame that wasn't moved
+        }                                       // the using returns every frame that wasn't given away
     }
 
     /// <summary>Handles the urgent frames; each is disposed after its turn, returning its buffer.</summary>

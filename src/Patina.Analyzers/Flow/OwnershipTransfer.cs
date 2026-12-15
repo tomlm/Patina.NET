@@ -287,19 +287,12 @@ internal sealed class OwnershipTransfer
         };
 
     /// <summary>
-    /// <c>Own.Give(ref x)</c> or <c>x.Give()</c> (<c>[return: Given]</c>): the move that also resets the variable to its
-    /// default.
+    /// <c>Own.Give(x)</c>: gives the value away and resets the variable to its default (the parameter is <c>in</c>, a
+    /// reference to the variable itself), so what is left is empty.
     /// </summary>
-    private bool IsClearingGive(IOperation? consumer, IOperation child)
-        => consumer is IArgumentOperation { Parameter.RefKind: RefKind.Ref, Parent: IInvocationOperation helper }
-              && OwnershipModel.GetOwnHelper(helper.TargetMethod) == OwnHelper.Give
-           || IsReceiverGive(consumer, child);
-
-    /// <summary><c>x.Give()</c>: a <c>[return: Given]</c> method called on the variable itself.</summary>
-    private bool IsReceiverGive(IOperation? consumer, IOperation child)
-        => consumer is IInvocationOperation invocation
-           && invocation.Instance == child
-           && _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).GivesReceiver;
+    private static bool IsClearingGive(IOperation? consumer)
+        => consumer is IArgumentOperation { Parent: IInvocationOperation helper }
+           && OwnershipModel.GetOwnHelper(helper.TargetMethod) == OwnHelper.Give;
 
     // ---------------------------------------------------------------------------------------------
     // Walk
@@ -719,10 +712,10 @@ internal sealed class OwnershipTransfer
             case Action.Give:
             case Action.ImplicitGive:
             case Action.HandOff:
-                // x.Give() empties the 'using' variable, so the using's Dispose has nothing left to release: not PAT009.
+                // Own.Give(x) empties the 'using' variable, so the using's Dispose has nothing left to release: not PAT009.
                 var outOfUsing = (before & OwnState.Live) != 0
                                  && _context.IsUsingVariable(variable)
-                                 && !IsReceiverGive(consumer, child)
+                                 && !IsClearingGive(consumer)
                                  && !MoveStaysInUsingScope(consumer, child);
                 if (report)
                 {
@@ -748,7 +741,7 @@ internal sealed class OwnershipTransfer
                     MarkOwnedTemporary(consumer, reference, variable);
                 }
 
-                _state[variable] = IsClearingGive(consumer, child) ? OwnState.Vacated : OwnState.Given;
+                _state[variable] = IsClearingGive(consumer) ? OwnState.Vacated : OwnState.Given;
                 break;
 
             case Action.Take:
@@ -1189,10 +1182,6 @@ internal sealed class OwnershipTransfer
         {
             _ownedTemporaries[invocation] = source; // Own.Give(x) / Own.Take(ref x)
         }
-        else if (consumer is IInvocationOperation receiverMove && IsReceiverGive(consumer, reference))
-        {
-            _ownedTemporaries[receiverMove] = source; // x.Give()
-        }
         else
         {
             _ownedTemporaries[reference] = source; // var b = a;
@@ -1479,8 +1468,8 @@ internal sealed class OwnershipTransfer
                 var receiverOwnership = _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking);
                 return receiverOwnership.ReleasesReceiver
                     ? Action.Release
-                    : receiverOwnership.Consuming || receiverOwnership.GivesReceiver
-                        ? Action.Give // [Consuming]: the method takes the receiver; [return: Given]: x.Give() hands it to the result
+                    : receiverOwnership.Consuming
+                        ? Action.Give // [Consuming]: the method takes the receiver
                         : Action.Use;
 
             case IArgumentOperation argument:

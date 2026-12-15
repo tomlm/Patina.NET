@@ -202,9 +202,9 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT028_ConsumedReceiverIsBorrowed = Create(
         "PAT028",
         "[Consuming] called on a borrowed receiver",
-        "'{0}' takes ownership of its receiver ([Consuming] or [return: Given]), but {1}",
+        "'{0}' takes ownership of its receiver ([Consuming]), but {1}",
         DiagnosticSeverity.Warning,
-        "A [Consuming] method, or a [return: Given] method that gives its receiver away and leaves it empty, takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Give(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
+        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Give(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
 
     public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
         "PAT029",
@@ -290,13 +290,6 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A [Recyclable] class's arena factory, New<T>(...), is generic so that arena.New<Node>(...) reads like a constructor call. A [Recyclable] subclass satisfies its base's factory too, and when the subclass has no constructor of its own taking the same arguments, the call resolves to the base's factory, which would build a base object and fail at run time. Pass arguments that match one of the subclass's constructors.");
 
-    public static readonly DiagnosticDescriptor PAT041_InvalidGivenMethod = Create(
-        "PAT041",
-        "Invalid [return: Given] method",
-        "[return: Given] method '{0}' {1}",
-        DiagnosticSeverity.Error,
-        "[return: Given] marks a clearing give: an instance method of an owned struct that returns the receiver's value and leaves the receiver default, so 'x.Give()' gives x away the way 'Own.Give(ref x)' does. Callers rely on the receiver being empty afterwards (a 'using' disposes it again), so the method must belong to a struct Patina tracks ([Owned] or disposable), return that struct, and assign 'this = default' (or call 'Own.Take(ref this)') on every path that returns.");
-
     public static readonly DiagnosticDescriptor PAT042_UndeclaredOwnership = Create(
         "PAT042",
         "Ownership of a public member isn't declared",
@@ -338,6 +331,13 @@ internal static class Descriptors
         "'{0}' is [Owns], but '{1}' is {2} and not IDisposable: its arena frees it without disposing anything, so '{0}' leaks",
         DiagnosticSeverity.Warning,
         "An arena frees its objects all at once by reusing their memory; it never calls Dispose on them. An [Owns] member of an [ArenaObject], or of a [Recyclable] type that isn't IDisposable, is therefore never released. Declare ': IDisposable' on a [Recyclable] type (Patina generates a Dispose that releases its [Owns] members and returns it to its pool), or don't own the value: borrow it, or keep it outside the arena object.");
+
+    public static readonly DiagnosticDescriptor PAT048_GiveClearsReadonlyField = Create(
+        "PAT048",
+        "Own.Give clears a readonly field",
+        "Own.Give empties the readonly field '{0}'",
+        DiagnosticSeverity.Info,
+        "Own.Give clears the variable it gives from, and it does so for a readonly field too: C# passes the field by 'in', and Own.Give resets it to default through that reference. That is legal, and it is what a give means, but a reader who sees 'readonly' expects the field never to change after construction. Make the field non-readonly, or keep it and suppress this note where the surprise is intended.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

@@ -67,7 +67,7 @@ internal static class StructCopyRules
             if (member is IMethodSymbol { IsStatic: false, IsReadOnly: false, MethodKind: MethodKind.Ordinary or MethodKind.PropertySet } candidate
                 && candidate.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal
                 && candidate.Name is not ("Dispose" or "DisposeAsync")
-                && model.GetMethodOwnership(candidate, DisposableTracking.OptIn) is { ReleasesReceiver: false, GivesReceiver: false })
+                && model.GetMethodOwnership(candidate, DisposableTracking.OptIn) is { ReleasesReceiver: false })
             {
                 return true;
             }

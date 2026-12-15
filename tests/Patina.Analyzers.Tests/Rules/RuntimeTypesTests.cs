@@ -300,7 +300,7 @@ public class RuntimeTypesTests
         static void OutOfUsing(int n)
         {
             using var buffer = ArrayPool<byte>.Shared.New(n);
-            Consume(Own.Give({|PAT009:buffer|}));
+            Consume({|PAT009:buffer|});
         }
 
         static Memory<byte> ReturnsView(int n)

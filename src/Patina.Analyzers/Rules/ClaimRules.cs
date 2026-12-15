@@ -9,7 +9,8 @@ namespace Patina.Analyzers.Rules;
 /// <summary>
 /// The ownership assertions Patina takes on trust. PAT018: <c>Own.Claim</c> of something Patina knows is owned
 /// elsewhere (a contradiction). PAT019: every other <c>Own.Claim</c>, and every <c>Own.Give</c> into a parameter
-/// that does not declare ownership (an inventory, Info by default, like auditing 'unsafe' in Rust).
+/// that does not declare ownership (an inventory, Info by default, like auditing 'unsafe' in Rust). PAT048: an
+/// <c>Own.Give</c> that clears a <c>readonly</c> field.
 /// </summary>
 internal static class ClaimRules
 {
@@ -45,6 +46,15 @@ internal static class ClaimRules
                 break;
 
             case OwnHelper.Give:
+                // Own.Give(_readonlyField) clears the field through its 'in' reference: legal, but a surprise.
+                if (OperationHelpers.Unwrap(invocation.Arguments[0].Value) is IFieldReferenceOperation { Field.IsReadOnly: true } readonlyField)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptors.PAT048_GiveClearsReadonlyField,
+                        readonlyField.Syntax.GetLocation(),
+                        readonlyField.Field.Name));
+                }
+
                 // Own.Give as an argument to a parameter that only borrows: a hand-off Patina cannot check.
                 if (OperationHelpers.GetConsumer(invocation, out _) is IArgumentOperation { Parameter: { ContainingSymbol: IMethodSymbol method } parameter } argument
                     && OwnershipModel.GetOwnHelper(method) == OwnHelper.None

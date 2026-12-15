@@ -60,9 +60,10 @@ internal static class ProducerRules
             return;
         }
 
-        // 'x.Give();' ([return: Given]): x is emptied and its value thrown away, whatever x held.
-        if (producer is IInvocationOperation { Instance: not null } receiverMove
-            && model.GetMethodOwnership(receiverMove.TargetMethod, tracking).GivesReceiver
+        // 'Own.Give(x);': x is emptied and its value thrown away, whatever x held.
+        if (producer is IInvocationOperation { Arguments.Length: 1 } give
+            && OwnershipModel.GetOwnHelper(give.TargetMethod) == OwnHelper.Give
+            && OperationHelpers.Unwrap(give.Arguments[0].Value) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
             && Judge(model, tracking, producer).Verdict == Verdict.Discarded)
         {
             report(Diagnostic.Create(

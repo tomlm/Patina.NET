@@ -294,32 +294,18 @@ internal sealed class OwnershipModel
         }
 
         var returnsThis = IsReturnsThis(method) || inferred is { ReturnsThis: true };
-        var givesReceiver = !returnsThis && IsClearingGive(method);
         return new MethodOwnership(
-            returnsThis ? ReturnOwnership.Borrowed : givesReceiver ? ReturnOwnership.Owned : returns,
+            returnsThis ? ReturnOwnership.Borrowed : returns,
             awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method, out var allocatorParameter),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
-            consumesThis: !returnsThis && !givesReceiver && IsConsuming(method),
+            consumesThis: !returnsThis && IsConsuming(method),
             returnsThis: returnsThis,
-            givesReceiver: givesReceiver,
             allocatedFromParameter: allocatorParameter);
     }
-
-    /// <summary>
-    /// A clearing move written as a method, <c>[return: Given]</c> on an instance method of a struct that returns the
-    /// struct: <c>x.Give()</c> returns <c>x</c>'s value and leaves <c>x</c> default, as <c>Own.Give(ref x)</c> does.
-    /// Whether the method really clears its receiver is PAT041's to check.
-    /// </summary>
-    public static bool IsClearingGive(IMethodSymbol method)
-        => !method.IsStatic
-           && method.MethodKind == MethodKind.Ordinary
-           && method.ContainingType is { IsValueType: true } type
-           && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
-           && HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given);
 
     /// <summary>
     /// An instance method declared <c>[Consuming]</c>, on itself, a method it overrides, or an interface method it
@@ -1146,7 +1132,6 @@ internal static class PatinaNames
     public const string MoveSafe = "MoveSafeAttribute";
     public const string Consuming = "ConsumingAttribute";
     public const string ReturnsThis = "ThisAttribute";
-    public const string Given = "GivenAttribute";
     public const string ArenaObject = "ArenaObjectAttribute";
     public const string RegionOf = "RegionOfAttribute";
     public const string StoredIn = "StoredInAttribute";

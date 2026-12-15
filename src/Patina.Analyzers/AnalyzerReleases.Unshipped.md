@@ -22,10 +22,10 @@ PAT037 | Ownership | Error | OwnershipAnalyzer
 PAT038 | Ownership | Error | OwnershipAnalyzer
 PAT039 | Ownership | Warning | OwnershipAnalyzer
 PAT040 | Ownership | Error | OwnershipAnalyzer
-PAT041 | Ownership | Error | OwnershipAnalyzer
 PAT042 | Ownership | Info | OwnershipAnalyzer
 PAT043 | Ownership | Error | OwnershipAnalyzer
 PAT044 | Ownership | Error | OwnershipAnalyzer
 PAT045 | Ownership | Info | OwnershipAnalyzer
 PAT046 | Ownership | Error | OwnershipAnalyzer
 PAT047 | Ownership | Warning | OwnershipAnalyzer
+PAT048 | Ownership | Info | OwnershipAnalyzer

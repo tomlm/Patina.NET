@@ -52,13 +52,13 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT029_ReturnsThisViolated,
         Descriptors.PAT030_ReturnsThisNotSatisfied,
         Descriptors.PAT031_ConsumingAndReturnsThis,
-        Descriptors.PAT041_InvalidGivenMethod,
         Descriptors.PAT042_UndeclaredOwnership,
         Descriptors.PAT043_InvalidNativeObject,
         Descriptors.PAT044_NativeObjectHasManagedField,
         Descriptors.PAT045_NativeObjectFieldByValue,
         Descriptors.PAT046_NativeObjectFromManagedArena,
         Descriptors.PAT047_OwnsOnArenaOnlyType,
+        Descriptors.PAT048_GiveClearsReadonlyField,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -122,7 +122,6 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
             SymbolKind.Method);
         context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
-        context.RegisterOperationBlockAction(ReceiverContractRules.AnalyzeMovedBody);
 
         // [Recyclable] (PAT039, PAT040): only where Patina.Runtime's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)

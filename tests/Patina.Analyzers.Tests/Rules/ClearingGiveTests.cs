@@ -7,9 +7,10 @@ using static Patina.Analyzers.Tests.Infrastructure.Verify;
 namespace Patina.Analyzers.Tests.Rules;
 
 /// <summary>
-/// The clearing move <c>Own.Give(ref x)</c>: the variable is moved (a read is PAT002) until it is assigned again, and a
+/// <c>Own.Give(x)</c> clears <c>x</c>: the variable is given away (a read is PAT002) until it is assigned again, and a
 /// drop of what is left (<c>x?.Dispose()</c>, or <c>x.Dispose()</c> on a struct), as a scope-end <c>finally</c> does, is
-/// quiet and discharges the paths where it is still owned. <c>Own.Take(ref x)</c> keeps clearing to an empty variable.
+/// quiet and discharges the paths where it is still owned. <c>Own.Take(ref x)</c> clears it too. An implicit give
+/// (passing <c>x</c> to an <c>[Owns]</c> parameter) leaves <c>x</c> as it was, so dropping it afterwards is reported.
 /// </summary>
 public class ClearingGiveTests
 {
@@ -29,40 +30,40 @@ public class ClearingGiveTests
     }
 
     [Fact]
-    public Task Use_After_Clearing_Move_Is_Reported() => VerifyBothAsync(
+    public Task Use_After_Give_Is_Reported() => VerifyBothAsync(
         Allocators.Members("""
             void Read()
             {
                 var s = File.OpenRead("p");
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
                 {|#0:s|}.ReadByte();
             }
 
             void Alias()
             {
                 var s = File.OpenRead("p");
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
                 var t = {|PAT002:s|};
             }
 
             void Pass()
             {
                 var s = File.OpenRead("p");
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
                 Borrow({|PAT002:s|});
             }
 
             void StructUse()
             {
                 var lease = new Lease<int>();
-                Keeper.Keep(Own.Give(ref lease));
+                Keeper.Keep(Own.Give(lease));
                 {|PAT002:lease|}.Touch();
             }
 
             void ClassDropWithoutNullCheck()
             {
                 var s = File.OpenRead("p");
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
                 {|PAT002:s|}.Dispose(); // would throw: s is null now
             }
             """),
@@ -73,7 +74,7 @@ public class ClearingGiveTests
         void Class()
         {
             var s = File.OpenRead("p");
-            Sink(Own.Give(ref s));
+            Sink(Own.Give(s));
             s = File.OpenRead("q");
             s.ReadByte();
             s.Dispose();
@@ -82,7 +83,7 @@ public class ClearingGiveTests
         void Struct()
         {
             var lease = new Lease<int>();
-            Keeper.Keep(Own.Give(ref lease));
+            Keeper.Keep(Own.Give(lease));
             lease = new Lease<int>();
             lease.Touch();
             lease.Dispose();
@@ -90,13 +91,13 @@ public class ClearingGiveTests
         """));
 
     [Fact]
-    public Task Drop_Of_A_Moved_Variable_Is_Quiet() => VerifyBothAsync(Allocators.Members("""
+    public Task Drop_Of_A_Given_Variable_Is_Quiet() => VerifyBothAsync(Allocators.Members("""
         void Class()
         {
             var s = File.OpenRead("p");
             try
             {
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
             }
             finally
             {
@@ -109,7 +110,7 @@ public class ClearingGiveTests
             var lease = new Lease<int>();
             try
             {
-                Keeper.Keep(Own.Give(ref lease));
+                Keeper.Keep(Own.Give(lease));
             }
             finally
             {
@@ -121,7 +122,7 @@ public class ClearingGiveTests
         {
             try
             {
-                Sink(Own.Give(ref s));
+                Sink(Own.Give(s));
             }
             finally
             {
@@ -132,7 +133,7 @@ public class ClearingGiveTests
         void WithoutFinally()
         {
             var s = File.OpenRead("p");
-            Sink(Own.Give(ref s));
+            Sink(Own.Give(s));
             s?.Dispose();
         }
         """));
@@ -167,7 +168,7 @@ public class ClearingGiveTests
         """));
 
     [Fact]
-    public Task Drop_On_A_Maybe_Moved_Path_Is_Quiet_And_Discharges() => VerifyBothAsync(Allocators.Members("""
+    public Task Drop_On_A_Maybe_Given_Path_Is_Quiet_And_Discharges() => VerifyBothAsync(Allocators.Members("""
         void Class(bool flag)
         {
             var s = File.OpenRead("p");
@@ -175,7 +176,7 @@ public class ClearingGiveTests
             {
                 if (flag)
                 {
-                    Sink(Own.Give(ref s));
+                    Sink(Own.Give(s));
                 }
             }
             finally
@@ -191,7 +192,7 @@ public class ClearingGiveTests
             {
                 if (flag)
                 {
-                    Keeper.Keep(Own.Give(ref lease));
+                    Keeper.Keep(Own.Give(lease));
                 }
             }
             finally
@@ -203,30 +204,30 @@ public class ClearingGiveTests
         void Branches(bool flag)
         {
             var s = File.OpenRead("p");
-            if (flag) Sink(Own.Give(ref s));
+            if (flag) Sink(Own.Give(s));
             else s.ReadByte();
             s?.Dispose();
         }
         """));
 
     [Fact]
-    public Task Plain_Move_Still_Reports_A_Drop() => VerifyAnalyzerAsync(Allocators.Members("""
+    public Task Implicit_Give_Still_Reports_A_Drop() => VerifyAnalyzerAsync(Allocators.Members("""
         void M()
         {
             var s = File.OpenRead("p");
-            Sink(Own.Give(s)); // s still holds the stream: disposing it again is a real bug
+            Sink(s); // s still holds the stream: disposing it again is a real bug
             {|PAT002:s|}?.Dispose();
         }
         """));
 
     [Fact]
-    public Task Clearing_Move_In_A_Loop_Without_Reassignment() => VerifyAnalyzerAsync(Allocators.Members("""
+    public Task Give_In_A_Loop_Without_Reassignment() => VerifyAnalyzerAsync(Allocators.Members("""
         void M(int n)
         {
             var s = File.OpenRead("p");
             for (var i = 0; i < n; i++)
             {
-                Sink(Own.Give(ref {|PAT012:s|}));
+                Sink(Own.Give({|PAT012:s|}));
             }
 
             s?.Dispose();

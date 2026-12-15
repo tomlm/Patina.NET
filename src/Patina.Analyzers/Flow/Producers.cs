@@ -45,13 +45,13 @@ internal static class Producers
                 {
                     case OwnHelper.Give:
                         // Own.Give(File.OpenRead(p)) is as owned as its argument; Own.Give(local) is decided by flow.
-                        // Own.Give(ref _field) clears owned storage, as Own.Take does.
+                        // Own.Give(_field) clears owned storage, as Own.Take does.
                         if (invocation.Arguments.Length != 1)
                         {
                             return ReturnOwnership.Borrowed;
                         }
 
-                        return invocation.Arguments[0].Parameter?.RefKind == RefKind.Ref && IsOwnedStorage(model, tracking, invocation.Arguments[0].Value)
+                        return IsOwnedStorage(model, tracking, invocation.Arguments[0].Value)
                             ? ReturnOwnership.Owned
                             : Classify(model, tracking, invocation.Arguments[0].Value, captures);
                     case OwnHelper.Claim:
@@ -69,13 +69,6 @@ internal static class Producers
                         {
                             // new Builder().Url("x") is the owned temporary itself; b.Url("x") is a borrow of b.
                             return invocation.Instance is { } receiver ? Classify(model, tracking, receiver, captures) : ReturnOwnership.Borrowed;
-                        }
-
-                        if (ownership.GivesReceiver && invocation.Instance is { } moved)
-                        {
-                            // x.Give() ([return: Given]): like Own.Give(ref x). Moving out of owned storage (_field.Give())
-                            // yields an owned value; a local or parameter is decided by the flow, a temporary by itself.
-                            return IsOwnedStorage(model, tracking, moved) ? ReturnOwnership.Owned : Classify(model, tracking, moved, captures);
                         }
 
                         return ownership.ReturnIsAwaited ? ReturnOwnership.Borrowed : ownership.Returns;
@@ -166,11 +159,10 @@ internal static class Producers
                 return !OwnershipSyntax.IsUsingLocal(local.Local);
             case IParameterReferenceOperation parameterReference:
                 return OwnershipModel.IsOwnsParameter(parameterReference.Parameter);
-            case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Give:
-                return IsOwnedArgument(model, tracking, move.Arguments[0].Value, captures);
-            case IInvocationOperation { Instance: ILocalReferenceOperation } receiverMove
-                when model.GetMethodOwnership(receiverMove.TargetMethod, tracking).GivesReceiver:
-                return true; // x.Give(): moved out even of a 'using' local, which is left empty
+            case IInvocationOperation { Arguments.Length: 1 } give when OwnershipModel.GetOwnHelper(give.TargetMethod) == OwnHelper.Give:
+                // Own.Give(x) empties even a 'using' local, so what it hands on is owned.
+                return OperationHelpers.Unwrap(give.Arguments[0].Value) is ILocalReferenceOperation
+                       || IsOwnedArgument(model, tracking, give.Arguments[0].Value, captures);
             case IFlowCaptureReferenceOperation:
                 return true; // a ternary or coalesce: assume owned, as before
             case var other:

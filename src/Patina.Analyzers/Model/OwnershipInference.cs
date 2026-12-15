@@ -504,8 +504,7 @@ internal sealed class OwnershipInference
         return !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Owned)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Borrowed)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)
-               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.ReturnsThis)
-               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Given);
+               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.ReturnsThis);
     }
 
     private static bool ReturnsThisInferable(IMethodSymbol method)
@@ -514,7 +513,6 @@ internal sealed class OwnershipInference
            && method.ContainingType is { TypeKind: TypeKind.Class } type
            && IsReceiverType(type, method.ReturnType)
            && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis)
-           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given)
            && !OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.Consuming);
 
     private static bool RegionOfInferable(IMethodSymbol method)
@@ -572,7 +570,7 @@ internal sealed class OwnershipInference
             {
                 case IInvocationOperation invocation when invocation.Instance == child:
                     var receiverOwnership = _model.GetMethodOwnership(invocation.TargetMethod, _tracking);
-                    return receiverOwnership.ReleasesReceiver || receiverOwnership.Consuming || receiverOwnership.GivesReceiver;
+                    return receiverOwnership.ReleasesReceiver || receiverOwnership.Consuming;
 
                 case IArgumentOperation { Parameter: { } callee } argument:
                     if (argument.Parent is IInvocationOperation helper)
