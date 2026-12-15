@@ -124,6 +124,36 @@ public class NoGCTests
         """);
 
     [Fact]
+    public Task Struct_Enumerators_Are_Quiet_And_Catch_Blocks_Are_Checked() => VerifyAnalyzerAsync(Usings + """
+        public static class C
+        {
+            [NoGC] static int Parse(int n) => n;
+
+            [NoGC]
+            public static int Run(List<int> items, int n)
+            {
+                var total = 0;
+                foreach (var item in items)
+                {
+                    total += item;
+                }
+
+                try
+                {
+                    total += Parse(n);
+                }
+                catch (InvalidOperationException)
+                {
+                    var fallback = {|PAT051:new int[1]|};
+                    total += fallback.Length;
+                }
+
+                return total;
+            }
+        }
+        """);
+
+    [Fact]
     public Task Virtual_And_Delegate_Calls_Need_NoGC() => VerifyAnalyzerAsync(Usings + """
         public abstract class Shape
         {
