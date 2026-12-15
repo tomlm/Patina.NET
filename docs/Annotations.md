@@ -167,7 +167,7 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   `b.Build()` or start the chain from `Own.Give(b)`.
 - **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), give it away
   (`return this`, pass it to an `[Owns]` parameter), or take its `[Owns]` fields out, on every path (PAT001). Owned
-  structs work the same way (`[Consuming] public void Complete()` on a `Lease<T>`). The containing type must be
+  structs work the same way (`[Consuming] public void Commit()` on an owned `Transaction` struct of your own). The containing type must be
   tracked, and the method must not be static (PAT027).
 - **`[return: This]`:** every return must be `return this;` or `=> this`, and the return type must be the containing
   type, a base type or interface of it, or a `TSelf` type parameter constrained to it (PAT029). Overrides and interface
@@ -210,10 +210,11 @@ An allocator hands out values that live in memory it owns: a pool's slots, an ar
 describe one:
 
 ```csharp
+// Your own allocators, declared the way Patina.Runtime.Native's NativeArrayPool<T> and Arena are:
 [Owned]
-public struct Pool<T> : IDisposable
+public struct SlotPool<T> : IDisposable
 {
-    [return: AllocatedFrom] public Lease<T> New() { ... }   // owned by the caller, allocated from this pool
+    [return: AllocatedFrom] public Slot<T> New() { ... }    // owned by the caller, allocated from this pool
     public void Dispose() { ... }                           // frees every slot
 }
 
@@ -232,10 +233,10 @@ another owner, is PAT025. `using` declarations are disposed in reverse order, so
 always right:
 
 ```csharp
-using var pool = new Pool<int>(4);
-using var lease = pool.New();          // disposed before 'pool'
+using var pool = new NativeArrayPool<int>(capacity: 4, slotLength: 16);
+using var slot = pool.New();           // disposed before 'pool'
 
-var other = new Pool<int>(4);
+var other = new NativeArrayPool<int>(capacity: 4, slotLength: 16);
 var early = other.New();
 other.Dispose();                       // PAT025: 'other' is released while 'early', allocated from it, is still live
 ```
@@ -301,8 +302,8 @@ parameters freely (`List<T>` copies elements when it grows, LINQ copies values i
 ```csharp
 public sealed class NoCopyList<[NoCopy] T> { ... }  // never keeps a copy of an element, even as it grows
 
-var a = new List<Lease<int>>();      // PAT026: List<T> may copy its T
-var b = new NoCopyList<Lease<int>>();  // fine
+var a = new List<RentedArray<int>>();        // PAT026: List<T> may copy its T
+var b = new NoCopyList<RentedArray<int>>();  // fine
 var c = new List<int>();             // fine: int is copyable
 ```
 
@@ -347,15 +348,15 @@ caller. A claim that contradicts what Patina knows (a declared borrow, a borrowe
 Because `Own.Give` clears, it suits code that drops every owned local at the end of its scope, as generated code often does:
 
 ```csharp
-var lease = pool.New();
+var buffer = ArrayPool<byte>.Shared.New(16);
 try
 {
-    if (done) Keeper.Keep(Own.Give(lease));       // given away on this path
-    lease.Touch();                                // PAT003: may be used after it was given away
+    if (done) Keeper.Keep(Own.Give(buffer));      // given away on this path
+    buffer[0] = 1;                                // PAT003: may be used after it was given away
 }
 finally
 {
-    lease.Dispose();                              // quiet: a no-op where it was given away, a release where it wasn't
+    buffer.Dispose();                             // quiet: a no-op where it was given away, a release where it wasn't
 }
 ```
 
