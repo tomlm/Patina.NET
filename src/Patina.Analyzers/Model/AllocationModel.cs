@@ -81,6 +81,13 @@ internal sealed class AllocationModel
             return own;
         }
 
+        // A static constructor runs once, the first time its type is used: a one-time cost that warm-up absorbs, like
+        // static field initializers (never checked). [NoGC] on its type or assembly doesn't cover it.
+        if (method.MethodKind == MethodKind.StaticConstructor)
+        {
+            return false;
+        }
+
         if (method.AssociatedSymbol is { } property && Declared(property) is { } onProperty)
         {
             return onProperty;

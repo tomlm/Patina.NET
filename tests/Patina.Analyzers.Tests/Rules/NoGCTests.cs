@@ -66,8 +66,8 @@ public class NoGCTests
         Error(1, "the params array for 'Ints' is allocated on every call"),
         Error(2, "'s + n' builds a new string; format into a Span<char> instead"),
         Error(3, "the interpolated string '$\"x{n}\"' builds a string; pass it to a method that takes an interpolated string handler instead"),
-        Error(4, "the lambda captures 'n', so it allocates a closure and a delegate each time; pass the state another way, or make it static"),
-        Error(5, "converting the method group 's.ToString' to a delegate allocates one each time; use a static method or a static lambda"),
+        Error(4, "lambda captures 'n': allocates a closure and a delegate; it only reads what it captures, so pass that as state to an overload that takes one and make it static (string.Create(length, state, static (span, s) => ...))"),
+        Error(5, "converting the instance method 's.ToString' to a delegate allocates a delegate each time; use a static method or a static lambda"),
         Error(6, "foreach over 'seq' allocates its enumerator (IEnumerator<int>); use a type with a struct enumerator, a span, or a for loop"),
         Error(7, "'Changed += Run2' builds a new delegate list"),
         Error(8, "'p.GetHashCode()' boxes the Point to call 'GetHashCode', which it doesn't override"));

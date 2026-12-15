@@ -278,10 +278,14 @@ internal sealed class AllocationScanner
     {
         switch (creation.Target)
         {
+            // A lambda that captures nothing (static or not) is cached by the compiler after its first use; one that captures
+            // allocates a closure and a new delegate each time it runs.
             case IAnonymousFunctionOperation lambda:
-                if (CapturedName(lambda) is { } captured)
+                var kind = lambda.Syntax is AnonymousMethodExpressionSyntax ? "anonymous method" : "lambda";
+                var captured = lambda.Symbol.IsStatic ? new List<ISymbol?>() : Captures(lambda.Body, lambda.Symbol);
+                if (captured.Count > 0)
                 {
-                    Allocation(creation, $"the lambda captures {captured}, so it allocates a closure and a delegate each time; pass the state another way, or make it static");
+                    Allocation(creation, $"{kind} captures {Names(captured)}: allocates {Cost(captured)}{StateHint(lambda.Body, captured)}");
                 }
 
                 if (_scanLambdas)
@@ -292,11 +296,7 @@ internal sealed class AllocationScanner
                 return;
 
             case IMethodReferenceOperation reference:
-                if (!reference.Method.IsStatic || reference.Method.IsExtensionMethod && reference.Instance is not null)
-                {
-                    Allocation(creation, $"converting the method group '{Abbreviate(reference.Syntax.ToString())}' to a delegate allocates one each time; use a static method or a static lambda");
-                }
-
+                VisitMethodGroup(creation, reference);
                 Visit(reference.Instance);
                 return;
 
@@ -304,6 +304,34 @@ internal sealed class AllocationScanner
                 Allocation(creation, $"'{Abbreviate(creation.Syntax.ToString())}' allocates a delegate");
                 VisitChildren(creation);
                 return;
+        }
+    }
+
+    /// <summary>
+    /// A method converted to a delegate: an instance method (or an extension method on a value) allocates a delegate each
+    /// time; a static method, or a local function that captures nothing, is cached from C# 11 on and allocates each
+    /// time before it; a local function that captures allocates a closure (a class, since it is also a delegate) and a
+    /// delegate.
+    /// </summary>
+    private void VisitMethodGroup(IDelegateCreationOperation creation, IMethodReferenceOperation reference)
+    {
+        var method = reference.Method;
+        var name = Abbreviate(reference.Syntax.ToString());
+        if (method.MethodKind == MethodKind.LocalFunction && !method.IsStatic
+            && LocalFunctionBody(method, reference) is { } body && Captures(body, method) is { Count: > 0 } captured)
+        {
+            Allocation(creation, $"local function '{method.Name}' captures {Names(captured)}: as a delegate, it allocates {Cost(captured)}{StateHint(body, captured)}");
+            return;
+        }
+
+        var isStatic = method.IsStatic || method.MethodKind == MethodKind.LocalFunction;
+        if (!isStatic || method.IsExtensionMethod && reference.Instance is not null)
+        {
+            Allocation(creation, $"converting the instance method '{name}' to a delegate allocates a delegate each time; use a static method or a static lambda");
+        }
+        else if (creation.Syntax.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: < LanguageVersion.CSharp11 })
+        {
+            Allocation(creation, $"converting the method '{name}' to a delegate allocates a delegate each time before C# 11, which caches it; use a static lambda, or C# 11 or later");
         }
     }
 
@@ -641,37 +669,95 @@ internal sealed class AllocationScanner
         Allocation(operation, $"the collection expression '{Abbreviate(syntax.ToString())}' allocates a {Display(type)}");
     }
 
-    /// <summary>The first variable a lambda captures (a local, a parameter, or <c>this</c>), or null when it captures none.</summary>
-    private static string? CapturedName(IAnonymousFunctionOperation lambda)
+    /// <summary>
+    /// What a lambda or local function captures, in order of first use: locals and parameters of the code around it (as
+    /// their symbols), and <c>this</c> (as null). Captures of local functions it calls count too.
+    /// </summary>
+    private static List<ISymbol?> Captures(IOperation body, IMethodSymbol function)
     {
-        if (lambda.Symbol.IsStatic)
-        {
-            return null;
-        }
-
-        return FindCapture(lambda.Body, lambda.Symbol, depth: 0);
+        var captured = new List<ISymbol?>();
+        Collect(body, function, captured, depth: 0);
+        return captured;
     }
 
-    private static string? FindCapture(IOperation root, IMethodSymbol function, int depth)
+    private static void Collect(IOperation root, IMethodSymbol function, List<ISymbol?> captured, int depth)
     {
         foreach (var operation in root.DescendantsAndSelf())
         {
+            ISymbol? symbol;
             switch (operation)
             {
                 case ILocalReferenceOperation local when !IsWithin(local.Local.ContainingSymbol, function):
-                    return $"'{local.Local.Name}'";
+                    symbol = local.Local;
+                    break;
                 case IParameterReferenceOperation parameter when !IsWithin(parameter.Parameter.ContainingSymbol, function):
-                    return $"'{parameter.Parameter.Name}'";
+                    symbol = parameter.Parameter;
+                    break;
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
-                    return "'this'";
+                    symbol = null;
+                    break;
                 case IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } local }
-                    when depth < 4 && !IsWithin(local, function) && LocalFunctionBody(local, root) is { } body
-                         && FindCapture(body, local, depth + 1) is { } inner:
-                    return inner;
+                    when depth < 4 && !IsWithin(local, function) && LocalFunctionBody(local, root) is { } body:
+                    Collect(body, local, captured, depth + 1);
+                    continue;
+                default:
+                    continue;
+            }
+
+            if (!captured.Any(c => SymbolEqualityComparer.Default.Equals(c, symbol)))
+            {
+                captured.Add(symbol);
+            }
+        }
+    }
+
+    /// <summary>Capturing only <c>this</c> binds the delegate to the instance: no closure object, but a delegate each time.</summary>
+    private static string Cost(List<ISymbol?> captured)
+        => captured.Count == 1 && captured[0] is null ? "a delegate bound to 'this' each time" : "a closure and a delegate";
+
+    private static string Names(List<ISymbol?> captured)
+    {
+        var names = captured.Select(c => $"'{c?.Name ?? "this"}'").ToList();
+        return names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[names.Count - 1];
+    }
+
+    /// <summary>
+    /// When the function only reads what it captures, a hint to pass it as state through an overload that takes one;
+    /// when it captures only <c>this</c>, to make it static and pass the instance.
+    /// </summary>
+    private static string StateHint(IOperation body, List<ISymbol?> captured)
+    {
+        if (captured.Count == 1 && captured[0] is null)
+        {
+            return "; pass the instance as state to an overload that takes one, and make it static";
+        }
+
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            var written = operation switch
+            {
+                ISimpleAssignmentOperation assignment => assignment.Target,
+                ICompoundAssignmentOperation compound => compound.Target,
+                ICoalesceAssignmentOperation coalesce => coalesce.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
+                _ => null,
+            };
+
+            var target = written switch
+            {
+                ILocalReferenceOperation local => (ISymbol)local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                _ => null,
+            };
+
+            if (target is not null && captured.Any(c => SymbolEqualityComparer.Default.Equals(c, target)))
+            {
+                return string.Empty; // it writes what it captures: state passed by value wouldn't do
             }
         }
 
-        return null;
+        return "; it only reads what it captures, so pass that as state to an overload that takes one and make it static (string.Create(length, state, static (span, s) => ...))";
     }
 
     private static IOperation? LocalFunctionBody(IMethodSymbol local, IOperation anywhere)

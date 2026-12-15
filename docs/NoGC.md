@@ -40,7 +40,7 @@ Inside `[NoGC]` code, PAT051 reports:
 | Arrays, `params` arrays, collection expressions that build an array or a class | `new int[4]`, `Log("a", "b")` to `params object[]`, `List<int> l = [1, 2];` |
 | Boxing: a struct converted to `object`, an interface, `Enum` or `ValueType` | `object o = 42;`, `IComparable<int> c = n;`, a struct calling `GetHashCode` it doesn't override |
 | Strings built at run time | `a + b`, `x.ToString()`, `string.Format`, `string.Join`, `$"..."` converted to `string` |
-| Delegates and closures | a lambda that captures (`() => count`), an instance method group (`Func<string> f = obj.ToString;`) |
+| Delegates and closures | a lambda or local function that captures (`() => count`), an instance method group (`Func<string> f = obj.ToString;`); see [Delegates](#delegates) |
 | `foreach` over a class or interface enumerator | `foreach (var x in (IEnumerable<int>)items)` |
 | Event subscription, `dynamic`, `with` on a record class, anonymous objects | `Changed += OnChanged;` |
 | Calls to members known to allocate | LINQ, `Array.Resize`, `Task.Run`, `Activator.CreateInstance`, `ArrayPool<T>.WithLimit` |
@@ -53,9 +53,10 @@ Allowed:
   `catch` blocks are checked like any other code.
 - **Calls to `[Conditional]` methods compiled out** of the current configuration (`Debug.WriteLine` in Release).
 - **Literals and constants:** string literals, `const` strings, `"..."u8`, all-constant interpolations.
-- **Non-capturing lambdas and static method groups:** the compiler caches the delegate. A lambda or anonymous method
-  written in `[NoGC]` code is `[NoGC]` code too, wherever the delegate is passed: its body is checked
-  (`span.Sort(static (a, b) => ...)` with a `ToString()` inside is PAT051), as local functions are.
+- **Lambdas that capture nothing, and static method groups:** the compiler caches the delegate (see
+  [Delegates](#delegates)). A lambda or anonymous method written in `[NoGC]` code is `[NoGC]` code too, wherever the
+  delegate is passed: its body is checked (`span.Sort(static (a, b) => ...)` with a `ToString()` inside is PAT051), as
+  local functions are.
 - **`lock`**, on an object (`Monitor`) or a `System.Threading.Lock`.
 - **`foreach` over arrays, spans, strings and struct enumerators** (`List<T>`, ZLinq).
 - **`stackalloc`, structs, spans.**
@@ -68,6 +69,26 @@ Allowed:
 A constructor runs more than its body: the field and property initializers of its type (unless it chains to another
 with `this(...)`) and its base constructor, with its own. Allocations there are reported on the initializer, or at the
 call with the path: `'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List<int>`.
+
+## Delegates
+
+Creating a delegate can allocate even when its body doesn't:
+
+| You write | Allocates? |
+| --- | --- |
+| `static (a, b) => a.Key - b.Key`, or a lambda that captures nothing | No: the compiler caches the delegate after its first use |
+| `(a, b) => a.Key - offset`, capturing locals or parameters | A closure object and a delegate, every time the code runs: PAT051, naming each capture |
+| `(a, b) => a.Key * _scale`, capturing only `this` | A delegate bound to the instance, every time |
+| `items.Sort(CompareScaled)`, an instance method | A delegate, every time |
+| `items.Sort(Compare)`, a static method | Cached from C# 11 on; a delegate every time before C# 11 |
+| A local function converted to a delegate | Like a static method when it captures nothing (or is `static`); a closure and a delegate when it captures. Calling one directly never allocates |
+
+A local function that captures and is also converted to a delegate keeps its captures in a class (a heap closure),
+not the stack-allocated struct a directly-called local function uses: that conversion is where it is reported.
+
+When a lambda only reads what it captures, the message suggests passing the values as state to an overload that takes
+one, so the lambda can be `static`: `string.Create(length, state, static (span, s) => ...)`, `span.Sort` with a
+comparer struct, `ThreadPool.UnsafeQueueUserWorkItem(callback, state, preferLocal)`.
 
 ## Interpolated strings
 
@@ -172,6 +193,26 @@ of one size come back, its per-core stacks (5,200 bytes on a 16-core machine).
 
 The analyzer proves what the code *can* do; the test confirms what it *does*, including inside library code the
 manifest vouches for. Use both on the paths that matter.
+
+## What isn't checked
+
+Some code runs outside the measured path, or outside what a compile-time check can see:
+
+- **Static constructors and static field initializers.** `static readonly List<int> s_cache = new();` and
+  `static Foo() { ... }` run once, the first time the type is used. That is a one-time cost, like JIT compilation,
+  and the warm-up run of `AllocationAssert.None(warmUp, measured)` takes it out of the measurement; reporting every
+  type's static setup would be noise. `[NoGC]` on a type or the assembly doesn't cover its static constructor (a
+  `[NoGC]` written on the static constructor itself does).
+- **What a vouched-for member does inside.** A `[NoGC]` member of another assembly, a manifest entry, and Patina's
+  allocators are trusted: their bodies aren't read. The run-time check confirms them.
+- **The runtime's own work:** JIT compilation, type loading, a pool's growth to its working size, and P/Invoke
+  marshalling (an `extern` method has no body to read, so a call to one is PAT052 unless it is vouched for).
+- **Reflection.** `MethodInfo.Invoke` and the like are calls to members not known to be allocation-free (PAT052); what
+  the invoked code does isn't followed.
+- **Lambda bodies written outside `[NoGC]` code.** A delegate handed in from elsewhere is invoked as a delegate, whose
+  target isn't known (PAT052).
+
+`dynamic` is checked: any use of it is PAT051.
 
 ## Rules
 

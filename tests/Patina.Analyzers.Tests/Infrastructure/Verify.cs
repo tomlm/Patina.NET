@@ -32,6 +32,9 @@ internal static class Verify
             TestState.AdditionalReferences.Add(TestCompilation.RuntimeReference);
         }
 
+        /// <summary>The C# version to compile the test source with (the latest by default).</summary>
+        public LanguageVersion LanguageVersion { get; set; } = LanguageVersion.Latest;
+
         /// <summary>Source generators to run before the analyzer (none by default); their output isn't compared.</summary>
         public System.Collections.Generic.List<System.Type> Generators { get; } = new();
 
@@ -43,6 +46,6 @@ internal static class Verify
                 .WithNullableContextOptions(NullableContextOptions.Enable);
 
         protected override ParseOptions CreateParseOptions()
-            => ((CSharpParseOptions)base.CreateParseOptions()).WithLanguageVersion(LanguageVersion.Latest);
+            => ((CSharpParseOptions)base.CreateParseOptions()).WithLanguageVersion(LanguageVersion);
     }
 }
