@@ -76,8 +76,10 @@ internal sealed class MethodOwnership
         bool allocatedFromReceiver = false,
         bool invalidatesBorrows = false,
         bool consumesThis = false,
-        bool returnsThis = false)
+        bool returnsThis = false,
+        int allocatedFromParameter = -1)
     {
+        AllocatedFromParameter = allocatedFromParameter;
         Consuming = consumesThis;
         ReturnsThis = returnsThis;
         AllocatedFromReceiver = allocatedFromReceiver;
@@ -102,6 +104,12 @@ internal sealed class MethodOwnership
     public bool AllocatedFromReceiver { get; }
 
     /// <summary>
+    /// For <c>[return: AllocatedFrom(nameof(pool))]</c>: the ordinal of the parameter whose argument is the allocator
+    /// (PAT025 judges the value against it, as against a receiver); -1 otherwise.
+    /// </summary>
+    public int AllocatedFromParameter { get; }
+
+    /// <summary>
     /// The method is <c>[InvalidatesBorrows]</c>: every view into the receiver becomes invalid, but the receiver is
     /// not released (an arena's <c>Reset()</c>).
     /// </summary>
@@ -112,6 +120,7 @@ internal sealed class MethodOwnership
     /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[return: This]</c> wins).
     /// </summary>
     public bool Consuming { get; }
+
 
     /// <summary>
     /// The method is <c>[return: This]</c>: the result is the receiver, owned when the receiver is an owned temporary
@@ -156,7 +165,7 @@ internal enum DisposableTracking : byte
 internal enum OwnHelper : byte
 {
     None,
-    Move,
+    Give,
     Take,
     Escape,
     Claim,

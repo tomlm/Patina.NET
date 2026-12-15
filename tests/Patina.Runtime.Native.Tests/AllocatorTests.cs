@@ -42,7 +42,7 @@ public unsafe class AllocatorTests
     {
         Assert.Throws<ArgumentException>(() => { var heap = new NativeHeap(); heap.Allocate(8, (nuint)alignment); });
         Assert.Throws<ArgumentException>(() => { using var arena = new NativeArena(); arena.Allocate(8, (nuint)alignment); });
-        Assert.Throws<ArgumentException>(() => { using var pool = new NativeBufferPool<long>(1); pool.Allocate(8, (nuint)alignment); });
+        Assert.Throws<ArgumentException>(() => { using var pool = new NativeArrayPool<long>(1); pool.Allocate(8, (nuint)alignment); });
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Through_The_Interface_Hands_Out_Whole_Zeroed_Slots()
     {
-        var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 5);
+        var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 5);
         try
         {
             Assert.True(pool.FreesIndividually);
@@ -141,16 +141,16 @@ public unsafe class AllocatorTests
 
             var a = (byte*)pool.Allocate(32, 16);
             new Span<byte>(a, 32).Fill(0xCC);
-            Assert.Equal(1, pool.InUse);
+            Assert.Equal(1, pool.RentedCount());
             pool.Free(a);
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, pool.RentedCount());
 
-            var p = NativeAllocator.New<Point, NativeBufferPool<int>>(ref pool);
+            var p = NativeAllocator.New<Point, NativeArrayPool<int>>(ref pool);
             Assert.True((byte*)p == a); // the same slot, zeroed again
             Assert.Equal(default, *p);
             Assert.All(new Span<byte>(p, 32).ToArray(), v => Assert.Equal(0, v));
             NativeAllocator.Free(ref pool, p);
-            Assert.Equal(0, pool.InUse);
+            Assert.Equal(0, pool.RentedCount());
         }
         finally
         {
@@ -161,16 +161,16 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Rejects_Requests_That_Do_Not_Fit_A_Slot()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 4);
+        using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 4);
         Assert.Throws<ArgumentException>(() => pool.Allocate(17, 16));
         Assert.Throws<ArgumentException>(() => pool.Allocate(16, 32));
-        Assert.Equal(0, pool.InUse);
+        Assert.Equal(0, pool.RentedCount());
     }
 
     [Fact]
     public void Pool_Free_Checks_The_Block_And_Catches_Double_Free()
     {
-        using var pool = new NativeBufferPool<long>(capacity: 2, slotLength: 2);
+        using var pool = new NativeArrayPool<long>(capacity: 2, slotLength: 2);
         var a = (byte*)pool.Allocate(16, 8);
         Assert.Throws<ArgumentException>(() => pool.Free(a + 8));
         Assert.Throws<ArgumentException>(() => { long local = 0; pool.Free(&local); });
@@ -182,14 +182,14 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Raw_Blocks_And_Leases_Share_Slots()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 2);
+        using var pool = new NativeArrayPool<int>(capacity: 2);
         var block = pool.Allocate(4, 4);
         using var lease = pool.New();
-        Assert.Equal(2, pool.InUse);
+        Assert.Equal(2, pool.RentedCount());
         Assert.False(pool.TryNew(out _));
         Assert.Throws<InvalidOperationException>(() => pool.Allocate(4, 4));
         pool.Free(block);
-        Assert.Equal(1, pool.InUse);
+        Assert.Equal(1, pool.RentedCount());
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public unsafe class AllocatorTests
     {
         var heap = new NativeHeap();
         var arena = new NativeArena(chunkSize: 4096);
-        var pool = new NativeBufferPool<Point>(capacity: 4);
+        var pool = new NativeArrayPool<Point>(capacity: 4);
         try
         {
             Cycle(ref heap, ref arena, ref pool);
@@ -216,7 +216,7 @@ public unsafe class AllocatorTests
             arena.Dispose();
         }
 
-        static void Cycle(ref NativeHeap heap, ref NativeArena arena, ref NativeBufferPool<Point> pool)
+        static void Cycle(ref NativeHeap heap, ref NativeArena arena, ref NativeArrayPool<Point> pool)
         {
             Churn(ref heap);
             Churn(ref arena);

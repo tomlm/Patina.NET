@@ -9,8 +9,9 @@ namespace Patina.Analyzers.Rules;
 /// <summary>
 /// PAT024: an owned struct the caller keeps is copied into a borrowing parameter of its own type, and the struct has
 /// members that change it. The copy shares the caller's storage: if the callee grows or clears its copy (a
-/// <c>PooledList&lt;T&gt;.Add</c> that reallocates), it returns storage the caller still points at. Structs whose
-/// only mutating member releases them (<c>Buffer&lt;T&gt;</c>, <c>ValueBuffer&lt;T&gt;</c>) are not reported,
+/// a list's <c>Add</c> that reallocates), it returns storage the caller still points at. Structs whose
+/// only mutating members release them or move them out (<c>RentedArray&lt;T&gt;</c>; a
+/// borrower's <c>Give()</c> is PAT028) are not reported,
 /// and neither are fresh values (nobody keeps the original) or hand-offs to <c>[Owns]</c> parameters.
 /// </summary>
 internal static class StructCopyRules
@@ -66,7 +67,7 @@ internal static class StructCopyRules
             if (member is IMethodSymbol { IsStatic: false, IsReadOnly: false, MethodKind: MethodKind.Ordinary or MethodKind.PropertySet } candidate
                 && candidate.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal
                 && candidate.Name is not ("Dispose" or "DisposeAsync")
-                && !model.GetMethodOwnership(candidate, DisposableTracking.OptIn).ReleasesReceiver)
+                && model.GetMethodOwnership(candidate, DisposableTracking.OptIn) is { ReleasesReceiver: false })
             {
                 return true;
             }

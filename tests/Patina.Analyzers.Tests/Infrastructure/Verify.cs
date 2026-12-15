@@ -32,6 +32,11 @@ internal static class Verify
             TestState.AdditionalReferences.Add(TestCompilation.RuntimeReference);
         }
 
+        /// <summary>Source generators to run before the analyzer (none by default); their output isn't compared.</summary>
+        public System.Collections.Generic.List<System.Type> Generators { get; } = new();
+
+        protected override System.Collections.Generic.IEnumerable<System.Type> GetSourceGenerators() => Generators;
+
         protected override CompilationOptions CreateCompilationOptions()
             => ((CSharpCompilationOptions)base.CreateCompilationOptions())
                 .WithAllowUnsafe(true)

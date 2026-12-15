@@ -12,7 +12,7 @@ namespace Patina.Analyzers.Tests.Rules;
 /// </summary>
 internal static class Allocators
 {
-    /// <summary>Test members plus small stand-ins for KeenSharp's Pool&lt;T&gt;, Lease&lt;T&gt;, and Arena.</summary>
+    /// <summary>Test members plus small stand-in allocators: a Pool&lt;T&gt; handing out Lease&lt;T&gt;, and an Arena.</summary>
     public static string Members(string members) => Code.Members(members) + """
 
         [Owned]
@@ -82,7 +82,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var first = pool.New();
-            var second = Own.Move(first);
+            var second = Own.Give(first);
             {|PAT025:pool|}.Dispose();
             second.Dispose();
         }
@@ -148,7 +148,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             using var pool = new Pool<int>(4);
             var lease = pool.New();
-            return Own.Move({|PAT025:lease|});
+            return Own.Give({|PAT025:lease|});
         }
         """));
 
@@ -240,7 +240,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             using var pool = new Pool<int>(4);
             var lease = pool.New();
-            var kept = Own.Move(lease);
+            var kept = Own.Give(lease);
             kept.Dispose();
         }
         """));
@@ -270,7 +270,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var lease = pool.New();
-            Keeper.KeepPool(Own.Move(pool));
+            Keeper.KeepPool(Own.Give(pool));
             lease.Dispose();
         }
 
@@ -288,7 +288,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var lease = pool.New();
-            Keeper.KeepPool(Own.Move(pool));
+            Keeper.KeepPool(Own.Give(pool));
             pool = new Pool<int>(8);
             pool.Dispose();
             lease.Dispose();

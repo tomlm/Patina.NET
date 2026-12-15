@@ -18,7 +18,7 @@ internal enum OwnState : ushort
     Live = 2,
 
     /// <summary>Ownership left this variable.</summary>
-    Moved = 4,
+    Given = 4,
 
     /// <summary>Disposed, returned to its pool, or freed.</summary>
     Released = 8,
@@ -51,15 +51,15 @@ internal enum OwnState : ushort
     AllocationEscaped = 512,
 
     /// <summary>
-    /// Moved out with the clearing <c>Own.Move(ref x)</c>: ownership left and the variable was reset to its default. Any
-    /// use is an error, as after <see cref="Moved"/>, except a drop of what is left: <c>x?.Dispose()</c>, or
+    /// Moved out with the clearing <c>Own.Give(ref x)</c>: ownership left and the variable was reset to its default. Any
+    /// use is an error, as after <see cref="Given"/>, except a drop of what is left: <c>x?.Dispose()</c>, or
     /// <c>x.Dispose()</c> on a struct, does nothing at run time, so it is not reported and discharges any path where
     /// the variable is still Live.
     /// </summary>
     Vacated = 1024,
 
     /// <summary>The states that make any further use an error.</summary>
-    Dead = Moved | Released | Vacated,
+    Dead = Given | Released | Vacated,
 }
 
 /// <summary>

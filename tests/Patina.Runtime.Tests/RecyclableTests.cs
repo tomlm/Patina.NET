@@ -65,9 +65,9 @@ public partial class RecyclableTests
         public Box(T value) => Value = value;
     }
 
-    [Patina.Owned(AutoDispose = true)]
+    [Patina.Owned]
     [Recyclable]
-    public sealed partial class Message
+    public sealed partial class Message : IDisposable
     {
         [Patina.Owns] private MemoryStream _body;
         public readonly int Id;
@@ -83,9 +83,9 @@ public partial class RecyclableTests
         public bool BodyDisposed => !_body.CanRead;
     }
 
-    [Patina.Owned(AutoDispose = true)]
+    [Patina.Owned]
     [Recyclable]
-    public partial class Pooled
+    public partial class Pooled : IDisposable
     {
         public int Value;
 
@@ -254,7 +254,7 @@ public partial class RecyclableTests
             var number = RecyclableTests_BoxRecycling<int>.Construct(ref arena, 3);
             Assert.Equal(3, number.Value);
 
-            using var pool = new InstancePool<Box<int>>();
+            using var pool = new ObjectPool<Box<int>>();
             Assert.Equal(4, pool.New(4).Value);
         }
         finally
@@ -292,7 +292,7 @@ public partial class RecyclableTests
     [Fact]
     public void A_Pool_Object_Goes_Back_On_Dispose_And_The_Next_New_Runs_The_Constructor_On_It()
     {
-        using var pool = new InstancePool<Message>(capacity: 4);
+        using var pool = new ObjectPool<Message>(capacity: 4);
         var first = pool.New(1, 16);
         Assert.Equal(0, pool.Idle);
         first.Dispose();
@@ -312,10 +312,10 @@ public partial class RecyclableTests
     [Fact]
     public void The_Shared_Pool_Works_Through_Its_Reference()
     {
-        var message = InstancePool<Message>.Shared.New(7, 8);
+        var message = ObjectPool<Message>.Shared.New(7, 8);
         Assert.Equal(7, message.Id);
         message.Dispose();
-        var again = InstancePool<Message>.Shared.New(8, 8);
+        var again = ObjectPool<Message>.Shared.New(8, 8);
         Assert.Equal(8, again.Id);
         again.Dispose();
     }
@@ -323,9 +323,9 @@ public partial class RecyclableTests
     [Fact]
     public void A_Derived_Object_Disposed_Through_The_Base_Dispose_Goes_Back_To_Its_Own_Pool()
     {
-        using var leaves = new InstancePool<PooledLeaf>(capacity: 4);
+        using var leaves = new ObjectPool<PooledLeaf>(capacity: 4);
         var leaf = leaves.New(1, "a");
-        leaf.Dispose();                                 // Pooled's generated Dispose: InstancePool<Pooled>.ReturnToPool
+        leaf.Dispose();                                 // Pooled's generated Dispose: ObjectPool<Pooled>.ReturnToPool
         Assert.Equal(1, leaves.Idle);
 
         var again = leaves.New(2, "b");
@@ -357,6 +357,7 @@ public partial class RecyclableTests
         }
     }
 
+#if DEBUG // ThrowIfStale is [Conditional("DEBUG")]: a Release build has no check to test
     [Fact]
     public void Debug_Builds_Catch_An_Object_Used_After_Its_Arena_Was_Reset()
     {
@@ -375,7 +376,7 @@ public partial class RecyclableTests
             Assert.Throws<StaleArenaObjectException>(() => circle.ThrowIfStale());
 
             new Node(1).ThrowIfStale();                 // a heap object is never stale
-            using var pool = new InstancePool<Node>();
+            using var pool = new ObjectPool<Node>();
             pool.New(1).ThrowIfStale();                 // nor is a pool object
         }
         finally
@@ -383,6 +384,7 @@ public partial class RecyclableTests
             arena.Dispose();
         }
     }
+#endif
 
     [Fact]
     public void Build_And_Reset_Cycles_Allocate_Nothing_After_Warmup()
@@ -442,7 +444,7 @@ public partial class RecyclableTests
     [Fact]
     public void Pool_Cycles_Allocate_Nothing_After_Warmup()
     {
-        using var pool = new InstancePool<Pooled>(capacity: 8);
+        using var pool = new ObjectPool<Pooled>(capacity: 8);
         pool.New(0).Dispose();
 
         var total = 0;

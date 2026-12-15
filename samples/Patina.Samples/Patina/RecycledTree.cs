@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Patina.Runtime;
@@ -30,9 +31,9 @@ internal static partial class RecycledTree
         public int Count() => 1 + (Left?.Count() ?? 0) + (Right?.Count() ?? 0);
     }
 
-    [Owned(AutoDispose = true)]
+    [Owned]
     [Recyclable]
-    public sealed partial class Box<T>
+    public sealed partial class Box<T> : IDisposable
     {
         public readonly T Value;
         public List<string> Notes = new();      // an initializer: a new list on every construction
@@ -58,17 +59,17 @@ internal static partial class RecycledTree
     public static bool BoxTwice(string value)
     {
         int first;
-        using (var box = InstancePool<Box<string>>.Shared.New(value))
+        using (var box = ObjectPool<Box<string>>.Shared.New(value))
         {
             box.Notes.Add("first");
             first = RuntimeHelpers.GetHashCode(box);    // the object's identity, without keeping a second reference
         }
 
-        using var again = InstancePool<Box<string>>.Shared.New(value + "!");
+        using var again = ObjectPool<Box<string>>.Shared.New(value + "!");
         return RuntimeHelpers.GetHashCode(again) == first && again.Value == value + "!" && again.Notes.Count == 0;
     }
 
-    [return: RegionOf(nameof(arena))]
+    // [return: RegionOf(nameof(arena))] is inferred: Build is private, and every return comes from the arena.
     private static Node Build(in Arena arena, int depth)
         => depth == 0
             ? arena.New<Node>(0)

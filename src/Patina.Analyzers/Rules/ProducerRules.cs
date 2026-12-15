@@ -60,6 +60,19 @@ internal static class ProducerRules
             return;
         }
 
+        // 'Own.Give(x);': x is emptied and its value thrown away, whatever x held.
+        if (producer is IInvocationOperation { Arguments.Length: 1 } give
+            && OwnershipModel.GetOwnHelper(give.TargetMethod) == OwnHelper.Give
+            && OperationHelpers.Unwrap(give.Arguments[0].Value) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
+            && Judge(model, tracking, producer).Verdict == Verdict.Discarded)
+        {
+            report(Diagnostic.Create(
+                Descriptors.PAT008_OwnershipDiscarded,
+                producer.Syntax.GetLocation(),
+                Abbreviate(producer.Syntax.ToString())));
+            return;
+        }
+
         if (Producers.Classify(model, tracking, producer) == ReturnOwnership.Borrowed)
         {
             return;
@@ -142,9 +155,9 @@ internal static class ProducerRules
                 return (Verdict.Fine, string.Empty);
 
             case IArgumentOperation argument:
-                // Own.Move(...) as an argument is the caller saying "the callee takes it", even if the callee
+                // Own.Give(...) as an argument is the caller saying "the callee takes it", even if the callee
                 // does not declare [Owns] (an unannotated library). Trust it, like Own.Escape.
-                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Move)
+                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Give)
                 {
                     return (Verdict.Fine, string.Empty);
                 }
@@ -182,7 +195,7 @@ internal static class ProducerRules
 
         if (argument.Parent is IInvocationOperation helper && OwnershipModel.GetOwnHelper(helper.TargetMethod) != OwnHelper.None)
         {
-            return (Verdict.Fine, string.Empty); // Own.Move/Escape/Forget decide
+            return (Verdict.Fine, string.Empty); // Own.Give/Escape/Forget decide
         }
 
         if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method)

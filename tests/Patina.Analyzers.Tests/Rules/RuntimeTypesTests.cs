@@ -11,183 +11,10 @@ namespace Patina.Analyzers.Tests.Rules;
 public class RuntimeTypesTests
 {
     [Fact]
-    public Task ValueBuffer_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
-        static string Decode(ReadOnlySpan<byte> utf8)
-        {
-            using var chars = new ValueBuffer<char>(utf8.Length);
-            int written = Encoding.UTF8.GetChars(utf8, chars.Span);
-            return new string(chars.Span[..written]);
-        }
-
-        static int Explicit(int n)
-        {
-            var buffer = new ValueBuffer<int>(n);
-            try
-            {
-                buffer.Span.Fill(1);
-                return buffer.Length;
-            }
-            finally
-            {
-                buffer.Dispose();
-            }
-        }
-
-        static int Statement(int n)
-        {
-            using (var buffer = new ValueBuffer<int>(n))
-            {
-                var sum = 0;
-                foreach (var x in buffer) sum += x;
-                return sum;
-            }
-        }
-
-        static int ViewInScope(int n)
-        {
-            using var buffer = new ValueBuffer<byte>(n);
-            Span<byte> span = buffer.Span;
-            span.Fill(3);
-            return span[0];
-        }
-
-        static void Branches(int n, bool flag)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            if (flag)
-            {
-                buffer.Span[0] = 1;
-                buffer.Dispose();
-                return;
-            }
-
-            switch (n)
-            {
-                case 1: buffer.Span[0] = 2; break;
-                default: break;
-            }
-
-            buffer.Dispose();
-        }
-
-        static void InLoop(int n)
-        {
-            for (var i = 0; i < n; i++)
-            {
-                using var buffer = new ValueBuffer<char>(i);
-                if (i == 3) continue;
-                if (i == 5) break;
-                buffer.Span.Fill('x');
-            }
-        }
-        """));
-
-    [Fact]
-    public Task ValueBuffer_Leaks_Are_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Forgotten(int n)
-        {
-            var {|PAT001:buffer|} = new ValueBuffer<byte>(n);
-            buffer.Span.Fill(0);
-        }
-
-        static void EarlyReturn(int n, bool flag)
-        {
-            var {|PAT001:buffer|} = new ValueBuffer<byte>(n);
-            if (flag) return;
-            buffer.Dispose();
-        }
-
-        static void SkippedInLoop(int n)
-        {
-            for (var i = 0; i < n; i++)
-            {
-                var {|PAT001:buffer|} = new ValueBuffer<char>(i);
-                if (i == 3) continue;
-                buffer.Dispose();
-            }
-        }
-
-        static int Discarded(int n) => {|PAT008:new ValueBuffer<int>(n)|}.Length;
-        """));
-
-    [Fact]
-    public Task ValueBuffer_Use_After_Dispose_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void After(int n)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            buffer.Dispose();
-            {|PAT002:buffer|}.Span[0] = 1;
-        }
-
-        static void SpanAfter(int n)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            Span<byte> span = buffer.Span;
-            buffer.Dispose();
-            {|PAT002:span|}[0] = 1;
-        }
-
-        static void MaybeAfter(int n, bool flag)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            if (flag) buffer.Dispose();
-            {|PAT003:buffer|}.Span[0] = 1;
-            {|PAT004:buffer|}.Dispose();
-        }
-        """));
-
-    [Fact]
-    public Task ValueBuffer_Double_Dispose_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Twice(int n)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            buffer.Dispose();
-            {|PAT004:buffer|}.Dispose();
-        }
-
-        static void MaybeTwice(int n, bool flag)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            if (flag) buffer.Dispose();
-            {|PAT004:buffer|}.Dispose();
-        }
-
-        // An explicit Dispose inside a using is the usual early release; Dispose empties the buffer, so the using's
-        // second call does nothing.
-        static void UsingAndExplicit(int n)
-        {
-            using var buffer = new ValueBuffer<byte>(n);
-            buffer.Dispose();
-        }
-        """));
-
-    [Fact]
-    public Task ValueBuffer_Copies_Are_Moves() => VerifyAnalyzerAsync(Code.Members("""
-        static void ImplicitCopy(int n)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            var copy = {|PAT010:buffer|};
-            copy.Dispose();
-            {|PAT002:buffer|}.Dispose();
-        }
-
-        // A ref struct cannot be a type argument on .NET 8, so ValueBuffer<T> moves only into an [Owns] parameter,
-        // and the compiler already refuses Own.Move out of a using.
-        static void Consume([Owns] ValueBuffer<byte> buffer) => buffer.Dispose();
-
-        static void HandOff(int n)
-        {
-            var buffer = new ValueBuffer<byte>(n);
-            buffer.Span.Fill(1);
-            Consume(buffer);
-        }
-        """));
-
-    [Fact]
-    public Task Buffer_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
+    public Task RentedArray_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
         static int Count(Stream stream)
         {
-            using var buffer = Buffer<byte>.Rent(81920);
+            using var buffer = ArrayPool<byte>.Shared.New(81920);
             int count = 0, read;
             while ((read = stream.Read(buffer.Span)) > 0)
             {
@@ -199,7 +26,7 @@ public class RuntimeTypesTests
 
         static async Task<int> CountAsync(Stream stream)
         {
-            using var buffer = Buffer<byte>.Rent(81920);
+            using var buffer = ArrayPool<byte>.Shared.New(81920);
             int total = 0, read;
             while ((read = await stream.ReadAsync(buffer.Memory)) > 0)
             {
@@ -209,18 +36,18 @@ public class RuntimeTypesTests
             return total;
         }
 
-        static void Consume([Owns] Buffer<byte> chunk) => chunk.Dispose();
+        static void Consume([Owns] RentedArray<byte> chunk) => chunk.Dispose();
 
         static void HandOff(int n)
         {
-            var chunk = Buffer<byte>.Rent(n);
+            var chunk = ArrayPool<byte>.Shared.New(n);
             chunk.Span.Fill(1);
             Consume(chunk);
         }
 
         static void HandOffWithCleanup(Stream stream, int n)
         {
-            var chunk = Buffer<byte>.Rent(n);
+            var chunk = ArrayPool<byte>.Shared.New(n);
             try
             {
                 stream.ReadExactly(chunk.Span);
@@ -235,9 +62,9 @@ public class RuntimeTypesTests
         }
 
         [return: Owned]
-        static Buffer<byte> Make(int n)
+        static RentedArray<byte> Make(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             buffer.Span.Clear();
             return buffer;
         }
@@ -246,38 +73,38 @@ public class RuntimeTypesTests
 
         static void Move(int n)
         {
-            var a = Buffer<byte>.Rent(n);
-            var b = Own.Move(a);
+            var a = ArrayPool<byte>.Shared.New(n);
+            var b = Own.Give(a);
             b.Dispose();
         }
         """));
 
     [Fact]
-    public Task Buffer_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Consume([Owns] Buffer<byte> chunk) => chunk.Dispose();
+    public Task RentedArray_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
+        static void Consume([Owns] RentedArray<byte> chunk) => chunk.Dispose();
 
         static void Leak(int n)
         {
-            var {|PAT001:buffer|} = Buffer<byte>.Rent(n);
+            var {|PAT001:buffer|} = ArrayPool<byte>.Shared.New(n);
             buffer.Span.Fill(0);
         }
 
         static async Task LeakAcrossAwait(Stream s)
         {
-            var {|PAT001:buffer|} = Buffer<byte>.Rent(16);
+            var {|PAT001:buffer|} = ArrayPool<byte>.Shared.New(16);
             await s.ReadAsync(buffer.Memory);
         }
 
         static void UseAfterHandOff(int n)
         {
-            var chunk = Buffer<byte>.Rent(n);
+            var chunk = ArrayPool<byte>.Shared.New(n);
             Consume(chunk);
             {|PAT002:chunk|}.Span[0] = 1;
         }
 
         static void MemoryAfterDispose(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             Memory<byte> memory = buffer.Memory;
             buffer.Dispose();
             {|PAT002:memory|}.Span[0] = 1;
@@ -285,27 +112,27 @@ public class RuntimeTypesTests
 
         static void Twice(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             buffer.Dispose();
             {|PAT004:buffer|}.Dispose();
         }
 
         static void Copy(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             var copy = {|PAT010:buffer|};
             copy.Dispose();
         }
 
         static void OutOfUsing(int n)
         {
-            using var buffer = Buffer<byte>.Rent(n);
-            Consume(Own.Move({|PAT009:buffer|}));
+            using var buffer = ArrayPool<byte>.Shared.New(n);
+            Consume({|PAT009:buffer|});
         }
 
         static Memory<byte> ReturnsView(int n)
         {
-            using var {|PAT021:buffer|} = Buffer<byte>.Rent(n);
+            using var {|PAT021:buffer|} = ArrayPool<byte>.Shared.New(n);
             return buffer.Memory;
         }
 
@@ -313,53 +140,87 @@ public class RuntimeTypesTests
 
         static void StoresView(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             s_last = buffer.Segment;
             {|PAT021:buffer|}.Dispose();
         }
 
         static void RunsLater(int n)
         {
-            var buffer = Buffer<byte>.Rent(n);
+            var buffer = ArrayPool<byte>.Shared.New(n);
             Task.Run(() => buffer.Span.Fill(1));
             {|PAT021:buffer|}.Dispose();
         }
         """));
 
     [Fact]
-    public Task Buffer_Fields() => VerifyAnalyzerAsync(Code.Members("""
+    public Task ArrayPool_New_Is_Judged_Against_A_Local_Pool_Only() => VerifyAnalyzerAsync(Code.Members("""
+        static RentedArray<int> s_kept;
+
+        static RentedArray<int> FromShared() => ArrayPool<int>.Shared.New(8);         // Shared lives forever
+
+        static RentedArray<int> FromCaller(ArrayPool<int> pool) => pool.New(8);       // the caller's pool outlives the call
+
+        static RentedArray<int> Escapes()
+        {
+            var pool = ArrayPool<int>.Shared.WithLimit(4);
+            return {|PAT025:pool.New(8)|};                                            // outlives the pool made here
         }
 
-        [Owned(AutoDispose = true)]
-        sealed partial class Generated
+        static void Stored()
         {
-            [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
+            var pool = ArrayPool<int>.Create(maxArrayLength: 64, maxArraysPerBucket: 4);
+            var array = pool.New(8);
+            s_kept = {|PAT005:{|PAT025:array|}|};                                        // escapes to a static
+        }
+
+        static int Local()
+        {
+            var pool = ArrayPool<int>.Shared.WithLimit(4);
+            using var array = pool.New(8);
+            if (pool.TryNew(8, out var more))
+            {
+                using (more) return array.Length + more.Length;
+            }
+
+            return array.Length;
+        }
+
+        static void Leaks(ArrayPool<int> pool)
+        {
+            var {|PAT001:array|} = pool.New(8);
+            array.Span.Fill(1);
+        }
+        """));
+
+    [Fact]
+    public Task RentedArray_Fields() => VerifyAnalyzerAsync(Code.Members("""
         }
 
         sealed class HandWritten : IDisposable
         {
-            [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
+            [Owns] private RentedArray<byte> _scratch = ArrayPool<byte>.Shared.New(4096);
             public void Dispose() => _scratch.Dispose();
         }
 
         sealed class Forgotten : IDisposable
         {
-            [Owns] private Buffer<byte> {|PAT006:_scratch|} = Buffer<byte>.Rent(4096);
+            [Owns] private RentedArray<byte> {|PAT006:_scratch|} = ArrayPool<byte>.Shared.New(4096);
             public void Dispose() { }
         }
 
         sealed class Swapping : IDisposable
         {
-            [Owns] private Buffer<byte> _current = Buffer<byte>.Rent(4096);
+            [Owns] private RentedArray<byte> _current = ArrayPool<byte>.Shared.New(4096);
 
             [return: Owned]
-            public Buffer<byte> Detach() => Own.Take(ref _current);
+            public RentedArray<byte> Detach() => Own.Take(ref _current);
 
             public void Replace(int n)
             {
                 var old = Own.Take(ref _current);
                 old.Dispose();
-                _current = Buffer<byte>.Rent(n);
+                _current = ArrayPool<byte>.Shared.New(n);
             }
 
             public void Dispose() => _current.Dispose();
@@ -367,161 +228,65 @@ public class RuntimeTypesTests
 
         sealed class ReplacingInOneCall : IDisposable
         {
-            [Owns] private Buffer<byte> _current = Buffer<byte>.Rent(4096);
+            [Owns] private RentedArray<byte> _current = ArrayPool<byte>.Shared.New(4096);
 
-            public void Replace(int n) => Own.Replace(ref _current, Buffer<byte>.Rent(n));
+            public void Replace(int n) => Own.Replace(ref _current, ArrayPool<byte>.Shared.New(n));
 
-            public void Swap([Owns] Buffer<byte> next) => Own.Replace(ref _current, next);
+            public void Swap([Owns] RentedArray<byte> next) => Own.Replace(ref _current, next);
 
             public void Dispose() => _current.Dispose();
         }
 
         sealed class Storing
         {
-            private static Buffer<byte> s_cache;
-            public void Keep(int n) => s_cache = {|PAT005:Buffer<byte>.Rent(n)|};
+            private static RentedArray<byte> s_cache;
+            public void Keep(int n) => s_cache = {|PAT005:ArrayPool<byte>.Shared.New(n)|};
         """));
 
     [Fact]
     public Task Own_Replace_Moves_Its_Value_In() => VerifyAnalyzerAsync(Code.Members("""
-        static void Store(ref Buffer<byte> slot, int n)
+        static void Store(ref RentedArray<byte> slot, int n)
         {
-            var next = Buffer<byte>.Rent(n);
+            var next = ArrayPool<byte>.Shared.New(n);
             Own.Replace(ref slot, next);
             {|PAT002:next|}.Span.Clear();
         }
         """));
 
     [Fact]
-    public Task PooledList_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
-        static int Sum()
-        {
-            using PooledList<int> xs = [1, 2, 3];
-            xs.Add(4);
-            var sum = 0;
-            foreach (var x in xs) sum += x;
-            return sum;
-        }
-
-        static int[] Filter(int[] all)
-        {
-            using var kept = new PooledList<int>();
-            foreach (var x in all)
-            {
-                if (x > 0) kept.Add(x);
-            }
-
-            return kept.ToArray();
-        }
-
-        static void Fill(ref PooledList<int> xs) => xs.Add(1);
-
-        // A using variable cannot be passed by ref (CS1657): a list a callee grows is released in finally.
-        static int ByRef()
-        {
-            PooledList<int> xs = [];
-            try
-            {
-                Fill(ref xs);
-                return xs.Count;
-            }
-            finally
-            {
-                xs.Dispose();
-            }
-        }
-
-        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
-
-        static void HandOff()
-        {
-            PooledList<int> xs = [1, 2];
-            Consume(xs);
-        }
-
-        [return: Owned]
-        static PooledList<string> Names() => ["a", "b"];
-
-        static int Caller()
-        {
-            using var names = Names();
-            return names.Count;
-        }
-        """));
-
-    [Fact]
-    public Task PooledList_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Leak()
-        {
-            PooledList<int> {|PAT001:xs|} = [1, 2, 3];
-            xs.Add(4);
-        }
-
-        static void LeakFromNew()
-        {
-            var {|PAT001:xs|} = new PooledList<int>(16);
-            xs.Add(4);
-        }
-
-        static void LeakOnOnePath(bool flag)
-        {
-            PooledList<int> {|PAT001:xs|} = [1];
-            if (flag) return;
-            xs.Dispose();
-        }
-
-        static void AfterDispose()
-        {
-            PooledList<int> xs = [1];
-            xs.Dispose();
-            {|PAT002:xs|}.Add(2);
-        }
-
-        static void SpanAfterDispose()
-        {
-            using PooledList<int> xs = [1];
-            Span<int> span = xs.Span;
-            xs.Dispose();
-            {|PAT002:span|}[0] = 2;
-        }
-
-        static void Twice()
-        {
-            PooledList<int> xs = [1];
-            xs.Dispose();
-            {|PAT004:xs|}.Dispose();
-        }
-
-        static void Copy()
-        {
-            PooledList<int> xs = [1];
-            var copy = {|PAT010:xs|};
-            copy.Dispose();
-        }
-
-        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
-
-        static void OutOfUsing()
-        {
-            using PooledList<int> xs = [1];
-            Consume(Own.Move({|PAT009:xs|}));
-        }
-        """));
-
-    [Fact]
     public Task PAT024_A_Mutable_Owned_Struct_Copied_Into_A_Borrower() => VerifyAnalyzerAsync(Code.Members("""
-        static void Grow(PooledList<int> copy) => copy.Add(1);
-        static void GrowIn(in PooledList<int> copy) { }
-        static void GrowRef(ref PooledList<int> list) => list.Add(1);
-        static int Read(Buffer<byte> copy) => copy.Length;
-        static void Take([Owns] PooledList<int> list) => list.Dispose();
+        // A list over an array it replaces as it grows: a copy that grows leaves the original pointing at the old array.
+        [Owned]
+        public struct Bag : IDisposable
+        {
+            private int[] _items;
+            private int _count;
+
+            public Bag(int capacity) { _items = new int[capacity]; _count = 0; }
+
+            public readonly int Count => _count;
+
+            public void Add(int item)
+            {
+                if (_count == _items.Length) Array.Resize(ref _items, _count * 2 + 1);
+                _items[_count++] = item;
+            }
+
+            public void Dispose() => _count = 0;
+        }
+
+        static void Grow(Bag copy) => copy.Add(1);
+        static void GrowIn(in Bag copy) { }
+        static void GrowRef(ref Bag bag) => bag.Add(1);
+        static int Read(RentedArray<byte> copy) => copy.Length;
+        static void Take([Owns] Bag bag) => bag.Dispose();
         static int Count(object any) => any.GetHashCode();
 
-        static PooledList<int> s_field;
+        static Bag s_field;
 
         static void Copies()
         {
-            using PooledList<int> xs = [1];
+            using var xs = new Bag(1);
             Grow({|PAT024:xs|});
             GrowIn({|PAT024:xs|});
             Grow({|PAT024:s_field|});
@@ -529,42 +294,42 @@ public class RuntimeTypesTests
 
         static void Fine()
         {
-            PooledList<int> xs = [1];
+            var xs = new Bag(1);
             try
             {
-                GrowRef(ref xs);           // by ref: the callee changes the caller's list
-                Grow({|PAT008:[1, 2]|});   // not a copy (nobody else holds it), but nobody releases it either
-                Count(xs.Count);           // not the struct itself
+                GrowRef(ref xs);               // by ref: the callee changes the caller's bag
+                Grow({|PAT008:new Bag(2)|});   // not a copy (nobody else holds it), but nobody releases it either
+                Count(xs.Count);               // not the struct itself
             }
             finally
             {
                 xs.Dispose();
             }
 
-            PooledList<int> ys = [2];
-            Take(ys);                      // a hand-off, not a copy
+            var ys = new Bag(2);
+            Take(ys);                          // a hand-off, not a copy
 
-            using var buffer = Buffer<byte>.Rent(4);
-            Read(buffer);                  // only readonly members besides Dispose
+            using var buffer = ArrayPool<byte>.Shared.New(4);
+            Read(buffer);                      // only readonly members besides Dispose
         }
 
-        static void Forward(PooledList<int> borrowed) => Grow({|PAT024:borrowed|});
+        static void Forward(Bag borrowed) => Grow({|PAT024:borrowed|});
         """));
     [Fact]
-    public Task Buffer_Of_Owned_Elements_Lends_Them_By_Reference() => VerifyAnalyzerAsync(Code.Members("""
+    public Task RentedArray_Of_Owned_Elements_Lends_Them_By_Reference() => VerifyAnalyzerAsync(Code.Members("""
         static void Owns(int n)
         {
-            using var rows = Buffer<Buffer<byte>>.Allocate(n);
-            Own.Replace(ref rows[0], Buffer<byte>.Rent(16));
+            using var rows = ArrayPool<RentedArray<byte>>.Shared.New(n);
+            Own.Replace(ref rows[0], ArrayPool<byte>.Shared.New(16));
             ref var row = ref rows[0];
             row.Span.Clear();
             foreach (ref var each in rows.Span) each.Span.Clear();
         }
 
-        static void LendsAsMemory(Buffer<Buffer<byte>> rows)
+        static void LendsAsMemory(RentedArray<RentedArray<byte>> rows)
         {
-            {|PAT026:Memory<Buffer<byte>>|} memory = rows.Memory;
-            {|PAT026:IMemoryOwner<Buffer<byte>>|} owner = rows;
+            {|PAT026:Memory<RentedArray<byte>>|} memory = rows.Memory;
+            {|PAT026:IMemoryOwner<RentedArray<byte>>|} owner = rows;
         }
         """));
 }

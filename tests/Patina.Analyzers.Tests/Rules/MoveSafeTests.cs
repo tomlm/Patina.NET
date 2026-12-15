@@ -149,8 +149,8 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         void OwnHelpers()
         {
             var lease = new Lease<int>();
-            var moved = Own.Move(lease);
-            var explicitMove = Own.Move<Lease<int>>(moved);
+            var moved = Own.Give(lease);
+            var explicitMove = Own.Give<Lease<int>>(moved);
             explicitMove.Dispose();
         }
 

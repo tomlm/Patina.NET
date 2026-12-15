@@ -20,7 +20,7 @@ namespace Patina.CodeFixes;
 
 /// <summary>
 /// PAT001 fixes for a leaking local: add <c>using</c>; wrap the rest of the scope in try/finally (when the value
-/// is moved on some path, those moves become <c>Own.Take(ref x)</c> so the finally only releases what is still
+/// is given away on some path, those hand-offs become <c>Own.Take(ref x)</c> so the finally only releases what is still
 /// owned); or mark a deliberate leak with <c>Own.Forget</c>.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(LeakFixer)), Shared]
@@ -46,8 +46,14 @@ public sealed class LeakFixer : PatinaFixer
         var compilation = semanticModel.Compilation;
         var disposable = FixHelpers.IsDisposable(local.Type, compilation);
         var asyncOnly = !disposable && FixHelpers.IsAsyncDisposable(local.Type, compilation) && FixHelpers.IsInAsyncFunction(statement);
-        var moved = diagnostic.Properties.ContainsKey(Descriptors.MovedProperty);
+        var moved = diagnostic.Properties.ContainsKey(Descriptors.GivenProperty);
         var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
+
+        // A 'using' still fits a value given away only with Own.Give(x), which empties the variable it disposes.
+        if (moved && (disposable || asyncOnly))
+        {
+            moved = !GivenOnlyWithOwnGive(statement, local, semanticModel, await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false), cancellationToken);
+        }
 
         if (!moved && (disposable || asyncOnly) && statement.Parent is BlockSyntax or GlobalStatementSyntax && !IsWritten(statement, local, semanticModel, cancellationToken))
         {
@@ -96,6 +102,28 @@ public sealed class LeakFixer : PatinaFixer
         return updated.WithLeadingTrivia(leading);
     }
 
+    /// <summary>Every hand-off of the local is an <c>Own.Give(x)</c>; the rest only borrow it (and no lambda captures it).</summary>
+    private static bool GivenOnlyWithOwnGive(LocalDeclarationStatementSyntax statement, ILocalSymbol local, SemanticModel semanticModel, OwnershipModel model, CancellationToken cancellationToken)
+    {
+        foreach (var identifier in statement.Parent!.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            if (identifier.Identifier.ValueText != local.Name
+                || !SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier, cancellationToken).Symbol, local))
+            {
+                continue;
+            }
+
+            if (identifier.Ancestors().Any(a => a is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+                || semanticModel.GetOperation(identifier, cancellationToken) is not { } reference
+                || Classify(reference, model) is not (Use.Borrow or Use.Given))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>'using' locals are read-only, so any later write rules the fix out.</summary>
     private static bool IsWritten(LocalDeclarationStatementSyntax statement, ILocalSymbol local, SemanticModel model, CancellationToken cancellationToken)
     {
@@ -122,8 +150,8 @@ public sealed class LeakFixer : PatinaFixer
 
     /// <summary>
     /// Wraps the statements after the declaration in <c>try { ... } finally { x?.Dispose(); }</c>. Every place the
-    /// rest hands the value off (moves, returns, stores, releases) becomes <c>Own.Take(ref x)</c>, which clears
-    /// <c>x</c>, so the finally only releases a value the method still owns. Null when a use cannot be rewritten
+    /// rest hands the value off (returns, stores, releases) becomes <c>Own.Give(x)</c>, which clears <c>x</c>, so the
+    /// finally only releases a value the method still owns; an <c>Own.Give(x)</c> already there stays. Null when a use cannot be rewritten
     /// safely (writes to x, ref/out arguments, lambda captures, [OwnsWhen] arguments).
     /// </summary>
     internal static BlockSyntax? TryWrapInTryFinally(
@@ -134,7 +162,7 @@ public sealed class LeakFixer : PatinaFixer
         OwnershipModel model,
         CancellationToken cancellationToken)
     {
-        // An owned struct (Buffer<T>) cannot be '?.'-disposed or made nullable without changing its type.
+        // An owned struct (RentedArray<T>) cannot be '?.'-disposed or made nullable without changing its type.
         if (local.Type.IsValueType)
         {
             return null;
@@ -166,17 +194,13 @@ public sealed class LeakFixer : PatinaFixer
                 return null;
             }
 
-            var take = FixHelpers.OwnTake(local.Name);
             switch (Classify(reference, model))
             {
                 case Use.Borrow:
+                case Use.Given:
                     break;
                 case Use.Transfer:
-                    replacements[identifier] = take.WithTriviaFrom(identifier);
-                    break;
-                case Use.MoveCall:
-                    var moveCall = ((IArgumentOperation)OperationHelpers.GetConsumer(reference, out _)!).Parent!.Syntax;
-                    replacements[moveCall] = take.WithTriviaFrom(moveCall);
+                    replacements[identifier] = FixHelpers.OwnCall("Give", IdentifierName(local.Name)).WithTriviaFrom(identifier);
                     break;
                 default:
                     return null;
@@ -191,16 +215,7 @@ public sealed class LeakFixer : PatinaFixer
         var tryStatement = TryStatement(Block(rewritten), default, FinallyClause(Block(release)))
             .WithAdditionalAnnotations(Formatter.Annotation);
 
-        // Own.Take needs a nullable location: 'var' already is; an explicit non-nullable type gains '?'.
-        var declaration = statement;
-        if (!statement.Declaration.Type.IsVar && local.Type.NullableAnnotation == NullableAnnotation.NotAnnotated
-            && semanticModel.GetNullableContext(statement.SpanStart).AnnotationsEnabled())
-        {
-            declaration = statement.WithDeclaration(statement.Declaration.WithType(
-                NullableType(statement.Declaration.Type.WithoutTrailingTrivia()).WithTrailingTrivia(statement.Declaration.Type.GetTrailingTrivia())));
-        }
-
-        var statements = block.Statements.Take(index).Append(declaration).Append(tryStatement);
+        var statements = block.Statements.Take(index).Append(statement).Append(tryStatement);
         return block.WithStatements(List(statements));
     }
 
@@ -208,7 +223,7 @@ public sealed class LeakFixer : PatinaFixer
     {
         Borrow,
         Transfer,
-        MoveCall,
+        Given, // Own.Give(x): already clears x
         Unsupported,
     }
 
@@ -223,7 +238,7 @@ public sealed class LeakFixer : PatinaFixer
                 {
                     return own switch
                     {
-                        OwnHelper.Move => Use.MoveCall,
+                        OwnHelper.Give => Use.Given,
                         OwnHelper.Escape or OwnHelper.Forget or OwnHelper.Claim => Use.Transfer,
                         _ => Use.Unsupported,
                     };
@@ -273,49 +288,59 @@ public sealed class LeakFixer : PatinaFixer
 }
 
 /// <summary>
-/// PAT009: a <c>using</c> local is moved out (returned, handed to an owner), so the <c>using</c> would dispose a
-/// value someone else now owns. Drop the <c>using</c> and release it in a <c>finally</c> instead, where every
-/// hand-off becomes <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
+/// PAT009: a <c>using</c> local is handed off (returned, stored, given to an owner) without <c>Own.Give</c>, so the
+/// <c>using</c> would dispose a value someone else now owns. The first fix wraps the hand-off in <c>Own.Give(x)</c>,
+/// which empties the variable so the <c>using</c> releases nothing. The second drops the <c>using</c> and releases the
+/// value in a <c>finally</c> instead, where every hand-off becomes <c>Own.Give(x)</c>: the finally then releases it
+/// only on the paths that kept it.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingMoveFixer)), Shared]
 public sealed class UsingMoveFixer : PatinaFixer
 {
-    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_MoveOutOfUsing.Id);
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_GiveAwayUsing.Id);
 
     internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-        if (semanticModel?.GetSymbolInfo(node, cancellationToken).Symbol is not ILocalSymbol { Type.IsReferenceType: true } local
-            || local.DeclaringSyntaxReferences.Length != 1
-            || local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
+        if (semanticModel?.GetSymbolInfo(node, cancellationToken).Symbol is not ILocalSymbol local || node is not ExpressionSyntax reference)
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
+        fixes.Add(new PatinaFix(
+            $"Wrap in Own.Give({local.Name})",
+            EquivalenceKeys.InsertGive,
+            c => FixHelpers.ReplaceAsync(document, reference, FixHelpers.OwnCall("Give", reference.WithoutTrivia()).WithTriviaFrom(reference), c, "Patina")));
+
+        if (local.Type.IsReferenceType
+            && local.DeclaringSyntaxReferences.Length == 1
+            && local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is VariableDeclaratorSyntax
             {
                 Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax { Parent: BlockSyntax block } statement },
             }
-            || !statement.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
-            || statement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)
-            || !FixHelpers.IsDisposable(local.Type, semanticModel.Compilation))
+            && statement.UsingKeyword.IsKind(SyntaxKind.UsingKeyword)
+            && !statement.AwaitKeyword.IsKind(SyntaxKind.AwaitKeyword)
+            && FixHelpers.IsDisposable(local.Type, semanticModel.Compilation))
         {
-            return ImmutableArray<PatinaFix>.Empty;
+            var model = await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false);
+            var wrapped = LeakFixer.TryWrapInTryFinally(block, statement, local, semanticModel, model, cancellationToken);
+            if (wrapped is not null)
+            {
+                // The declaration keeps its place in the block; it just stops being a 'using'.
+                var index = block.Statements.IndexOf(statement);
+                var declaration = (LocalDeclarationStatementSyntax)wrapped.Statements[index];
+                var plain = declaration
+                    .WithUsingKeyword(default)
+                    .WithLeadingTrivia(declaration.GetLeadingTrivia());
+                wrapped = wrapped.WithStatements(wrapped.Statements.Replace(declaration, plain));
+                fixes.Add(new PatinaFix(
+                    $"Release '{local.Name}' in a finally block instead of 'using'",
+                    EquivalenceKeys.UsingToFinally,
+                    c => FixHelpers.ReplaceAsync(document, block, wrapped, c, "Patina")));
+            }
         }
 
-        var model = await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false);
-        var wrapped = LeakFixer.TryWrapInTryFinally(block, statement, local, semanticModel, model, cancellationToken);
-        if (wrapped is null)
-        {
-            return ImmutableArray<PatinaFix>.Empty;
-        }
-
-        // The declaration keeps its place in the block; it just stops being a 'using'.
-        var index = block.Statements.IndexOf(statement);
-        var declaration = (LocalDeclarationStatementSyntax)wrapped.Statements[index];
-        var plain = declaration
-            .WithUsingKeyword(default)
-            .WithLeadingTrivia(declaration.GetLeadingTrivia());
-        wrapped = wrapped.WithStatements(wrapped.Statements.Replace(declaration, plain));
-
-        return ImmutableArray.Create(new PatinaFix(
-            $"Release '{local.Name}' in a finally block instead of 'using'",
-            EquivalenceKeys.UsingToFinally,
-            c => FixHelpers.ReplaceAsync(document, block, wrapped, c, "Patina")));
+        return fixes.ToImmutable();
     }
 }

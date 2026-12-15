@@ -24,17 +24,17 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(
         Descriptors.PAT001_MayLeak,
-        Descriptors.PAT002_UseAfterMoveOrRelease,
-        Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
+        Descriptors.PAT002_UseAfterGiveOrRelease,
+        Descriptors.PAT003_PossibleUseAfterGiveOrRelease,
         Descriptors.PAT004_DoubleRelease,
         Descriptors.PAT005_EscapesToUnownedStorage,
         Descriptors.PAT006_OwnedMemberNotReleased,
         Descriptors.PAT007_BorrowedValueReleased,
         Descriptors.PAT008_OwnershipDiscarded,
-        Descriptors.PAT009_MoveOutOfUsing,
+        Descriptors.PAT009_GiveAwayUsing,
         Descriptors.PAT010_ImplicitCopy,
         Descriptors.PAT011_WrongPool,
-        Descriptors.PAT012_MoveInLoop,
+        Descriptors.PAT012_GiveInLoop,
         Descriptors.PAT013_AsyncReleasedSynchronously,
         Descriptors.PAT014_CannotGenerateDispose,
         Descriptors.PAT015_InvalidReleaseMember,
@@ -52,6 +52,13 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT029_ReturnsThisViolated,
         Descriptors.PAT030_ReturnsThisNotSatisfied,
         Descriptors.PAT031_ConsumingAndReturnsThis,
+        Descriptors.PAT042_UndeclaredOwnership,
+        Descriptors.PAT043_InvalidNativeObject,
+        Descriptors.PAT044_NativeObjectHasManagedField,
+        Descriptors.PAT045_NativeObjectFieldByValue,
+        Descriptors.PAT046_NativeObjectFromManagedArena,
+        Descriptors.PAT047_OwnsOnArenaOnlyType,
+        Descriptors.PAT048_GiveClearsReadonlyField,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -121,6 +128,12 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         {
             context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
         }
+        // [NativeObject] (PAT046): only where Patina.Runtime.Native's attribute exists at all.
+        if (context.Compilation.GetTypeByMetadataName(NativeObjectModelBuilder.AttributeMetadataName) is not null)
+        {
+            context.RegisterOperationAction(NativeObjectRules.AnalyzeInvocation, OperationKind.Invocation);
+        }
+
         context.RegisterOperationAction(
             operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
@@ -135,8 +148,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         var type = (INamedTypeSymbol)context.Symbol;
         GenerationRules.Analyze(context, type);
 
-        // A generated Dispose releases every [Owns] member by construction, so PAT006 does not apply.
-        var tracker = DisposeModelBuilder.IsGenerationTarget(type) ? null : DisposeTracker.Create(model, type);
+        // A generated Dispose releases every [Owns] member by construction, so PAT006 does not apply. Neither does it to an
+        // arena-only type, whose arena never disposes it: PAT047 reports its [Owns] members instead.
+        var tracker = DisposeModelBuilder.IsGenerationTarget(type) || DisposeRules.ReportArenaOnlyOwner(context, type)
+            ? null
+            : DisposeTracker.Create(model, type);
         context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model, type, tracker));
         if (tracker is not null)
         {
@@ -172,6 +188,14 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             analyzedRoot = root;
+
+            // Inference reads bodies; hand it this one, already bound, and judge a public member's signature (PAT042).
+            var inference = model.GetInference(tracking);
+            if (inference.SeedBody(method, root))
+            {
+                InferenceRules.AnalyzeMethod(context.ReportDiagnostic, method, model, tracking);
+            }
+
             tracker?.RecordFacts(method, root, tracking);
             var isEntry = tracker is not null && tracker.IsEntry(method);
 

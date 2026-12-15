@@ -3,8 +3,8 @@ using System;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// <see cref="Arena.NewObject{T}"/>: the managed arena serving classes, the lowering target of <c>new(arena) C(...)</c>
-/// for an owned <c>.ks</c> class. Each class has its own internal object arena inside the one <see cref="Arena"/>.
+/// <see cref="Arena.NewObject{T}"/>: the managed arena serving classes, under the factories <c>[Recyclable]</c>
+/// generates. Each class has its own internal object arena inside the one <see cref="Arena"/>.
 /// </summary>
 public class ArenaObjectTests
 {

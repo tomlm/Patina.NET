@@ -3,7 +3,9 @@ using System;
 namespace Patina;
 
 /// <summary>
-/// On a type: values of this type are tracked by Patina and must be released exactly once.
+/// On a type: values of this type are tracked by Patina and must be released exactly once. A <c>partial</c> owned type
+/// that lists <c>IDisposable</c> (or <c>IAsyncDisposable</c>) in its declaration and writes no <c>Dispose</c> of its own
+/// gets one generated, releasing its <see cref="OwnsAttribute"/> members in reverse declaration order.
 /// On a return value (<c>[return: Owned]</c>): the caller receives ownership of the returned value.
 /// </summary>
 [AttributeUsage(
@@ -12,11 +14,4 @@ namespace Patina;
     AllowMultiple = false)]
 public sealed class OwnedAttribute : Attribute
 {
-    /// <summary>
-    /// On a <c>partial</c> type with <see cref="OwnsAttribute"/> fields: generate <c>Dispose</c> (and
-    /// <c>DisposeAsync</c> when an owned field is async-disposable) and add the matching interfaces. Owned
-    /// fields are released in reverse declaration order. Use this instead of declaring
-    /// <c>public partial void Dispose();</c>, for example on a type derived from a disposable base.
-    /// </summary>
-    public bool AutoDispose { get; set; }
 }

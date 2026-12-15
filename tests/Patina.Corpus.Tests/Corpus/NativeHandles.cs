@@ -43,7 +43,7 @@ internal sealed class Signal : IDisposable
             throw new InvalidOperationException("CreateEvent failed");
         }
 
-        return new Signal(Own.Move(handle));
+        return new Signal(Own.Give(handle));
     }
 
     public void Set() => NativeMethods.SetEvent(_handle);

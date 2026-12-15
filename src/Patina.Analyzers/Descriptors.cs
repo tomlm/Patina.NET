@@ -7,8 +7,8 @@ internal static class Descriptors
 {
     public const string Category = "Ownership";
 
-    /// <summary>PAT001 property: "true" when the value is moved or handed off on some path (prefer try/finally to 'using').</summary>
-    public const string MovedProperty = "Patina.Moved";
+    /// <summary>PAT001 property: "true" when the value is given away or handed off on some path (prefer try/finally to 'using').</summary>
+    public const string GivenProperty = "Patina.Given";
 
     /// <summary>PAT001 property: "true" for a leak at function exit (the location is the declaration).</summary>
     public const string ExitProperty = "Patina.Exit";
@@ -27,23 +27,23 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT001_MayLeak = Create(
         "PAT001",
         "Owned value may leak",
-        "'{0}' may leak: the value it owns is not released, moved, or returned on every path",
+        "'{0}' may leak: the value it owns is not released, given away, or returned on every path",
         DiagnosticSeverity.Warning,
-        "An owned local is still Live on some path to method exit, or is overwritten while Live. Release it with 'using', move it with Own.Move, or mark a deliberate leak with Own.Forget.");
+        "An owned local is still Live on some path to method exit, or is overwritten while Live. Release it with 'using', give it away with Own.Give, or mark a deliberate leak with Own.Forget.");
 
-    public static readonly DiagnosticDescriptor PAT002_UseAfterMoveOrRelease = Create(
+    public static readonly DiagnosticDescriptor PAT002_UseAfterGiveOrRelease = Create(
         "PAT002",
-        "Use after move or release",
+        "Use after give or release",
         "'{0}' is used after it was {1}",
         DiagnosticSeverity.Error,
-        "The variable is read after its value was moved to a new owner or released on every path that reaches this use.");
+        "The variable is read after its value was given to a new owner or released on every path that reaches this use.");
 
-    public static readonly DiagnosticDescriptor PAT003_PossibleUseAfterMoveOrRelease = Create(
+    public static readonly DiagnosticDescriptor PAT003_PossibleUseAfterGiveOrRelease = Create(
         "PAT003",
-        "Possible use after move or release",
+        "Possible use after give or release",
         "'{0}' may be used after it was {1}",
         DiagnosticSeverity.Warning,
-        "The variable is read after its value was moved to a new owner or released on some path that reaches this use.");
+        "The variable is read after its value was given to a new owner or released on some path that reaches this use.");
 
     public static readonly DiagnosticDescriptor PAT004_DoubleRelease = Create(
         "PAT004",
@@ -64,7 +64,7 @@ internal static class Descriptors
         "Owned field not released",
         "'{0}' is [Owns], but {1}",
         DiagnosticSeverity.Warning,
-        "A type that owns a field or property must release it on every path of Dispose/DisposeAsync (directly or through a method of the type that Dispose calls), and must have a Dispose method at all.");
+        "A type that owns a field or property must release it on every path of Dispose/DisposeAsync (directly or through a method of the type that Dispose calls), and must have a Dispose method at all. Declaring ': IDisposable' on a partial type with no Dispose of its own makes Patina generate one that releases every [Owns] member.");
 
     public static readonly DiagnosticDescriptor PAT007_BorrowedValueReleased = Create(
         "PAT007",
@@ -80,19 +80,19 @@ internal static class Descriptors
         DiagnosticSeverity.Warning,
         "The result of an owned-returning call is ignored, used once as a temporary, or passed to a parameter that only borrows it, so nothing releases it. Keep it in a 'using' variable.");
 
-    public static readonly DiagnosticDescriptor PAT009_MoveOutOfUsing = Create(
+    public static readonly DiagnosticDescriptor PAT009_GiveAwayUsing = Create(
         "PAT009",
-        "Move out of a using variable",
-        "'{0}' is declared with 'using' and will be disposed at the end of its scope, but ownership moves out of that scope here",
+        "Giving away a using variable",
+        "'{0}' is declared with 'using' and will be disposed at the end of its scope, but ownership leaves that scope here",
         DiagnosticSeverity.Error,
         "Returning, storing, or handing a 'using' local to a new owner that outlives the scope gives away a value that is about to be disposed. Remove 'using' and dispose it on the paths that keep it.");
 
     public static readonly DiagnosticDescriptor PAT010_ImplicitCopy = Create(
         "PAT010",
         "Implicit copy of owned value",
-        "'{0}' moves ownership implicitly; write Own.Move({0}) to make the move explicit",
+        "'{0}' gives ownership away implicitly; write Own.Give({0}) to make it explicit",
         DiagnosticSeverity.Warning,
-        "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, moves the value. Own.Move makes the move visible at the call site.");
+        "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, gives the value away. Own.Give makes that visible at the call site.");
 
     public static readonly DiagnosticDescriptor PAT011_WrongPool = Create(
         "PAT011",
@@ -101,12 +101,12 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A pooled buffer must go back to the pool it came from; returning it elsewhere corrupts both pools.");
 
-    public static readonly DiagnosticDescriptor PAT012_MoveInLoop = Create(
+    public static readonly DiagnosticDescriptor PAT012_GiveInLoop = Create(
         "PAT012",
-        "Owned value moved inside a loop",
-        "'{0}' is moved inside a loop but assigned outside it, so a later iteration moves a value it no longer owns",
+        "Owned value given away inside a loop",
+        "'{0}' is given away inside a loop but assigned outside it, so a later iteration gives away a value it no longer owns",
         DiagnosticSeverity.Error,
-        "A move in a loop body of a variable assigned outside the loop runs again on the next iteration, after ownership has already left.");
+        "Giving away, in a loop body, a variable assigned outside the loop happens again on the next iteration, after ownership has already left.");
 
     public static readonly DiagnosticDescriptor PAT013_AsyncReleasedSynchronously = Create(
         "PAT013",
@@ -120,7 +120,7 @@ internal static class Descriptors
         "Generated Dispose cannot be produced",
         "Patina cannot generate {0} for '{1}': {2}",
         DiagnosticSeverity.Error,
-        "A type asked for generated disposal (a partial Dispose/DisposeAsync declaration or [Owned(AutoDispose = true)]) but is not partial, has no [Owns] fields, or cannot chain to its base type.");
+        "A type asked for generated disposal (': IDisposable' or ': IAsyncDisposable' with no Dispose of its own, a partial Dispose/DisposeAsync declaration, or [Owns] members on a type derived from a disposable base) but is not partial, has nothing to release, or cannot chain to its base type.");
 
     public static readonly DiagnosticDescriptor PAT015_InvalidReleaseMember = Create(
         "PAT015",
@@ -155,7 +155,7 @@ internal static class Descriptors
         "Unverified ownership assertion",
         "Unverified ownership assertion: {0}",
         DiagnosticSeverity.Info,
-        "Marks every ownership assertion Patina takes on trust: Own.Claim, and Own.Move into a parameter that does not declare ownership. Not a bug; raise the severity to review or forbid them, as a Rust codebase audits 'unsafe'.");
+        "Marks every ownership assertion Patina takes on trust: Own.Claim, and Own.Give into a parameter that does not declare ownership. Not a bug; raise the severity to review or forbid them, as a Rust codebase audits 'unsafe'.");
 
     public static readonly DiagnosticDescriptor PAT021_ViewOutlivesOwner = Create(
         "PAT021",
@@ -166,7 +166,7 @@ internal static class Descriptors
 
     public static readonly DiagnosticDescriptor PAT023_StoredValueGivenAway = Create(
         "PAT023",
-        "Value held by an owner released or moved",
+        "Value held by an owner released or given away",
         "'{0}' was stored in {1}, which owns it now, so it must not be {2} here",
         DiagnosticSeverity.Warning,
         "Storing a value in an [Owns] field or [Owns] collection of this object hands ownership to the object; the variable keeps a borrow, usable while the object holds the value. Releasing it, or handing it to another owner, releases it twice: here, and again when the object is disposed. Take it out of the owner first.");
@@ -176,7 +176,7 @@ internal static class Descriptors
         "Owned struct copied into a borrowing parameter",
         "'{0}' is copied into '{1}', which can change its copy; if the copy grows or is cleared there, '{0}' keeps pointing at storage that was given back. Pass it by ref, or with [Owns] to hand it over.",
         DiagnosticSeverity.Info,
-        "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as PooledList<T>.Add growing into a new rental and returning the old one, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
+        "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as a list's Add growing into a new array and returning the old one to its pool, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
 
     public static readonly DiagnosticDescriptor PAT025_AllocationOutlivesAllocator = Create(
         "PAT025",
@@ -197,14 +197,14 @@ internal static class Descriptors
         "Invalid [Consuming] method",
         "[Consuming] on '{0}' has no effect: {1}",
         DiagnosticSeverity.Error,
-        "[Consuming] moves the receiver into an instance method. A static method has no receiver, and a method of a type Patina does not track ([Owned], disposable, or a manifest type) has no owner to move from.");
+        "[Consuming] gives the receiver to an instance method. A static method has no receiver, and a method of a type Patina does not track ([Owned], disposable, or a manifest type) has no owner to give it.");
 
     public static readonly DiagnosticDescriptor PAT028_ConsumedReceiverIsBorrowed = Create(
         "PAT028",
         "[Consuming] called on a borrowed receiver",
-        "'{0}' consumes its receiver ([Consuming]), but {1}",
+        "'{0}' takes ownership of its receiver ([Consuming]), but {1}",
         DiagnosticSeverity.Warning,
-        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
+        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Give(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
 
     public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
         "PAT029",
@@ -289,6 +289,55 @@ internal static class Descriptors
         "'New<{0}>' resolves to {1}'s factory, which builds a {1} with {1}'s constructor; '{0}' has no constructor taking these arguments",
         DiagnosticSeverity.Error,
         "A [Recyclable] class's arena factory, New<T>(...), is generic so that arena.New<Node>(...) reads like a constructor call. A [Recyclable] subclass satisfies its base's factory too, and when the subclass has no constructor of its own taking the same arguments, the call resolves to the base's factory, which would build a base object and fail at run time. Pass arguments that match one of the subclass's constructors.");
+
+    public static readonly DiagnosticDescriptor PAT042_UndeclaredOwnership = Create(
+        "PAT042",
+        "Ownership of a public member isn't declared",
+        "'{0}' doesn't declare the ownership its body implies: {1}",
+        DiagnosticSeverity.Info,
+        "Patina infers ownership attributes from the bodies of members only this compilation calls (private, and internal without [InternalsVisibleTo]). A public member is called from code Patina doesn't see, so its signature has to state what its body does: callers rely on it, as they rely on a Rust signature. The code fix adds the attributes the body implies.");
+
+    public static readonly DiagnosticDescriptor PAT043_InvalidNativeObject = Create(
+        "PAT043",
+        "Invalid [NativeObject] type",
+        "[NativeObject] '{0}' can't be generated: {1}",
+        DiagnosticSeverity.Error,
+        "[NativeObject] makes a struct a native object: the generator writes a handle type ('<Name>Ref') with its members, and arena factories. The struct must be a top-level, non-generic 'partial struct' (not a ref struct), the project must allow unsafe code (the handle holds a pointer), and the handle's name must be free.");
+
+    public static readonly DiagnosticDescriptor PAT044_NativeObjectHasManagedField = Create(
+        "PAT044",
+        "[NativeObject] struct has a managed field",
+        "[NativeObject] '{0}' can't live in native memory: field '{1}' is a '{2}', which the garbage collector has to see",
+        DiagnosticSeverity.Error,
+        "A native object lives in memory the garbage collector doesn't scan, so it can't hold a reference: a class, string, array or delegate, or a struct containing one. Keep the object unmanaged: hold other native objects through their handles, text as an index or a native buffer, and GC objects outside it (in a table it indexes into).");
+
+    public static readonly DiagnosticDescriptor PAT045_NativeObjectFieldByValue = Create(
+        "PAT045",
+        "Native object held by value",
+        "Field '{0}' holds a '{1}' by value, a copy inside this object; to refer to another native object, use its handle '{2}'",
+        DiagnosticSeverity.Info,
+        "A native object's struct as a field type embeds a copy of it. That is valid, but a reference to another object, the way a class field works, is its handle: '<Name>Ref'.");
+
+    public static readonly DiagnosticDescriptor PAT046_NativeObjectFromManagedArena = Create(
+        "PAT046",
+        "Native object allocated from a managed arena",
+        "'{0}' is a [NativeObject], but '{1}' allocates it from a managed Arena, whose memory can move; allocate it from a NativeArena",
+        DiagnosticSeverity.Error,
+        "A native object is reached through a pointer, which must stay valid until its arena is reset. A managed Arena keeps its values in GC arrays, which the garbage collector may move, so a pointer into one can go stale. Allocate native objects from a NativeArena (Patina.Runtime.Native), whose chunks never move.");
+
+    public static readonly DiagnosticDescriptor PAT047_OwnsOnArenaOnlyType = Create(
+        "PAT047",
+        "Owned member on an arena-only type",
+        "'{0}' is [Owns], but '{1}' is {2} and not IDisposable: its arena frees it without disposing anything, so '{0}' leaks",
+        DiagnosticSeverity.Warning,
+        "An arena frees its objects all at once by reusing their memory; it never calls Dispose on them. An [Owns] member of an [ArenaObject], or of a [Recyclable] type that isn't IDisposable, is therefore never released. Declare ': IDisposable' on a [Recyclable] type (Patina generates a Dispose that releases its [Owns] members and returns it to its pool), or don't own the value: borrow it, or keep it outside the arena object.");
+
+    public static readonly DiagnosticDescriptor PAT048_GiveClearsReadonlyField = Create(
+        "PAT048",
+        "Own.Give clears a readonly field",
+        "Own.Give empties the readonly field '{0}'",
+        DiagnosticSeverity.Info,
+        "Own.Give clears the variable it gives from, and it does so for a readonly field too: C# passes the field by 'in', and Own.Give resets it to default through that reference. That is legal, and it is what a give means, but a reader who sees 'readonly' expects the field never to change after construction. Make the field non-readonly, or keep it and suppress this note where the surprise is intended.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

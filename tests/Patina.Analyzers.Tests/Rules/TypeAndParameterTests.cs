@@ -237,14 +237,18 @@ public class PAT007_BorrowedReleaseTests
 {
     [Fact]
     public Task Releasing_A_Borrowed_Parameter_Reports() => VerifyAnalyzerAsync(Code.Members("""
-        void Close(Stream s) => {|PAT007:s|}.Dispose();
+        // Virtual: callers outside this compilation may pass a borrow, so nothing is inferred.
+        public virtual void Close(Stream s) => {|PAT007:s|}.Dispose();
 
-        void MaybeClose(Stream? s) => {|PAT007:s|}?.Dispose();
+        public virtual void MaybeClose(Stream? s) => {|PAT007:s|}?.Dispose();
+
+        // Declared borrowed: the declaration wins over what the body implies, and the body contradicts it.
+        void Declared([Borrowed] Stream s) => {|PAT007:s|}.Dispose();
 
         void Owned([Owns] Stream s) => s.Dispose();
 
         [Releases(nameof(s))]
-        void Declared(Stream s) => s.Dispose();
+        void Releases(Stream s) => s.Dispose();
         """));
 
     [Fact]

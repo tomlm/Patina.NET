@@ -16,6 +16,7 @@ internal static class GenerationRules
         var problems = new List<GenerationProblem>();
         DisposeModelBuilder.Build(type, context.Compilation, problems, context.CancellationToken);
         RecyclableModelBuilder.Build(type, context.Compilation, problems, context.CancellationToken);
+        NativeObjectModelBuilder.Build(type, context.Compilation, problems, context.CancellationToken);
         if (problems.Count == 0)
         {
             return;
@@ -33,6 +34,9 @@ internal static class GenerationRules
                     GenerationProblemKind.RecyclableInvalidType => Descriptors.PAT036_InvalidRecyclable,
                     GenerationProblemKind.RecyclableBaseHasFields => Descriptors.PAT037_RecyclableBaseHasFields,
                     GenerationProblemKind.RecyclableNoConstructor => Descriptors.PAT038_RecyclableHasNoConstructor,
+                    GenerationProblemKind.NativeObjectInvalidType => Descriptors.PAT043_InvalidNativeObject,
+                    GenerationProblemKind.NativeObjectManagedField => Descriptors.PAT044_NativeObjectHasManagedField,
+                    GenerationProblemKind.NativeObjectFieldByValue => Descriptors.PAT045_NativeObjectFieldByValue,
                     _ => Descriptors.PAT016_NoReleaseMethod,
                 };
 

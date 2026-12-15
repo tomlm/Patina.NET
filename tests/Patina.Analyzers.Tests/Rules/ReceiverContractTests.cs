@@ -84,7 +84,7 @@ public class ConsumingCallSiteTests
         Request MovedIntoTheChain()
         {
             var b = new RequestBuilder();
-            return Own.Move(b).Url("x").Build();
+            return Own.Give(b).Url("x").Build();
         }
 
         Request OwnsParameter([Owns] RequestBuilder b) => b.Build();
@@ -185,7 +185,7 @@ public class ConsumingCallSiteTests
             """),
         Diagnostic("PAT028").WithLocation(0).WithArguments(
             "Build",
-            "'Url' returns its receiver ([return: This]), so its result is a borrow of 'b'; consume 'b' itself, or start the chain from Own.Move(b)"),
+            "'Url' returns its receiver ([return: This]), so its result is a borrow of 'b'; consume 'b' itself, or start the chain from Own.Give(b)"),
         Diagnostic("PAT001").WithLocation(1).WithArguments("b"));
 
     [Fact]
@@ -309,7 +309,7 @@ public class PAT027_InvalidConsumingTests
             public void Build() { }
         }
         """),
-        Error("PAT027").WithLocation(0).WithArguments("Build", "'Plain' is not tracked by Patina, so its values have no owner to move; mark it [Owned] or make it disposable"));
+        Error("PAT027").WithLocation(0).WithArguments("Build", "'Plain' is not tracked by Patina, so its values have no owner to give them away; mark it [Owned] or make it disposable"));
 }
 
 public class PAT029_ReturnsThisTests

@@ -1,5 +1,6 @@
 using System;
 using Patina;
+using Patina.Runtime.CompilerServices;
 
 namespace Patina.Runtime;
 
@@ -9,17 +10,12 @@ namespace Patina.Runtime;
 /// Patina.Runtime's <see cref="Arena"/> (managed) and Patina.Runtime.Native's <c>NativeArena</c> implement it.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Keen# code takes an arena as a generic struct parameter, <c>M&lt;TArena&gt;(ref TArena arena) where TArena : struct,
-/// IArena</c>, and allocates from it with <c>new(arena) C(...)</c>. CoreCLR and NativeAOT specialize the method for each
-/// arena type, so the same <c>.ks</c> code runs on either backing with no interface dispatch and no boxing.
-/// </para>
-/// <para>
-/// A <c>.ks</c> class allocated from a managed arena is an object the arena recycles (<see cref="NewObject{T}"/>); one
-/// allocated from a native arena is an unmanaged struct in native memory (<see cref="New{T}"/>). A class has one
-/// representation per compilation, so each backing implements the member it serves: <c>NativeArena</c> doesn't hand
-/// out managed objects, and <see cref="Arena"/>'s values are <c>ref</c>s into chunks the GC may move.
-/// </para>
+/// Code generic over the backing takes an arena as a struct type parameter, <c>M&lt;TArena&gt;(ref TArena arena) where
+/// TArena : struct, IArena</c>: CoreCLR and NativeAOT specialize the method for each arena type, so it runs on either
+/// with no interface dispatch and no boxing. The factories Patina generates for <c>[Recyclable]</c> classes
+/// (<c>Construct(ref arena, ...)</c>) and <c>[NativeObject]</c> structs take one this way. Each backing implements what it
+/// serves: a managed <see cref="Arena"/> recycles objects (<see cref="NewObject{T}"/>), and a <c>NativeArena</c> holds
+/// unmanaged structs (<see cref="New{T}"/>).
 /// </remarks>
 public interface IArena
 {
@@ -53,74 +49,3 @@ public interface IArena
     /// </summary>
     ArenaGeneration Generation { get; }
 }
-
-/// <summary>
-/// A pool of buffers, each returned on its own: Patina.Runtime's <see cref="BufferPool{T}"/> (managed) and Patina.Runtime.Native's
-/// <c>NativeBufferPool&lt;T&gt;</c>. Keen#'s <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to <see cref="Rent"/>, and the
-/// compiler writes the <see cref="Return"/> at the end of the block, on every path out of it.
-/// </summary>
-/// <remarks>
-/// From C#, prefer the pools' own leases (<c>pool.New(n)</c>), which Patina tracks as owned values. The token form is
-/// what lets generic Keen# code (<c>M&lt;TPool&gt;(ref TPool pool) where TPool : struct, IBufferPool&lt;byte&gt;</c>)
-/// take either backing.
-/// </remarks>
-/// <typeparam name="T">The element type of a buffer.</typeparam>
-public interface IBufferPool<T>
-{
-    /// <summary>The most elements a buffer from this pool can have.</summary>
-    int SlotLength { get; }
-
-    /// <summary>The buffers currently out.</summary>
-    int InUse { get; }
-
-    /// <summary>
-    /// Takes a buffer of <paramref name="length"/> zeroed elements (at most <see cref="SlotLength"/>). Give it back
-    /// with <see cref="Return"/> and <paramref name="token"/>, exactly once; the span must not be used afterwards.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
-    /// <exception cref="InvalidOperationException">Every buffer is in use.</exception>
-    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    Span<T> Rent(int length, out BufferPoolToken token);
-
-    /// <summary>Gives back a buffer from <see cref="Rent"/>. The default token is ignored.</summary>
-    /// <exception cref="InvalidOperationException">The buffer was already returned.</exception>
-    void Return(BufferPoolToken token);
-}
-
-/// <summary>
-/// What <see cref="IBufferPool{T}.Rent"/> hands out beside the span: which buffer to return. A copy returning the same
-/// buffer again throws, as a lease's does.
-/// </summary>
-public readonly struct BufferPoolToken
-{
-    internal BufferPoolToken(int slot, int generation)
-    {
-        Slot = slot + 1;
-        Generation = generation;
-    }
-
-    /// <summary>The buffer's slot, plus one: 0 for the default token, which returns nothing.</summary>
-    internal int Slot { get; }
-
-    /// <summary>The slot's return count when the buffer was taken (managed pools), for the double-return check.</summary>
-    internal int Generation { get; }
-
-    /// <summary>Whether the token names a buffer (false for the default token).</summary>
-    public bool IsAllocated => Slot != 0;
-}
-
-/// <summary>
-/// A pool of objects of one class, each individually owned and returned when its owner drops it:
-/// <see cref="InstancePool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
-/// </summary>
-/// <typeparam name="T">The class: a <c>.ks</c> class the compiler made poolable (<see cref="IRecyclable{TSelf}"/>).</typeparam>
-public interface IInstancePool<[MoveSafe] T>
-    where T : class, IRecyclable<T>
-{
-    /// <summary>
-    /// Hands out an object: a returned one, as its last user left it, or a new one. The caller owns it and sets every
-    /// field before using it; dropping it returns it here (<see cref="InstancePool{T}.ReturnToPool"/>).
-    /// </summary>
-    T NewObject();
-}
-

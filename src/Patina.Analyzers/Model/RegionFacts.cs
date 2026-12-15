@@ -86,8 +86,14 @@ internal sealed class RegionFacts
             }
         }
 
-        return false;
+        return Inferred(method, ordinal) is { Region: InferredRegion.Borrowed };
     }
+
+    /// <summary>The inferred facts of a parameter of a method only this compilation calls (null otherwise).</summary>
+    private InferredParameter? Inferred(IMethodSymbol method, int ordinal)
+        => _model.GetInference(DisposableTracking.Source).Get(method) is { } inferred && ordinal < inferred.Parameters.Length
+            ? inferred.Parameters[ordinal]
+            : null;
 
     /// <summary>
     /// <c>[StoredIn]</c> on <paramref name="parameter"/>: the argument may be kept in the receiver (<paramref name="target"/>
@@ -103,6 +109,13 @@ internal sealed class RegionFacts
                 target = attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
                 return true;
             }
+        }
+
+        if (parameter.ContainingSymbol is IMethodSymbol method
+            && Inferred((method.ReducedFrom ?? method).OriginalDefinition, parameter.Ordinal) is { Region: InferredRegion.StoredIn } inferred)
+        {
+            target = inferred.StoredInTarget;
+            return true;
         }
 
         return false;
@@ -135,6 +148,11 @@ internal sealed class RegionFacts
         foreach (var implemented in method.ExplicitInterfaceImplementations)
         {
             return GetRegionOf(implemented);
+        }
+
+        if (_model.GetInference(DisposableTracking.Source).Get(method) is { HasRegionOf: true } inferred)
+        {
+            return new[] { inferred.RegionOf };
         }
 
         return System.Array.Empty<string?>();

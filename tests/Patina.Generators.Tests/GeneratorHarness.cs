@@ -26,23 +26,24 @@ internal static class GeneratorHarness
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .Append(MetadataReference.CreateFromFile(typeof(Patina.Own).Assembly.Location))
             .Append(MetadataReference.CreateFromFile(typeof(Patina.Runtime.Arena).Assembly.Location))
+            .Append(MetadataReference.CreateFromFile(typeof(Patina.Runtime.Native.NativeArena).Assembly.Location))
             .ToImmutableArray();
     }
 
     public static CSharpCompilation CreateCompilation(string source, bool allowUnsafe = true)
         => CreateCompilation(new[] { ("Test.cs", source) }, allowUnsafe);
 
-    public static CSharpCompilation CreateCompilation((string Path, string Source)[] files, bool allowUnsafe = true)
+    public static CSharpCompilation CreateCompilation((string Path, string Source)[] files, bool allowUnsafe = true, bool debug = false)
         => CSharpCompilation.Create(
             "GeneratorTest",
-            files.Select(f => CSharpSyntaxTree.ParseText(f.Source, new CSharpParseOptions(LanguageVersion.Latest), path: f.Path)),
+            files.Select(f => CSharpSyntaxTree.ParseText(f.Source, new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: debug ? new[] { "DEBUG" } : null), path: f.Path)),
             s_references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: allowUnsafe, nullableContextOptions: NullableContextOptions.Enable));
 
     public static GeneratorDriver Drive(CSharpCompilation compilation, out Compilation output)
     {
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
-            new[] { new DisposeGenerator().AsSourceGenerator(), new RecyclableGenerator().AsSourceGenerator() },
+            new[] { new DisposeGenerator().AsSourceGenerator(), new RecyclableGenerator().AsSourceGenerator(), new NativeObjectGenerator().AsSourceGenerator() },
             parseOptions: (CSharpParseOptions)compilation.SyntaxTrees.First().Options,
             driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
@@ -73,12 +74,12 @@ internal static class GeneratorHarness
     }
 
     /// <summary>Generates, compiles, loads, and invokes <c>static string Program.Run()</c>.</summary>
-    public static string Execute(string source) => Execute(new[] { ("Test.cs", source) });
+    public static string Execute(string source, bool debug = false) => Execute(new[] { ("Test.cs", source) }, debug);
 
     /// <summary>Like <see cref="Execute(string)"/>, over several files.</summary>
-    public static string Execute((string Path, string Source)[] files)
+    public static string Execute((string Path, string Source)[] files, bool debug = false)
     {
-        Drive(CreateCompilation(files), out var output);
+        Drive(CreateCompilation(files, debug: debug), out var output);
         AssertClean(output);
         using var stream = new MemoryStream();
         var emit = output.Emit(stream);

@@ -25,11 +25,18 @@ public class CorpusTests
     public Task Corpus_File_Has_No_Diagnostics(string file)
         => Verify.VerifyAnalyzerAsync(
             File.ReadAllText(Path.Combine(CorpusDirectory, file)),
-            // PAT019 lists unverified assertions; it is an audit inventory, not a false positive.
-            test => test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
-                root = true
+            test =>
+            {
+                // Corpus types may declare ': IDisposable' and leave Dispose to Patina's generator.
+                test.Generators.Add(typeof(Patina.Generators.DisposeGenerator));
+                test.TestBehaviors |= Microsoft.CodeAnalysis.Testing.TestBehaviors.SkipGeneratedSourcesCheck;
 
-                [*.cs]
-                dotnet_diagnostic.PAT019.severity = none
-                """)));
+                // PAT019 lists unverified assertions; it is an audit inventory, not a false positive.
+                test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", """
+                    root = true
+
+                    [*.cs]
+                    dotnet_diagnostic.PAT019.severity = none
+                    """));
+            });
 }

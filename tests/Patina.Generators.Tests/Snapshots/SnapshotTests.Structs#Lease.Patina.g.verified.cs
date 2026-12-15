@@ -8,7 +8,9 @@ partial struct Lease
     public partial void Dispose()
     {
         OnDisposing();
-        this._stream?.Dispose();
+        var __patina_stream = this._stream;
+        this._stream = default!;
+        __patina_stream?.Dispose();
     }
 
     partial void OnDisposing();

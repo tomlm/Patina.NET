@@ -12,7 +12,7 @@ namespace Patina.CodeFixes.Tests;
 /// <summary>
 /// Runs a Patina fix: the markup diagnostics must appear in the source, applying the fix (one at a time and with
 /// Fix All in document, project, and solution scope) must produce <c>fixedSource</c>, and the fixed code must have
-/// no Patina diagnostics left.
+/// no Patina diagnostics left. Patina's generators run too, so a fix that relies on a generated Dispose compiles.
 /// </summary>
 internal static class VerifyFix<TFixer>
     where TFixer : CodeFixProvider, new()
@@ -45,9 +45,13 @@ internal static class VerifyFix<TFixer>
         public Test()
         {
             ReferenceAssemblies = ReferenceAssemblies.Net.Net80;
+            TestBehaviors |= TestBehaviors.SkipGeneratedSourcesCheck;
             TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Patina.Own).Assembly.Location));
             TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(typeof(Patina.Runtime.Arena).Assembly.Location));
         }
+
+        protected override System.Collections.Generic.IEnumerable<System.Type> GetSourceGenerators()
+            => new[] { typeof(Patina.Generators.DisposeGenerator) };
 
         protected override CompilationOptions CreateCompilationOptions()
             => ((CSharpCompilationOptions)base.CreateCompilationOptions())

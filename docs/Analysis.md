@@ -7,10 +7,10 @@ aren't enough, see [Annotations](Annotations.md).
 ## How the analysis works
 
 Every tracked value has **exactly one owner** at a time; everyone else only **borrows** it. The owner must
-**release** the value exactly once, or **move** it to a new owner, on every control-flow path.
+**release** the value exactly once, or **give** it to a new owner, on every control-flow path.
 
 Patina runs a flow-sensitive dataflow analysis over Roslyn's control-flow graph for every method, lambda, and local
-function. It follows each owned variable through the states *Unassigned, Live, Moved, Released, Escaped*. States
+function. It follows each owned variable through the states *Unassigned, Live, Given, Released, Escaped*. States
 combine at control-flow joins, so Patina can tell "definitely used after release" (an error, PAT002) from "possibly
 used after release" (a warning, PAT003). Library behavior comes from annotations and an
 [ownership manifest](Manifest.md), never from analyzing other assemblies' IL.
@@ -45,11 +45,56 @@ Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `S
 
 These keep most code annotation-free:
 
-- `new` of a tracked type, or a collection expression of one (`PooledList<int> xs = [1, 2];`), creates an owned value.
+- `new` of a tracked type, or a collection expression of one (`MyList<int> xs = [1, 2];` for a `[CollectionBuilder]` type), creates an owned value.
 - Methods named `Create*`, `Open*`, `Rent*`, `Build*`, or `Clone*`, and static (non-extension) methods returning a tracked type, return owned values. For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
 - Properties and other instance methods return borrows.
 - Parameters are borrows unless `[Owns]`.
-- `return x` moves `x` to the caller.
+- `return x` gives `x` to the caller.
+
+For a member only this compilation calls, Patina reads its body instead of relying on these conventions; see
+[What Patina infers](#what-patina-infers).
+
+## What Patina infers
+
+Most ownership attributes Patina works out from the method body, for every member whose callers it can all see:
+
+- **Which members:** `private` and `internal` methods, constructors and local functions, counting the containing
+  types (a `public` method of an `internal` class is internal). Not virtual, abstract or override, not implementing an
+  interface, and with a body. With `[InternalsVisibleTo]`, `internal` counts as public, since another assembly can
+  call it.
+- **What is inferred:**
+
+  | Attribute | When the body... |
+  | --- | --- |
+  | `[Owns]` on a parameter | releases it (`Dispose`, a `[Releases]` or `[Consuming]` method, a `using` alias), stores it in an `[Owns]` member, or passes it to an owning parameter (declared or inferred) |
+  | `[Borrowed]` on an arena-object or delegate parameter | only uses it: member access, calls on it, comparisons, returns, arguments to borrowing parameters, lambdas that go straight to one |
+  | `[StoredIn]` / `[StoredIn(nameof(x))]` | keeps it in the receiver, or in an arena object or arena passed as `x`. Kept anywhere else (a static, an ordinary heap object), it escapes, and gets no attribute |
+  | `[return: Owned]`, or a borrow | every `return` agrees: a new or owned value (also through a local), or a field, borrowed parameter or other borrow. This replaces the naming conventions above |
+  | `[return: RegionOf(nameof(x))]` | every `return` is allocated in the region of `x` (or the receiver), or is `x` itself |
+  | `[return: This]` | a class method returns `this` on every path |
+
+- **The declaration wins:** a written attribute (or a manifest entry) is never overridden. If the body contradicts it,
+  the usual rule reports it: `[Borrowed] Stream s` disposed is PAT007, a `[return: This]` method that returns something
+  else is PAT029, a `[Borrowed]` arena object that is kept is PAT032.
+- **Calls and recursion:** facts are solved together for a method and every inferable method it calls, iterating to a
+  fixed point from "borrowed, not owned". A recursive tree walk that only reads its nodes stays `[Borrowed]`;
+  a method that releases its parameter at the bottom of the recursion is `[Owns]`.
+- **Public API** still declares its attributes, as a Rust signature does: its callers are elsewhere. When a public
+  member's body implies an attribute its signature lacks, Patina reports [PAT042](rules/PAT042.md) (Info), whose code
+  fix adds them.
+
+```csharp
+void Pump()
+{
+    var stream = File.OpenRead(path);
+    Close(stream);             // given away: Close owns it now
+}
+
+void Close(Stream s) => s.Dispose();                        // [Owns] inferred: no PAT007, nothing to write
+
+static Node Build(in Arena arena, int depth)                // [return: RegionOf(nameof(arena))] inferred
+    => depth == 0 ? arena.New<Node>(0) : arena.New<Node>(depth, Build(arena, depth - 1), Build(arena, depth - 1));
+```
 
 ## Examples
 
@@ -63,12 +108,12 @@ s.Dispose();
 using var ok = File.OpenRead(path);     // fine: 'using' releases it on every path
 ```
 
-### Use after move
+### Use after give
 
 ```csharp
 var s = File.OpenRead(path);
 using var reader = new StreamReader(s); // the manifest says StreamReader(Stream) takes ownership
-s.ReadByte();                           // PAT002: 's' is used after it was moved
+s.ReadByte();                           // PAT002: 's' is used after it was given away
 ```
 
 ### Pooled buffers
@@ -117,8 +162,10 @@ it: using one afterwards is PAT002/PAT003 ("which was reset").
 
 ### Allocators
 
-A value returned by an `[AllocatedFrom]` method (a pool's `New()`) is owned, and linked to the allocator it was
-allocated from when this method owns that allocator. The allocator must outlive it:
+A value returned by an `[AllocatedFrom]` method (a pool's `New()`, or `pool.New(n)`, which names its
+pool argument) is owned, and linked to the allocator it was allocated from when this method owns that allocator: one it
+created, an `[Owns]` parameter, or a local `ArrayPool<T>` from `.WithLimit(n)` or `ArrayPool<T>.Create(...)`, whose
+lifetime is the method. The allocator must outlive it:
 
 ```csharp
 var pool  = new Pool<int>(4);
@@ -190,7 +237,7 @@ var s = File.OpenRead(path);
 Task.Run(() => Process(s));                      // PAT005: the lambda keeps it, and nothing releases it
 
 var a = File.OpenRead(path);
-var b = a;                                       // PAT010: write Own.Move(a)
+var b = a;                                       // PAT010: write Own.Give(a)
 
 File.OpenRead(path).CopyTo(destination);         // PAT008: discarded without being released
 ```

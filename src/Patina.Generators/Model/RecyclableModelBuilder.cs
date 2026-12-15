@@ -16,7 +16,7 @@ internal static class RecyclableModelBuilder
 {
     public const string AttributeMetadataName = "Patina.Runtime.RecyclableAttribute";
 
-    private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
+    internal static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     /// <summary>Whether <paramref name="type"/> carries <c>[Recyclable]</c>.</summary>
@@ -240,7 +240,7 @@ internal static class RecyclableModelBuilder
 
         if (compilation.GetTypeByMetadataName("Patina.Runtime.IRecyclable`1") is null)
         {
-            return "needs Patina.Runtime (IRecyclable<T>, Arena, InstancePool<T>)";
+            return "needs Patina.Runtime (IRecyclable<T>, Arena, ObjectPool<T>)";
         }
 
         return null;
@@ -255,7 +255,7 @@ internal static class RecyclableModelBuilder
     /// <summary>The nested class a type's generated code lives in, named after the type so a derived class's doesn't hide it.</summary>
     private static string RecyclingClassName(INamedTypeSymbol type) => "__PatinaRecycling_" + type.Name;
 
-    private static string Escape(string name)
+    internal static string Escape(string name)
         => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
     private static bool IsPointer(ITypeSymbol type)
@@ -266,7 +266,7 @@ internal static class RecyclableModelBuilder
             _ => false,
         };
 
-    private static string Modifiers(IParameterSymbol parameter)
+    internal static string Modifiers(IParameterSymbol parameter)
     {
         var scoped = parameter.ScopedKind != ScopedKind.None && !(parameter.RefKind == RefKind.Out) ? "scoped " : "";
         var refKind = parameter.RefKind switch
@@ -312,7 +312,7 @@ internal static class RecyclableModelBuilder
     }
 
     /// <summary>A parameter's default value as C# text, or null when it has none.</summary>
-    private static string? DefaultValue(IParameterSymbol parameter)
+    internal static string? DefaultValue(IParameterSymbol parameter)
     {
         if (!parameter.HasExplicitDefaultValue)
         {

@@ -6,11 +6,11 @@ using System.Threading.Tasks;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// <see cref="InstancePool{T}"/>: a pool of individually owned objects, the lowering target of <c>new(pool) C(...)</c>.
-/// <see cref="Message"/> is shaped as the Keen# compiler writes a pooled class: a blank constructor, the pool home, and a
-/// drop that runs its cleanup and then returns the object.
+/// <see cref="ObjectPool{T}"/>: a pool of individually owned objects. <see cref="Message"/> implements
+/// <see cref="IRecyclable{TSelf}"/> by hand, without <c>[Recyclable]</c>: a blank constructor, the pool home, and a
+/// <c>Dispose</c> that runs its cleanup and then returns the object.
 /// </summary>
-public class InstancePoolTests
+public class ObjectPoolTests
 {
     private sealed class Message : IRecyclable<Message>, IDisposable
     {
@@ -36,7 +36,7 @@ public class InstancePoolTests
             return new Message();
         }
 
-        public static Message New(ref InstancePool<Message> pool, int id)
+        public static Message New(ref ObjectPool<Message> pool, int id)
         {
             var message = pool.NewObject();
             message.Id = id;
@@ -46,14 +46,14 @@ public class InstancePoolTests
         public void Dispose()
         {
             Cleanups++;
-            InstancePool<Message>.ReturnToPool(this);
+            ObjectPool<Message>.ReturnToPool(this);
         }
     }
 
     [Fact]
     public void A_Dropped_Object_Goes_Back_And_Is_Handed_Out_Again()
     {
-        var pool = new InstancePool<Message>(capacity: 4);
+        var pool = new ObjectPool<Message>(capacity: 4);
         try
         {
             var first = Message.New(ref pool, 1);
@@ -76,7 +76,7 @@ public class InstancePoolTests
     [Fact]
     public void Dropping_Twice_Returns_Once()
     {
-        var pool = new InstancePool<Message>(capacity: 4);
+        var pool = new ObjectPool<Message>(capacity: 4);
         try
         {
             var message = Message.New(ref pool, 1);
@@ -94,14 +94,14 @@ public class InstancePoolTests
     public void An_Object_Not_From_A_Pool_Is_Left_Alone()
     {
         var message = Message.CreateBlank();
-        InstancePool<Message>.ReturnToPool(message);
+        ObjectPool<Message>.ReturnToPool(message);
         Assert.Null(((IRecyclable<Message>)message).Home);
     }
 
     [Fact]
     public void The_Pool_Keeps_At_Most_Its_Capacity_And_A_Disposed_Pool_Keeps_Nothing()
     {
-        var pool = new InstancePool<Message>(capacity: 2);
+        var pool = new ObjectPool<Message>(capacity: 2);
         var out1 = Message.New(ref pool, 1);
         var out2 = Message.New(ref pool, 2);
         var out3 = Message.New(ref pool, 3);
@@ -120,7 +120,7 @@ public class InstancePoolTests
     [Fact]
     public void Take_And_Drop_Make_No_GC_Allocations_After_Warm_Up()
     {
-        var pool = new InstancePool<Message>(capacity: 8);
+        var pool = new ObjectPool<Message>(capacity: 8);
         try
         {
             Message.New(ref pool, 0).Dispose();
@@ -155,7 +155,7 @@ public class InstancePoolTests
             {
                 for (var i = 0; i < PerThread; i++)
                 {
-                    var message = Message.New(ref InstancePool<Message>.Shared, (thread * PerThread) + i);
+                    var message = Message.New(ref ObjectPool<Message>.Shared, (thread * PerThread) + i);
                     if (!live.TryAdd(message, 0))
                     {
                         System.Threading.Interlocked.Increment(ref errors);   // handed out twice while in use
@@ -188,39 +188,14 @@ public class InstancePoolTests
         await consumer;
         Assert.Equal(0, errors);
         Assert.Empty(live);
-        Assert.True(InstancePool<Message>.Shared.Idle >= 0);
+        Assert.True(ObjectPool<Message>.Shared.Idle >= 0);
     }
 
     [Fact]
     public void Disposing_Shared_Does_Nothing()
     {
-        InstancePool<Message>.Shared.Dispose();
-        Assert.True(InstancePool<Message>.Shared.IsAllocated);
-        Message.New(ref InstancePool<Message>.Shared, 1).Dispose();
-    }
-
-    [Fact]
-    public void Generic_Callers_Take_Through_IInstancePool()
-    {
-        static Message Make<TPool>(ref TPool pool, int id)
-            where TPool : struct, IInstancePool<Message>
-        {
-            var message = pool.NewObject();
-            message.Id = id;
-            return message;
-        }
-
-        var pool = new InstancePool<Message>();
-        try
-        {
-            var made = new List<Message> { Make(ref pool, 1), Make(ref InstancePool<Message>.Shared, 2) };
-            Assert.Equal([1, 2], made.ConvertAll(m => m.Id));
-            made.ForEach(m => m.Dispose());
-            Assert.Equal(1, pool.Idle);
-        }
-        finally
-        {
-            pool.Dispose();
-        }
+        ObjectPool<Message>.Shared.Dispose();
+        Assert.True(ObjectPool<Message>.Shared.IsAllocated);
+        Message.New(ref ObjectPool<Message>.Shared, 1).Dispose();
     }
 }

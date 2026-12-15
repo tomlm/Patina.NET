@@ -26,7 +26,7 @@ public sealed class DisposeGenerator : IIncrementalGenerator
             .Where(static model => model is not null)
             .Collect();
 
-        // A [Recyclable] class with [Owned(AutoDispose = true)] gets a Dispose that returns it to its pool, even with no
+        // A [Recyclable] class that declares ': IDisposable' gets a Dispose that returns it to its pool, even with no
         // [Owns] fields to release.
         var recyclable = context.SyntaxProvider.ForAttributeWithMetadataName(
                 RecyclableModelBuilder.AttributeMetadataName,

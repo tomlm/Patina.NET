@@ -149,6 +149,11 @@ internal static class DisposeEmitter
                 w.Line($"if (this.{member.Name} != null) global::System.Runtime.InteropServices.NativeMemory.Free(this.{member.Name});");
             }
 
+            if (model.IsStruct && !model.IsReadOnlyStruct && member.IsWritable)
+            {
+                w.Line($"this.{member.Name} = default;");
+            }
+
             w.Close();
             w.Close();
         }
@@ -185,7 +190,18 @@ internal static class DisposeEmitter
         w.Line("OnDisposing();");
         foreach (var member in Reversed(model))
         {
-            w.Line(Release(member, async: false));
+            if (ClearsOnRelease(model, member))
+            {
+                // A struct has no flag: take the value out of the member first, so a second Dispose finds it empty.
+                var taken = "__patina_" + member.Name.TrimStart('@', '_');
+                w.Line($"var {taken} = this.{member.Name};");
+                w.Line($"this.{member.Name} = default!;");
+                w.Line(Release(member, async: false, taken));
+            }
+            else
+            {
+                w.Line(Release(member, async: false));
+            }
         }
 
         EmitReturnToPool(w, model, disposing: false);
@@ -264,7 +280,7 @@ internal static class DisposeEmitter
     {
         if (model.ReturnToPool is { } type)
         {
-            w.Line((disposing ? "if (disposing) " : "") + $"global::Patina.Runtime.InstancePool<{type}>.ReturnToPool(this);");
+            w.Line((disposing ? "if (disposing) " : "") + $"global::Patina.Runtime.ObjectPool<{type}>.ReturnToPool(this);");
         }
     }
 
@@ -277,9 +293,17 @@ internal static class DisposeEmitter
     }
 
     /// <summary>The statement that releases one member.</summary>
-    private static string Release(OwnedMemberModel member, bool async)
+    /// <summary>
+    /// A mutable struct's Dispose clears each member it can as it releases it, which makes a second Dispose (of a copy,
+    /// or by a <c>using</c> after <c>Own.Give(x)</c>) a no-op without the flag a class gets. Native memory is cleared by its
+    /// free helper.
+    /// </summary>
+    private static bool ClearsOnRelease(DisposeTypeModel model, OwnedMemberModel member)
+        => model.IsStruct && !model.IsReadOnlyStruct && member.IsWritable && member.Kind != ReleaseKind.NativeFree;
+
+    private static string Release(OwnedMemberModel member, bool async, string? value = null)
     {
-        var self = "this." + member.Name;
+        var self = value ?? "this." + member.Name;
         if (member.Kind == ReleaseKind.Elements)
         {
             var item = async && member.IsAsyncDisposable

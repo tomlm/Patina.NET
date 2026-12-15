@@ -9,32 +9,37 @@ namespace Patina;
 /// </summary>
 public static class Own
 {
-    /// <summary>Explicit move. Returns <paramref name="value"/>; the analyzer marks the source as moved.</summary>
-    /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="value">The owned value to move.</param>
-    /// <returns><paramref name="value"/>, now owned by whoever receives it.</returns>
-    public static T Move<[MoveSafe] T>(T value) => value;
-
     /// <summary>
-    /// Clearing move: returns the value in <paramref name="location"/> and resets the variable to
-    /// <see langword="default"/>. Patina marks the variable moved: reading it afterwards is reported, as after
-    /// <see cref="Move{T}(T)"/>, until it is assigned again. Dropping what is left (<c>x?.Dispose()</c>, or
-    /// <c>x.Dispose()</c> on a struct) does nothing and is not reported, so a scope-end drop in a <c>finally</c> stays
-    /// quiet on paths where the value was moved.
+    /// Gives a value away: returns the value in <paramref name="value"/> and clears the variable it came from, so the
+    /// variable is empty afterwards. The one way to hand an owned value on explicitly:
+    /// <code>
+    /// using var buf = frames.New(4096);
+    /// if (urgent) { queue.Enqueue(Own.Give(buf)); continue; }   // buf is now empty
+    /// Process(buf.Span);                                         // the using returns buf only if it's still here
+    /// </code>
     /// </summary>
+    /// <remarks>
+    /// The parameter is <c>in</c>, so C# passes a reference to the caller's variable itself, with or without <c>in</c> at
+    /// the call site, and also for a <c>using</c> variable (which C# won't pass by <c>ref</c>). The method clears that
+    /// variable, so a <c>using</c> later disposes an empty value, which does nothing. Patina marks the variable given away:
+    /// using it again is reported (PAT002/PAT003), but disposing what is left (its <c>using</c>, <c>x?.Dispose()</c>) and
+    /// assigning it a new value are quiet. Given a property or a method's result, there is no variable to clear: the
+    /// value is simply handed on.
+    /// </remarks>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="location">The variable to move from; set to <see langword="default"/>.</param>
-    /// <returns>The value previously stored in <paramref name="location"/>, now owned by whoever receives it.</returns>
-    public static T Move<[MoveSafe] T>(ref T location)
+    /// <param name="value">The variable to give from; set to <see langword="default"/>.</param>
+    /// <returns>The value it held, now owned by whoever receives it.</returns>
+    public static T Give<[MoveSafe] T>(in T value)
     {
-        var value = location;
-        location = default!;
-        return value;
+        ref var slot = ref System.Runtime.CompilerServices.Unsafe.AsRef(in value);   // the caller's variable itself
+        var taken = slot;
+        slot = default!;
+        return taken;
     }
 
     /// <summary>
-    /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
-    /// (<c>Own.Take(ref _buffer)</c> on a <c>Buffer&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
+    /// Takes a value out and clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
+    /// (<c>Own.Take(ref _buffer)</c> on a <c>RentedArray&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
@@ -48,18 +53,18 @@ public static class Own
 
     /// <summary>
     /// Assignment that drops what it overwrites: stores <paramref name="value"/> in <paramref name="slot"/> (a field,
-    /// an array element, a <c>ref</c> local), then disposes the value the slot held before, if any. The Keen# compiler
-    /// lowers every assignment to an owned field or element to this, so the old value is dropped rather than leaked.
+    /// an array element, a <c>ref</c> local), then disposes the value the slot held before, if any, so it is dropped
+    /// rather than leaked.
     /// </summary>
     /// <remarks>
     /// The new value is stored first, so the slot holds it even if disposing the old one throws. Disposing is a
     /// constrained <see cref="IDisposable.Dispose"/> call: an owned struct is not boxed, and an empty slot
     /// (<see langword="null"/>, or a <see langword="default"/> struct, whose <c>Dispose</c> does nothing) drops nothing.
-    /// For Patina, <paramref name="value"/> moves into the call, which releases the old value itself.
+    /// For Patina, <paramref name="value"/> is given to the call, which releases the old value itself.
     /// </remarks>
     /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="MoveSafeAttribute"/>.</typeparam>
     /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
-    /// <param name="value">The new value, moved into the slot.</param>
+    /// <param name="value">The new value, given to the slot.</param>
     public static void Replace<[MoveSafe] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
         where T : IDisposable?
     {
@@ -69,7 +74,7 @@ public static class Own
     }
 
     /// <summary>
-    /// Move to an owner Patina cannot see (a background handler, a framework container, a native callback) that
+    /// Gives a value to an owner Patina cannot see (a background handler, a framework container, a native callback) that
     /// will release the value. Returns <paramref name="value"/> so it can be passed inline; the source is dead
     /// afterwards, so using it again is reported.
     /// </summary>

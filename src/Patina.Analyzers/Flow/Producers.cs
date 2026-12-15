@@ -12,7 +12,7 @@ internal static class Producers
 {
     /// <summary>
     /// <c>new</c> of a tracked type, a collection expression of a tracked type, an owned-returning call, an awaited owned-returning async call,
-    /// <c>Own.Move</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[return: This]</c> call on any of these.
+    /// <c>Own.Give</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[return: This]</c> call on any of these.
     /// </summary>
     /// <param name="captures">Resolves flow captures when classifying control-flow-graph operations.</param>
     public static ReturnOwnership Classify(OwnershipModel model, DisposableTracking tracking, IOperation? operation, Func<CaptureId, ReturnOwnership>? captures = null)
@@ -43,15 +43,15 @@ internal static class Producers
             case IInvocationOperation invocation:
                 switch (OwnershipModel.GetOwnHelper(invocation.TargetMethod))
                 {
-                    case OwnHelper.Move:
-                        // Own.Move(File.OpenRead(p)) is as owned as its argument; Own.Move(local) is decided by flow.
-                        // Own.Move(ref _field) clears owned storage, as Own.Take does.
+                    case OwnHelper.Give:
+                        // Own.Give(File.OpenRead(p)) is as owned as its argument; Own.Give(local) is decided by flow.
+                        // Own.Give(_field) clears owned storage, as Own.Take does.
                         if (invocation.Arguments.Length != 1)
                         {
                             return ReturnOwnership.Borrowed;
                         }
 
-                        return invocation.Arguments[0].Parameter?.RefKind == RefKind.Ref && IsOwnedStorage(model, tracking, invocation.Arguments[0].Value)
+                        return IsOwnedStorage(model, tracking, invocation.Arguments[0].Value)
                             ? ReturnOwnership.Owned
                             : Classify(model, tracking, invocation.Arguments[0].Value, captures);
                     case OwnHelper.Claim:
@@ -100,7 +100,7 @@ internal static class Producers
     }
 
     /// <summary>
-    /// <c>PooledList&lt;int&gt; xs = [1, 2, 3];</c>: like <c>new</c>, a collection expression always builds a new value,
+    /// <c>MyList&lt;int&gt; xs = [1, 2, 3];</c> (a <c>[CollectionBuilder]</c> type): like <c>new</c>, a collection expression always builds a new value,
     /// so one whose type is tracked is owned. Recognized by its syntax, because the analyzer builds against Roslyn 4.8,
     /// which has no <c>ICollectionExpressionOperation</c>; the type comes from the expression or the conversion to
     /// its target.
@@ -122,7 +122,7 @@ internal static class Producers
 
     /// <summary>
     /// Whether a wrapper's constructor takes ownership of something: an argument to an owning parameter (with a
-    /// constant <c>leaveOpen</c> that does not keep it open) that is a fresh owned value, <c>Own.Move</c> of one, a
+    /// constant <c>leaveOpen</c> that does not keep it open) that is a fresh owned value, <c>Own.Give</c> of one, a
     /// plain local, or an <c>[Owns]</c> parameter. A <c>using</c> local, a borrowed parameter, a field, or a
     /// property stays with its owner.
     /// </summary>
@@ -159,8 +159,10 @@ internal static class Producers
                 return !OwnershipSyntax.IsUsingLocal(local.Local);
             case IParameterReferenceOperation parameterReference:
                 return OwnershipModel.IsOwnsParameter(parameterReference.Parameter);
-            case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Move:
-                return IsOwnedArgument(model, tracking, move.Arguments[0].Value, captures);
+            case IInvocationOperation { Arguments.Length: 1 } give when OwnershipModel.GetOwnHelper(give.TargetMethod) == OwnHelper.Give:
+                // Own.Give(x) empties even a 'using' local, so what it hands on is owned.
+                return OperationHelpers.Unwrap(give.Arguments[0].Value) is ILocalReferenceOperation
+                       || IsOwnedArgument(model, tracking, give.Arguments[0].Value, captures);
             case IFlowCaptureReferenceOperation:
                 return true; // a ternary or coalesce: assume owned, as before
             case var other:

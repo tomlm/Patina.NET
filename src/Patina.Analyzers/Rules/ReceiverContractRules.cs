@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -40,7 +41,7 @@ internal static class ReceiverContractRules
                 : method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation)
                     ? "only an ordinary instance method can consume its receiver"
                     : !model.IsTracked(method.ContainingType, tracking)
-                        ? $"'{method.ContainingType.Name}' is not tracked by Patina, so its values have no owner to move; mark it [Owned] or make it disposable"
+                        ? $"'{method.ContainingType.Name}' is not tracked by Patina, so its values have no owner to give them away; mark it [Owned] or make it disposable"
                         : null;
             if (reason is not null)
             {
@@ -109,7 +110,13 @@ internal static class ReceiverContractRules
     public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var invocation = (IInvocationOperation)context.Operation;
-        if (invocation.Instance is null || invocation.IsImplicit || !model.GetMethodOwnership(invocation.TargetMethod, tracking).Consuming)
+        if (invocation.Instance is null || invocation.IsImplicit)
+        {
+            return;
+        }
+
+        var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
+        if (!ownership.Consuming)
         {
             return;
         }
@@ -161,10 +168,10 @@ internal static class ReceiverContractRules
                 return through is null ? null : ChainBorrow(through, local.Name);
 
             case IFieldReferenceOperation { Field: var field }:
-                return $"field '{field.Name}' still belongs to its object; move it out first with Own.Take(ref {field.Name})";
+                return $"field '{field.Name}' still belongs to its object; take it out first with Own.Take(ref {field.Name})";
 
             case IPropertyReferenceOperation { Property: var property }:
-                return $"property '{property.Name}' still belongs to its object; move the value out of it first";
+                return $"property '{property.Name}' still belongs to its object; take the value out of it first";
 
             case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                 if (through is not null)
@@ -177,12 +184,12 @@ internal static class ReceiverContractRules
                     : $"'this' is only borrowed in '{containing.Name}'; mark '{containing.Name}' [Consuming] to take ownership of its receiver";
 
             default:
-                return null; // a temporary: new, a call's result, Own.Move/Take
+                return null; // a temporary: new, a call's result, Own.Give/Take
         }
     }
 
     private static string ChainBorrow(string method, string root)
-        => $"'{method}' returns its receiver ([return: This]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Move({root})";
+        => $"'{method}' returns its receiver ([return: This]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Give({root})";
 
     private static string RefKindName(RefKind kind)
         => kind switch

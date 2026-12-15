@@ -30,6 +30,15 @@ internal enum GenerationProblemKind
 
     /// <summary>PAT038: a [Recyclable] type has no public or internal constructor.</summary>
     RecyclableNoConstructor,
+
+    /// <summary>PAT043: [NativeObject] on a type the generator can't take (not a partial struct, nested, generic, ...).</summary>
+    NativeObjectInvalidType,
+
+    /// <summary>PAT044: a [NativeObject] struct has a managed field, so it can't live in native memory.</summary>
+    NativeObjectManagedField,
+
+    /// <summary>PAT045 (Info): a field holds another native object by value where its handle was probably meant.</summary>
+    NativeObjectFieldByValue,
 }
 
 internal readonly struct GenerationProblem
@@ -57,8 +66,10 @@ internal static class DisposeModelBuilder
     public const string GeneratedCodeTool = "Patina";
 
     /// <summary>
-    /// Whether the type asks for generated disposal (a bodiless partial Dispose/DisposeAsync, or
-    /// <c>[Owned(AutoDispose = true)]</c>) and has not written its own Dispose instead.
+    /// Whether the type asks for generated disposal and has not written its own Dispose instead. A type asks by listing
+    /// <c>IDisposable</c>/<c>IAsyncDisposable</c> in its own declaration without implementing it, by declaring a bodiless
+    /// <c>partial void Dispose();</c>/<c>partial ValueTask DisposeAsync();</c>, or, deriving from a disposable base with
+    /// an overridable <c>Dispose(bool)</c>, by declaring <c>[Owns]</c> members and no override.
     /// </summary>
     public static bool IsGenerationTarget(INamedTypeSymbol type)
     {
@@ -75,14 +86,19 @@ internal static class DisposeModelBuilder
         }
 
         var typeLocation = type.Locations.FirstOrDefault() ?? Location.None;
-        var what = request.PartialDisposeAsync is not null && request.PartialDispose is null ? "DisposeAsync" : "Dispose";
+        var what = (request.PartialDisposeAsync is not null || request.DeclaresAsyncDisposable) && request.PartialDispose is null && !request.DeclaresDisposable
+            ? "DisposeAsync"
+            : "Dispose";
 
         // A [Recyclable] class may ask for a Dispose with nothing to release: it returns the object to its pool.
         var isRecyclable = RecyclableModelBuilder.IsRecyclable(type);
         var members = GetOwnedMembers(type);
         if (members.Count == 0 && !isRecyclable)
         {
-            problems?.Add(new GenerationProblem(GenerationProblemKind.CannotGenerate, typeLocation, what, type.Name, "it has no [Owns] fields"));
+            problems?.Add(new GenerationProblem(GenerationProblemKind.CannotGenerate, typeLocation, what, type.Name,
+                request.PartialDispose is null && request.PartialDisposeAsync is null
+                    ? "it has no [Owns] fields, so there is nothing to generate; implement " + what + " or remove " + (what == "Dispose" ? "IDisposable" : "IAsyncDisposable")
+                    : "it has no [Owns] fields"));
             return null;
         }
 
@@ -116,7 +132,7 @@ internal static class DisposeModelBuilder
             if (request.PartialDispose is not null)
             {
                 problems?.Add(new GenerationProblem(GenerationProblemKind.CannotGenerate, typeLocation, what, type.Name,
-                    $"base type '{baseType.Name}' is already disposable; use [Owned(AutoDispose = true)] instead of declaring Dispose"));
+                    $"base type '{baseType.Name}' is already disposable; remove the partial Dispose declaration, and Patina overrides Dispose(bool)"));
                 return null;
             }
 
@@ -146,15 +162,24 @@ internal static class DisposeModelBuilder
             var model = BuildMember(member, type, compilation, disposable, asyncDisposable, nativeMemory, arrayPool, problems);
             if (model is not null)
             {
-                memberModels.Add(model);
+                // A struct's Dispose clears what it can, so a second Dispose (a copy, a 'using' after a give) finds it empty.
+                var writable = member switch
+                {
+                    IFieldSymbol field => !field.IsReadOnly && !field.IsConst,
+                    IPropertySymbol property => property.SetMethod is { IsInitOnly: false },
+                    _ => false,
+                };
+                memberModels.Add(model with { IsWritable = writable });
                 anyAsync |= model.IsAsyncDisposable;
             }
         }
 
-        var generateDispose = request.PartialDispose is not null || request.AutoDispose;
+        // A disposable base: its Dispose() is the entry, so the override of Dispose(bool) is generated whatever the type
+        // restates; DisposeAsyncCore() too when the base is async-disposable.
+        var generateDispose = request.PartialDispose is not null || request.DeclaresDisposable || hasDisposableBase;
         var generateDisposeAsync = request.PartialDisposeAsync is not null
-                                   || (request.AutoDispose && anyAsync && asyncDisposable is not null && (!hasDisposableBase || hasAsyncDisposableBase))
-                                   || (hasAsyncDisposableBase && request.AutoDispose);
+                                   || (request.DeclaresAsyncDisposable && asyncDisposable is not null)
+                                   || hasAsyncDisposableBase;
 
         if (generateDisposeAsync && hasDisposableBase && !hasAsyncDisposableBase)
         {
@@ -182,7 +207,8 @@ internal static class DisposeModelBuilder
         }
 
         // Structs get no idempotence flag: readonly structs cannot set one, and adding a field to a partial
-        // struct makes the compiler warn about field ordering (CS0282) in the user's own declaration.
+        // struct makes the compiler warn about field ordering (CS0282) in the user's own declaration. A mutable
+        // struct's Dispose clears each member as it releases it instead, which makes it idempotent without a flag.
         var hasFlag = !isStruct;
         return new DisposeTypeModel(
             HintName: HintName(type),
@@ -217,11 +243,14 @@ internal static class DisposeModelBuilder
 
     private readonly struct Request
     {
-        public Request(IMethodSymbol? partialDispose, IMethodSymbol? partialDisposeAsync, bool autoDispose, bool userWroteDispose)
+        public Request(IMethodSymbol? partialDispose, IMethodSymbol? partialDisposeAsync, bool declaresDisposable, bool declaresAsyncDisposable,
+            bool inheritsDisposable, bool userWroteDispose)
         {
             PartialDispose = partialDispose;
             PartialDisposeAsync = partialDisposeAsync;
-            AutoDispose = autoDispose;
+            DeclaresDisposable = declaresDisposable;
+            DeclaresAsyncDisposable = declaresAsyncDisposable;
+            InheritsDisposable = inheritsDisposable;
             UserWroteDispose = userWroteDispose;
         }
 
@@ -229,12 +258,18 @@ internal static class DisposeModelBuilder
 
         public IMethodSymbol? PartialDisposeAsync { get; }
 
-        /// <summary><c>[Owned(AutoDispose = true)]</c>.</summary>
-        public bool AutoDispose { get; }
+        /// <summary>The type's own declaration lists <c>IDisposable</c>, and it is an owner type (see <see cref="IsOwnerType"/>).</summary>
+        public bool DeclaresDisposable { get; }
+
+        /// <summary>The type's own declaration lists <c>IAsyncDisposable</c>, and it is an owner type.</summary>
+        public bool DeclaresAsyncDisposable { get; }
+
+        /// <summary>It has <c>[Owns]</c> members and a disposable base with an overridable <c>Dispose(bool)</c> to chain to.</summary>
+        public bool InheritsDisposable { get; }
 
         public bool UserWroteDispose { get; }
 
-        public bool Requested => PartialDispose is not null || PartialDisposeAsync is not null || AutoDispose;
+        public bool Requested => PartialDispose is not null || PartialDisposeAsync is not null || DeclaresDisposable || DeclaresAsyncDisposable || InheritsDisposable;
     }
 
     private static Request GetRequest(INamedTypeSymbol type)
@@ -244,6 +279,18 @@ internal static class DisposeModelBuilder
         var userWrote = false;
         foreach (var member in type.GetMembers())
         {
+            if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation, IsStatic: false } other
+                && other.Name is "System.IDisposable.Dispose" or "System.IAsyncDisposable.DisposeAsync"
+                    or "Dispose" or "DisposeAsyncCore" && !IsPatinaGenerated(other)
+                && (other.MethodKind == MethodKind.ExplicitInterfaceImplementation
+                    || (other.Name == "Dispose" && other.Parameters.Length == 1 && other.Parameters[0].Type.SpecialType == SpecialType.System_Boolean && other.IsOverride)
+                    || (other.Name == "DisposeAsyncCore" && other.Parameters.IsEmpty && other.IsOverride)))
+            {
+                // Its own explicit IDisposable.Dispose, or an override of the base's Dispose(bool) / DisposeAsyncCore().
+                userWrote = true;
+                continue;
+            }
+
             if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: false, Parameters.Length: 0 } method
                 || method.Name is not ("Dispose" or "DisposeAsync"))
             {
@@ -273,23 +320,38 @@ internal static class DisposeModelBuilder
             }
         }
 
-        var autoDispose = false;
-        foreach (var attribute in type.GetAttributes())
+        // ': IDisposable' in the type's own declaration is the request, for a type Patina knows how to dispose: one with
+        // [Owns] members, an [Owned] type, or a [Recyclable] one (whose Dispose returns it to its pool). Patina never adds
+        // the interface itself; a type that doesn't list it gets no Dispose (and PAT006 if it owns members).
+        var declaresDisposable = false;
+        var declaresAsyncDisposable = false;
+        var hasOwnsMembers = GetOwnedMembers(type).Count > 0;
+        if (type.TypeKind is TypeKind.Class or TypeKind.Struct && (hasOwnsMembers || IsOwnedType(type) || RecyclableModelBuilder.IsRecyclable(type)))
         {
-            if (attribute.AttributeClass is { Name: "OwnedAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } })
+            foreach (var @interface in type.Interfaces)
             {
-                foreach (var argument in attribute.NamedArguments)
+                if (@interface is { Name: "IDisposable", Arity: 0, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
                 {
-                    if (argument.Key == "AutoDispose" && argument.Value.Value is true)
-                    {
-                        autoDispose = true;
-                    }
+                    declaresDisposable = true;
+                }
+                else if (@interface is { Name: "IAsyncDisposable", Arity: 0, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+                {
+                    declaresAsyncDisposable = true;
                 }
             }
         }
 
-        return new Request(partialDispose, partialDisposeAsync, autoDispose, userWrote);
+        // Derived from a disposable base: the type is IDisposable already, so on a partial type its [Owns] members alone ask
+        // for the Dispose(bool) override, when the base has one to chain to. Otherwise PAT006 asks for a Dispose.
+        var inheritsDisposable = hasOwnsMembers && type.TypeKind == TypeKind.Class && IsPartial(type) && type.BaseType is { } baseType
+                                 && baseType.AllInterfaces.Any(i => i is { Name: "IDisposable", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+                                 && (HasOverridable(baseType, "Dispose", isBoolParameter: true) || IsUnsealedGenerationTarget(baseType));
+
+        return new Request(partialDispose, partialDisposeAsync, declaresDisposable, declaresAsyncDisposable, inheritsDisposable, userWrote);
     }
+
+    private static bool IsOwnedType(INamedTypeSymbol type)
+        => type.GetAttributes().Any(a => a.AttributeClass is { Name: "OwnedAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } });
 
     private static bool IsBodilessPartialDefinition(IMethodSymbol method)
     {

@@ -6,13 +6,13 @@ namespace Patina.Runtime.Native;
 
 /// <summary>
 /// Lends native memory to <see cref="Memory{T}"/>-based APIs (<c>Stream.ReadAsync(Memory&lt;byte&gt;)</c>,
-/// pipelines, sockets): a <see cref="MemoryManager{T}"/> over a native block or a <see cref="NativeBuffer{T}"/>'s slot.
+/// pipelines, sockets): a <see cref="MemoryManager{T}"/> over a native block or a <see cref="NativeArray{T}"/>'s slot.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>The one GC allocation.</b> <see cref="MemoryManager{T}"/> is an abstract class, so a manager is a GC object.
 /// Create it once, with <see cref="Create()"/> (the boundary), and re-point it at each
-/// buffer with <see cref="Retarget(in NativeBuffer{T})"/> or <see cref="Retarget(T*, int)"/>; nothing after creation touches
+/// buffer with <see cref="Retarget(in NativeArray{T})"/> or <see cref="Retarget(T*, int)"/>; nothing after creation touches
 /// the GC heap.
 /// </para>
 /// <para>
@@ -47,7 +47,7 @@ public sealed unsafe class NativeMemoryManager<T> : MemoryManager<T>
 
     /// <summary>
     /// Creates a manager with no target; point it at memory with <see cref="Retarget(T*, int)"/> or
-    /// <see cref="Retarget(in NativeBuffer{T})"/>. This is a GC allocation: create managers once and reuse them.
+    /// <see cref="Retarget(in NativeArray{T})"/>. This is a GC allocation: create managers once and reuse them.
     /// </summary>
     public static NativeMemoryManager<T> Create() => new();
 
@@ -81,11 +81,11 @@ public sealed unsafe class NativeMemoryManager<T> : MemoryManager<T>
     }
 
     /// <summary>
-    /// Points the manager at a lease's slot, which must not be returned while any <see cref="Memory{T}"/> from the
-    /// manager is in use. The lease stays with the caller.
+    /// Points the manager at a NativeArray's slot, which must not be returned while any <see cref="Memory{T}"/> from the
+    /// manager is in use. The array stays with the caller.
     /// </summary>
     /// <exception cref="InvalidOperationException">The current memory is still pinned.</exception>
-    public void Retarget(in NativeBuffer<T> lease) => Retarget(lease.Pointer, lease.Length);
+    public void Retarget(in NativeArray<T> lease) => Retarget(lease.Pointer, lease.Length);
 
     /// <summary>Drops the target, leaving the manager empty. The memory itself is not freed.</summary>
     /// <exception cref="InvalidOperationException">The current memory is still pinned.</exception>

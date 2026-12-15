@@ -1,3 +1,5 @@
+using Patina.Runtime.CompilerServices;
+
 namespace Patina.Runtime.Tests;
 
 /// <summary>The generation behind the debug check on arena objects: every reset and dispose starts a new one.</summary>

@@ -105,7 +105,7 @@ public class RecyclableDiagnosticTests
 
             public static class Use
             {
-                public static void Run(ref Arena arena, InstancePool<Node> pool)
+                public static void Run(ref Arena arena, ObjectPool<Node> pool)
                 {
                     var a = arena.NewObject<Node>();
                     var b = pool.NewObject();
@@ -196,13 +196,13 @@ public class RecyclableDiagnosticTests
                 var arena = new Arena();
                 try
                 {
-                    using var nodePool = new InstancePool<Node>();
-                    using var messagePool = new InstancePool<Message>();
+                    using var nodePool = new ObjectPool<Node>();
+                    using var messagePool = new ObjectPool<Message>();
                     return string.Join(" ",
                         arena.New<Node>(1).Made, arena.New<Message>(2).Made,
                         arena.New<Node>().Made, arena.New<Message>().Made,
                         nodePool.New(3).Made, messagePool.New(4).Made,
-                        InstancePool<Node>.Shared.New(5).Made, InstancePool<Message>.Shared.New(6).Made,
+                        ObjectPool<Node>.Shared.New(5).Made, ObjectPool<Message>.Shared.New(6).Made,
                         nodePool.New().Made, messagePool.New().Made);
                 }
                 finally
@@ -303,7 +303,7 @@ public class RecyclableDiagnosticTests
         {
             public readonly int Key;
             public Node? Next;
-            public Node(int key, Node? next = null) { Key = key; Next = next; }
+            public Node(int key, [StoredIn] Node? next = null) { Key = key; Next = next; }   // a public constructor declares it (PAT042)
         }
 
         """;
@@ -366,9 +366,9 @@ public class RecyclableDiagnosticTests
             """));
 
     private const string PooledMessage = """
-        [Owned(AutoDispose = true)]
+        [Owned]
         [Recyclable]
-        public sealed partial class Message
+        public sealed partial class Message : IDisposable, IAsyncDisposable
         {
             [Owns] private Stream _body;
             public Message(int length) => _body = new MemoryStream(new byte[length]);
@@ -383,7 +383,7 @@ public class RecyclableDiagnosticTests
             {
                 public static void Run()
                 {
-                    var message = InstancePool<Message>.Shared.New(16);
+                    var message = ObjectPool<Message>.Shared.New(16);
                 }
             }
             """));
@@ -395,9 +395,9 @@ public class RecyclableDiagnosticTests
             {
                 public static void Run()
                 {
-                    using var pool = new InstancePool<Message>();
+                    using var pool = new ObjectPool<Message>();
                     using var first = pool.New(16);
-                    using var second = InstancePool<Message>.Shared.New(16);
+                    using var second = ObjectPool<Message>.Shared.New(16);
                     Keep(pool.New(8));
                 }
 

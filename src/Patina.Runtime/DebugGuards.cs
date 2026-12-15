@@ -12,9 +12,8 @@ namespace Patina.Runtime;
 ///   <item>memory going back to a pool or an arena is poisoned (filled with <see cref="PoisonByte"/>, or cleared when it
 ///   holds references), so a stale read shows up as obvious garbage;</item>
 ///   <item>an array returned to <see cref="System.Buffers.ArrayPool{T}.Shared"/> twice (through a copy of an
-///   <see cref="Buffer{T}"/>, a <see cref="PooledList{T}"/> or a <see cref="ValueBuffer{T}"/>) throws;</item>
-///   <item>disposing a pool with buffers still out (<see cref="BufferPool{T}"/>, Patina.Runtime.Native's <c>NativeBufferPool&lt;T&gt;</c>)
-///   throws.</item>
+///   <see cref="RentedArray{T}"/>) throws;</item>
+///   <item>disposing a Patina.Runtime.Native <c>NativeArrayPool&lt;T&gt;</c> with arrays still out throws.</item>
 /// </list>
 /// One switch covers the managed allocators here and the native ones in Patina.Runtime.Native.
 /// </summary>

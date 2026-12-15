@@ -43,7 +43,7 @@ lets one entry cover every overload. (`argN=borrows` marks one by position.) The
 `Parallel.For`, `Parallel.ForEach` and `Parallel.Invoke` (which return only after every call of their delegates),
 `List<T>.ForEach`, `Array.ForEach`, `Object.Equals` and `Object.ReferenceEquals`.
 
-An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` moves ownership only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
+An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` gives ownership away only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
 
 ## Manifests that ship with libraries
 

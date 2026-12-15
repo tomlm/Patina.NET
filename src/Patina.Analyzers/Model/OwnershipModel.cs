@@ -27,6 +27,20 @@ internal sealed class OwnershipModel
     {
         new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default), new(SymbolEqualityComparer.Default),
     };
+
+    private readonly OwnershipInference?[] _inference = new OwnershipInference?[3];
+
+    /// <summary>The lock every inference engine of this compilation solves under.</summary>
+    internal object InferenceGate { get; } = new();
+
+    /// <summary>What Patina infers from method bodies, under one tracking mode (created on first use).</summary>
+    public OwnershipInference GetInference(DisposableTracking tracking)
+    {
+        var index = (int)tracking;
+        return Volatile.Read(ref _inference[index])
+               ?? Interlocked.CompareExchange(ref _inference[index], new OwnershipInference(this, tracking), null)
+               ?? _inference[index]!;
+    }
     private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _awareCache = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<ITypeSymbol, bool> _moveOnlyCache = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<ITypeParameterSymbol, bool> _moveSafeCache = new(SymbolEqualityComparer.Default);
@@ -254,7 +268,13 @@ internal sealed class OwnershipModel
         }
 
         ownership = ComputeMethodOwnership(definition, tracking);
-        cache.TryAdd(definition, ownership);
+
+        // An inferable method computed mid-solve used provisional facts: correct for the solve, not for the cache.
+        if (GetInference(tracking) is not { IsSolvingOnCurrentThread: true } inference || !inference.IsInferable(definition))
+        {
+            cache.TryAdd(definition, ownership);
+        }
+
         return ownership;
     }
 
@@ -263,26 +283,28 @@ internal sealed class OwnershipModel
         var manifestEntries = GetManifestEntries(method);
         var effectiveReturnType = GetEffectiveReturnType(method, out var awaited);
 
-        var returns = ComputeReturnOwnership(method, manifestEntries, effectiveReturnType, tracking);
+        var inferred = GetInference(tracking).Get(method);
+        var returns = ComputeReturnOwnership(method, manifestEntries, effectiveReturnType, tracking, inferred);
         var releasesReceiver = ComputeReleasesReceiver(method, manifestEntries);
 
         var parameters = ImmutableArray.CreateBuilder<ParameterOwnership>(method.Parameters.Length);
         foreach (var parameter in method.Parameters)
         {
-            parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries));
+            parameters.Add(ComputeParameterOwnership(method, parameter, manifestEntries, inferred));
         }
 
-        var returnsThis = IsReturnsThis(method);
+        var returnsThis = IsReturnsThis(method) || inferred is { ReturnsThis: true };
         return new MethodOwnership(
             returnsThis ? ReturnOwnership.Borrowed : returns,
             awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
-            IsAllocatedFrom(method),
+            IsAllocatedFrom(method, out var allocatorParameter),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
             consumesThis: !returnsThis && IsConsuming(method),
-            returnsThis: returnsThis);
+            returnsThis: returnsThis,
+            allocatedFromParameter: allocatorParameter);
     }
 
     /// <summary>
@@ -360,19 +382,42 @@ internal sealed class OwnershipModel
         }
     }
 
-    /// <summary>An instance method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver, its allocator.</summary>
-    private static bool IsAllocatedFrom(IMethodSymbol method)
+    /// <summary>
+    /// A method whose return is <c>[AllocatedFrom]</c>: the value comes from the receiver (true), or, for
+    /// <c>[AllocatedFrom(nameof(pool))]</c>, from the argument of the parameter whose ordinal is
+    /// <paramref name="parameter"/> (-1 otherwise).
+    /// </summary>
+    private static bool IsAllocatedFrom(IMethodSymbol method, out int parameter)
     {
-        if (method.IsStatic || method.MethodKind == MethodKind.Constructor || method.ReturnsVoid)
+        parameter = -1;
+        if (method.MethodKind == MethodKind.Constructor || method.ReturnsVoid)
         {
             return false;
         }
 
         foreach (var candidate in SelfAndOverridden(method))
         {
-            if (HasPatinaAttribute(candidate.GetReturnTypeAttributes(), PatinaNames.AllocatedFrom))
+            foreach (var attribute in candidate.GetReturnTypeAttributes())
             {
-                return true;
+                if (!IsPatinaAttribute(attribute, PatinaNames.AllocatedFrom))
+                {
+                    continue;
+                }
+
+                if (attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is string name)
+                {
+                    foreach (var p in method.Parameters)
+                    {
+                        if (p.Name == name)
+                        {
+                            parameter = p.Ordinal;
+                        }
+                    }
+
+                    return false;
+                }
+
+                return !method.IsStatic;
             }
         }
 
@@ -421,7 +466,7 @@ internal sealed class OwnershipModel
         return false;
     }
 
-    private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, DisposableTracking tracking)
+    private ReturnOwnership ComputeReturnOwnership(IMethodSymbol method, List<ManifestEntry> manifestEntries, ITypeSymbol? effectiveReturnType, DisposableTracking tracking, InferredMethod? inferred)
     {
         if (method.MethodKind == MethodKind.Constructor)
         {
@@ -439,7 +484,7 @@ internal sealed class OwnershipModel
         {
             var returnAttributes = candidate.GetReturnTypeAttributes();
             if (HasPatinaAttribute(returnAttributes, PatinaNames.Owned)
-                || (!method.IsStatic && HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)))
+                || HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom))
             {
                 return ReturnOwnership.Owned;
             }
@@ -464,7 +509,13 @@ internal sealed class OwnershipModel
             }
         }
 
-        // 3. Default conventions, only for tracked return types.
+        // 3. Inferred from the body, for a method only this compilation calls.
+        if (inferred?.Returns is { } inferredReturns)
+        {
+            return inferredReturns;
+        }
+
+        // 4. Default conventions, only for tracked return types.
         if (!IsTracked(effectiveReturnType, tracking))
         {
             return ReturnOwnership.Borrowed;
@@ -523,7 +574,7 @@ internal sealed class OwnershipModel
         return false;
     }
 
-    private static ParameterOwnership ComputeParameterOwnership(IMethodSymbol method, IParameterSymbol parameter, List<ManifestEntry> manifestEntries)
+    private static ParameterOwnership ComputeParameterOwnership(IMethodSymbol method, IParameterSymbol parameter, List<ManifestEntry> manifestEntries, InferredMethod? inferred)
     {
         foreach (var candidate in SelfAndOverridden(method))
         {
@@ -571,6 +622,12 @@ internal sealed class OwnershipModel
             {
                 return ownership;
             }
+        }
+
+        // Inferred from the body ([Owns]: it releases, stores or hands on the argument).
+        if (inferred is not null && parameter.Ordinal < inferred.Parameters.Length && inferred.Parameters[parameter.Ordinal].Owns)
+        {
+            return new ParameterOwnership(ParameterOwnershipKind.Owns);
         }
 
         return ParameterOwnership.Borrows;
@@ -1007,7 +1064,7 @@ internal sealed class OwnershipModel
         return Patina.Generation.OwnedCollection.TryGetElements(type, out _, out _);
     }
 
-    /// <summary>Recognizes <c>Patina.Own.Move/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>
+    /// <summary>Recognizes <c>Patina.Own.Give/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>
     public static OwnHelper GetOwnHelper(IMethodSymbol method)
     {
         var type = method.ContainingType;
@@ -1018,7 +1075,7 @@ internal sealed class OwnershipModel
 
         return method.Name switch
         {
-            "Move" => OwnHelper.Move,
+            "Give" => OwnHelper.Give,
             "Take" => OwnHelper.Take,
             "Escape" => OwnHelper.Escape,
             "Claim" => OwnHelper.Claim,

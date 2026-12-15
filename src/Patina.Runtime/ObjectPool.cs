@@ -6,64 +6,69 @@ using Patina;
 namespace Patina.Runtime;
 
 /// <summary>
-/// A pool of objects of one class, each individually owned: <c>new(pool) Message(args)</c> takes an object the pool holds
-/// (or a new one) and runs the constructor on it, and when its owner drops it, the object's cleanup runs and it goes back
-/// to the pool. After warm-up, taking and dropping objects makes no GC allocations.
+/// Like Microsoft.Extensions.ObjectPool's <c>ObjectPool&lt;T&gt;</c>, but <c>New(args)</c> runs your constructor on a
+/// reused object, and disposing the object returns it. A <c>[Recyclable]</c> class that declares <c>IDisposable</c> gets
+/// both: <c>using var m = ObjectPool&lt;Message&gt;.Shared.New(1, 64);</c>. After warm-up, taking and disposing objects
+/// makes no GC allocations.
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>One way out, one way back.</b> There is no <c>Get</c> and no <c>Return(obj)</c>: an object comes out through
+/// <c>New(args)</c> (generated per constructor by <c>[Recyclable]</c>), and goes back through its own <c>Dispose</c>,
+/// which can run once. So an object can't be returned twice, and Patina checks it like any owned value.
+/// </para>
+/// <para>
 /// <b>Not an arena.</b> An arena frees everything at once and its objects can't leave it. A pool object is an ordinary
-/// owned value: it moves (into a queue, to another method, to another thread), is checked like any owned value, and
-/// returns on its own when its last owner drops it, wherever that is. Classes with real cleanup (owned buffers, a
-/// <c>Dispose</c>) are fine: the drop runs the cleanup first.
+/// owned value: it can be given away (into a queue, to another method, to another thread), and returns on its own when it is
+/// disposed, wherever that is. Its <c>[Owns]</c> members are released first.
 /// </para>
 /// <para>
 /// <b><see cref="Shared"/></b> is one thread-safe pool per class, designed like <see cref="System.Buffers.ArrayPool{T}.Shared"/>:
 /// each thread keeps a few objects of its own, and a bounded store behind a lock holds the rest, so
-/// <c>new(InstancePool&lt;Message&gt;.Shared) Message(...)</c> works anywhere and an object may be dropped on a different
-/// thread from the one that took it. A pool created with <c>new InstancePool&lt;T&gt;(capacity)</c> is single-threaded and
-/// drops (letting go of the objects it holds) like any owned value.
+/// <c>ObjectPool&lt;Message&gt;.Shared.New(...)</c> works anywhere and an object may be disposed on a different thread
+/// from the one that took it. A pool created with <c>new ObjectPool&lt;T&gt;(capacity)</c> is single-threaded and is
+/// itself an owned value.
 /// </para>
 /// <para>
 /// <b>Bounded.</b> A pool keeps at most its capacity of returned objects; an object returned to a full pool, or to a
 /// disposed one, is left to the GC. An object outliving its pool is therefore harmless.
 /// </para>
 /// <para>
-/// The name avoids <c>Microsoft.Extensions.ObjectPool.ObjectPool&lt;T&gt;</c>, a policy-based pool of GC objects with
-/// explicit <c>Get</c>/<c>Return</c>; this one serves Keen#'s owned classes, whose drop returns them.
+/// It shares its simple name with <c>Microsoft.Extensions.ObjectPool.ObjectPool&lt;T&gt;</c> on purpose; in a file that
+/// uses both, alias one (<c>using MsObjectPool = Microsoft.Extensions.ObjectPool;</c>).
 /// </para>
 /// </remarks>
-/// <typeparam name="T">A <c>.ks</c> class allocated with <c>new(pool)</c>; the compiler implements <see cref="IRecyclable{TSelf}"/> on it.</typeparam>
+/// <typeparam name="T">A <c>[Recyclable]</c> class (or one implementing <see cref="IRecyclable{TSelf}"/> by hand).</typeparam>
 [Owned]
-public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
+public struct ObjectPool<[MoveSafe] T> : IDisposable
     where T : class, IRecyclable<T>
 {
     /// <summary>The returned objects a pool keeps by default.</summary>
     public const int DefaultCapacity = 64;
 
     [Owns]
-    private static InstancePool<T> s_shared = new(new InstancePoolState<T>(SharedCapacity(), shared: true));
+    private static ObjectPool<T> s_shared = new(new ObjectPoolState<T>(SharedCapacity(), shared: true));
 
-    private InstancePoolState<T>? _state;
+    private ObjectPoolState<T>? _state;
 
     /// <summary>Creates a single-threaded pool that keeps up to <see cref="DefaultCapacity"/> returned objects.</summary>
     /// <remarks>
-    /// Declared explicitly: for a struct, <c>new InstancePool&lt;T&gt;()</c> would otherwise skip a constructor whose
+    /// Declared explicitly: for a struct, <c>new ObjectPool&lt;T&gt;()</c> would otherwise skip a constructor whose
     /// parameters are all optional and produce a pool with no state.
     /// </remarks>
-    public InstancePool()
+    public ObjectPool()
         : this(DefaultCapacity)
     {
     }
 
     /// <summary>Creates a single-threaded pool that keeps up to <paramref name="capacity"/> returned objects.</summary>
-    public InstancePool(int capacity)
+    public ObjectPool(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _state = new InstancePoolState<T>(capacity, shared: false);
+        _state = new ObjectPoolState<T>(capacity, shared: false);
     }
 
-    private InstancePool(InstancePoolState<T> state)
+    private ObjectPool(ObjectPoolState<T> state)
     {
         _state = state;
     }
@@ -71,9 +76,9 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     /// <summary>
     /// The process-wide, thread-safe pool of <typeparamref name="T"/>: per-thread caches in front of a bounded store.
     /// It never drops; disposing it does nothing. Returned by reference so it can be passed as <c>ref</c> to generic
-    /// code (<c>M(ref InstancePool&lt;T&gt;.Shared)</c>).
+    /// code (<c>M(ref ObjectPool&lt;T&gt;.Shared)</c>).
     /// </summary>
-    public static ref InstancePool<T> Shared => ref s_shared;
+    public static ref ObjectPool<T> Shared => ref s_shared;
 
     /// <summary>Whether the pool can hand out objects (false for a default or disposed pool).</summary>
     public readonly bool IsAllocated => _state is { Disposed: false };
@@ -91,8 +96,7 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     /// Hands out an object: a returned one, as its last user left it, or a new one from
     /// <see cref="IRecyclable{TSelf}.CreateBlank"/>. The caller owns it and sets every field before using it: for a
     /// <see cref="RecyclableAttribute"/> class, use the generated <c>pool.New(args)</c>, which runs its constructor on the
-    /// object (Patina reports <c>NewObject</c> on one, PAT039); the Keen# compiler's lowering of <c>new(pool) C(args)</c>
-    /// runs the constructor on it. Its drop returns it here.
+    /// object (Patina reports <c>NewObject</c> on one, PAT039). Disposing it returns it here.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -123,12 +127,12 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     {
         switch (item.Home)
         {
-            case InstancePoolState<T> home:
+            case ObjectPoolState<T> home:
                 item.Home = null;
                 home.Return(item);
                 return;
 
-            case IInstancePoolHome other:
+            case IObjectPoolHome other:
                 item.Home = null;
                 other.Return(item);
                 return;
@@ -154,11 +158,11 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     private static int SharedCapacity() => Math.Max(DefaultCapacity, 16 * Environment.ProcessorCount);
 
     [DoesNotReturn]
-    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(InstancePool<T>));
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(ObjectPool<T>));
 }
 
-/// <summary>A pool, without its class: what <see cref="InstancePool{T}.ReturnToPool"/> finds in a derived class's object.</summary>
-internal interface IInstancePoolHome
+/// <summary>A pool, without its class: what <see cref="ObjectPool{T}.ReturnToPool"/> finds in a derived class's object.</summary>
+internal interface IObjectPoolHome
 {
     void Return(object item);
 }
@@ -167,7 +171,7 @@ internal interface IInstancePoolHome
 /// A pool's store of returned objects: a bounded stack. The shared pool puts a small per-thread cache in front of it and
 /// takes a lock for the stack itself, as <see cref="System.Buffers.ArrayPool{T}.Shared"/> does per size.
 /// </summary>
-internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
+internal sealed class ObjectPoolState<[MoveSafe] T> : IObjectPoolHome
     where T : class, IRecyclable<T>
 {
     /// <summary>The objects each thread's cache holds for the shared pool.</summary>
@@ -182,7 +186,7 @@ internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
     private readonly T?[] _items;
     private int _count;
 
-    public InstancePoolState(int capacity, bool shared)
+    public ObjectPoolState(int capacity, bool shared)
     {
         Capacity = capacity;
         IsShared = shared;
@@ -272,7 +276,7 @@ internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
         }
     }
 
-    void IInstancePoolHome.Return(object item) => Return((T)item);
+    void IObjectPoolHome.Return(object item) => Return((T)item);
 
     public void Dispose()
     {

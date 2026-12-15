@@ -106,7 +106,7 @@ internal sealed class FunctionContext
     /// </summary>
     public int GetPoolKey(IInvocationOperation invocation)
     {
-        if (invocation.Instance is null)
+        if (invocation.Instance is null && !invocation.TargetMethod.IsExtensionMethod)
         {
             return 0;
         }
@@ -313,7 +313,21 @@ internal sealed class FunctionContext
             }
         }
 
-        // Variables assigned Own.Move(x), Own.Take(ref x), or an alias of a tracked variable, to a fixed point.
+        // Local pools: 'var pool = ArrayPool<T>.Shared.WithLimit(n);' or 'ArrayPool<T>.Create(...)'. Not owned (an ArrayPool
+        // has no Dispose), but an allocator whose lifetime is this method: PAT025 judges what is rented from it.
+        foreach (var assignment in assignments)
+        {
+            if (GetAssignableSymbol(assignment.Target) is ILocalSymbol { IsRef: false } target
+                && !_variableIndex.ContainsKey(target)
+                && SymbolEqualityComparer.Default.Equals(target.ContainingSymbol, Function)
+                && IsLocalPoolCreation(assignment.Value))
+            {
+                AddVariable(target);
+                _localPools.Add(target);
+            }
+        }
+
+        // Variables assigned Own.Give(x), Own.Take(ref x), or an alias of a tracked variable, to a fixed point.
         bool added;
         do
         {
@@ -331,7 +345,7 @@ internal sealed class FunctionContext
                 var source = value switch
                 {
                     IInvocationOperation { Arguments.Length: 1 } invocation
-                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Move or OwnHelper.Take
+                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Give or OwnHelper.Take
                         => invocation.Arguments[0].Value,
                     ILocalReferenceOperation or IParameterReferenceOperation => value,
                     _ => null,
@@ -379,6 +393,20 @@ internal sealed class FunctionContext
     /// another variable owns. Views own nothing; they become invalid when their owner is released or moved.
     /// </summary>
     public bool IsView(int index) => _views.Contains(_variables[index]);
+
+    private readonly HashSet<ISymbol> _localPools = new(SymbolEqualityComparer.Default);
+
+    /// <summary>
+    /// A local pool (<c>ArrayPool&lt;T&gt;.Shared.WithLimit(n)</c>, <c>ArrayPool&lt;T&gt;.Create(...)</c>): Live from its
+    /// creation to the end of the method, never a leak, and an allocator for PAT025.
+    /// </summary>
+    public bool IsLocalPool(int index) => _localPools.Contains(_variables[index]);
+
+    /// <summary>A fresh <c>System.Buffers.ArrayPool&lt;T&gt;</c>: <c>pool.WithLimit(n)</c> or <c>ArrayPool&lt;T&gt;.Create(...)</c>.</summary>
+    public static bool IsLocalPoolCreation(IOperation? value)
+        => OperationHelpers.Unwrap(value) is IInvocationOperation { TargetMethod: { Name: "WithLimit" or "Create" } method }
+           && method.ReturnType is INamedTypeSymbol { Name: "ArrayPool", Arity: 1, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
+           && (method.Name == "WithLimit" || method.ContainingType is { Name: "ArrayPool", Arity: 1 });
 
     public static bool IsViewType(ITypeSymbol? type)
         => type is IPointerTypeSymbol

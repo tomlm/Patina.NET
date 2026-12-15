@@ -45,9 +45,9 @@ internal static class FlowRules
                             properties = properties.Add(Descriptors.ExitProperty, "true");
                         }
 
-                        if ((state & (OwnState.Moved | OwnState.Vacated | OwnState.Escaped | OwnState.Forgotten | OwnState.Lent)) != 0)
+                        if ((state & (OwnState.Given | OwnState.Vacated | OwnState.Escaped | OwnState.Forgotten | OwnState.Lent)) != 0)
                         {
-                            properties = properties.Add(Descriptors.MovedProperty, "true");
+                            properties = properties.Add(Descriptors.GivenProperty, "true");
                         }
 
                         AddWithProperties(Descriptors.PAT001_MayLeak, flowEvent.Location, properties, name);
@@ -66,7 +66,7 @@ internal static class FlowRules
                     break;
 
                 case FlowEventKind.Release:
-                    // Dropping what Own.Move(ref x) left behind (a default struct; a null class is only reached through
+                    // Dropping what Own.Give(ref x) left behind (a default struct; a null class is only reached through
                     // x?.Dispose(), which the null check filters) does nothing: not a use after move.
                     if ((state & OwnState.Vacated) != 0 && OwnershipTransfer.VariableType(flowEvent.Variable) is { IsValueType: true })
                     {
@@ -93,20 +93,20 @@ internal static class FlowRules
                     ReportUseAfter(state, flowEvent.Location, name, flowEvent.Detail, Add);
                     break;
 
-                case FlowEventKind.Move:
-                case FlowEventKind.ImplicitMove:
+                case FlowEventKind.Give:
+                case FlowEventKind.ImplicitGive:
                     if ((state & OwnState.Dead) != 0 && (flowEvent.Flags & FlowEventFlags.InLoop) != 0)
                     {
-                        // PAT012: the loop's back edge brings an already-moved value back to this move.
-                        Add(Descriptors.PAT012_MoveInLoop, flowEvent.Location, name);
+                        // PAT012: the loop's back edge brings a value already given away back to this give.
+                        Add(Descriptors.PAT012_GiveInLoop, flowEvent.Location, name);
                     }
                     else
                     {
                         ReportUseAfter(state, flowEvent.Location, name, flowEvent.Detail, Add);
                     }
 
-                    // PAT010: a real move that was not written as Own.Move.
-                    if (flowEvent.Kind == FlowEventKind.ImplicitMove && live)
+                    // PAT010: a real move that was not written as Own.Give.
+                    if (flowEvent.Kind == FlowEventKind.ImplicitGive && live)
                     {
                         Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name);
                     }
@@ -121,7 +121,7 @@ internal static class FlowRules
                         var how = DescribeInvalidation(dead);
                         var definiteView = (state & ~(OwnState.Dead | OwnState.Invalidated)) == 0;
                         Add(
-                            definiteView ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease,
+                            definiteView ? Descriptors.PAT002_UseAfterGiveOrRelease : Descriptors.PAT003_PossibleUseAfterGiveOrRelease,
                             flowEvent.Location,
                             name,
                             $"invalidated: it points into '{flowEvent.Detail}', which was {how}");
@@ -158,7 +158,7 @@ internal static class FlowRules
                 case FlowEventKind.MoveOutOfUsing:
                     if (live)
                     {
-                        Add(Descriptors.PAT009_MoveOutOfUsing, flowEvent.Location, name);
+                        Add(Descriptors.PAT009_GiveAwayUsing, flowEvent.Location, name);
                     }
 
                     break;
@@ -166,13 +166,13 @@ internal static class FlowRules
         }
     }
 
-    /// <summary>"moved", "released", "reset", or a combination of them, for a view's owner.</summary>
+    /// <summary>"given away", "released", "reset", or a combination of them, for a view's owner.</summary>
     private static string DescribeInvalidation(OwnState dead)
     {
         var parts = new List<string>(3);
-        if ((dead & (OwnState.Moved | OwnState.Vacated)) != 0)
+        if ((dead & (OwnState.Given | OwnState.Vacated)) != 0)
         {
-            parts.Add("moved");
+            parts.Add("given away");
         }
 
         if ((dead & OwnState.Released) != 0)
@@ -202,17 +202,17 @@ internal static class FlowRules
 
         if ((dead & OwnState.Vacated) != 0)
         {
-            dead = (dead & ~OwnState.Vacated) | OwnState.Moved; // Own.Move(ref x) is a move like any other
+            dead = (dead & ~OwnState.Vacated) | OwnState.Given; // Own.Give(ref x) is a move like any other
         }
 
         var what = dead switch
         {
-            OwnState.Moved => consumed ?? "moved",
+            OwnState.Given => consumed ?? "given away",
             OwnState.Released => "released",
-            _ => "moved or released",
+            _ => "given away or released",
         };
 
         var definite = (state & ~OwnState.Dead) == 0;
-        add(definite ? Descriptors.PAT002_UseAfterMoveOrRelease : Descriptors.PAT003_PossibleUseAfterMoveOrRelease, location, new object[] { name, what });
+        add(definite ? Descriptors.PAT002_UseAfterGiveOrRelease : Descriptors.PAT003_PossibleUseAfterGiveOrRelease, location, new object[] { name, what });
     }
 }

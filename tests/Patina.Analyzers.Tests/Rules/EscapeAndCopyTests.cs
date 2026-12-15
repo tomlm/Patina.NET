@@ -187,7 +187,7 @@ public class PAT005_EscapeTests
         """));
 }
 
-public class PAT009_MoveOutOfUsingTests
+public class PAT009_GiveAwayUsingTests
 {
     [Fact]
     public Task Returning_A_Using_Local_Reports() => VerifyAnalyzerAsync(Code.Members("""
@@ -197,16 +197,16 @@ public class PAT009_MoveOutOfUsingTests
             return {|PAT009:conn|};
         }
 
-        Stream OpenMoved(string p)
-        {
-            using var conn = File.OpenRead(p);
-            return Own.Move({|PAT009:conn|});
-        }
-
         IEnumerable<Stream> Yielded(string p)
         {
             using var conn = File.OpenRead(p);
             yield return {|PAT009:conn|};
+        }
+
+        Stream Escaped(string p)
+        {
+            using var conn = File.OpenRead(p);
+            return Own.Escape({|PAT009:conn|});
         }
         """));
 
@@ -225,7 +225,45 @@ public class PAT009_MoveOutOfUsingTests
         void N(string p)
         {
             using var s = File.OpenRead(p);
-            Sink(Own.Move({|PAT009:s|}));
+            Sink({|PAT009:s|});
+        }
+        """));
+
+    [Fact]
+    public Task Giving_A_Using_Local_Away_With_Own_Give_Is_Clean() => VerifyAnalyzerAsync(Code.Members("""
+        [Owns] Stream? _owned;
+
+        public void Dispose() => _owned?.Dispose();
+
+        Stream Returned(string p)
+        {
+            using var conn = File.OpenRead(p);
+            return Own.Give(conn);
+        }
+
+        void Stored(string p)
+        {
+            using var s = File.OpenRead(p);
+            _owned = Own.Give(s);
+        }
+
+        void Passed(string p, bool urgent)
+        {
+            using var s = File.OpenRead(p);
+            if (urgent)
+            {
+                Sink(Own.Give(s));
+                return;
+            }
+
+            s.ReadByte();
+        }
+
+        StreamReader Wrapped(string p)
+        {
+            using var fs = File.OpenRead(p);
+            var reader = new StreamReader(Own.Give(fs));
+            return reader;
         }
         """));
 
@@ -234,21 +272,21 @@ public class PAT009_MoveOutOfUsingTests
         string M(string p)
         {
             using var fs = File.OpenRead(p);
-            using var reader = new StreamReader(Own.Move(fs));
+            using var reader = new StreamReader(Own.Give(fs));
             return reader.ReadToEnd();
         }
 
         int Nested(string p)
         {
             using var fs = File.OpenRead(p);
-            using var gz = new System.IO.Compression.GZipStream(new BufferedStream(Own.Move(fs)), System.IO.Compression.CompressionMode.Decompress);
+            using var gz = new System.IO.Compression.GZipStream(new BufferedStream(Own.Give(fs)), System.IO.Compression.CompressionMode.Decompress);
             return gz.ReadByte();
         }
 
         string Statement(string p)
         {
             using (var fs = File.OpenRead(p))
-            using (var reader = new StreamReader(Own.Move(fs)))
+            using (var reader = new StreamReader(Own.Give(fs)))
             {
                 return reader.ReadToEnd();
             }
@@ -257,11 +295,20 @@ public class PAT009_MoveOutOfUsingTests
 
     [Fact]
     public Task Wrapper_That_Outlives_The_Using_Reports() => VerifyAnalyzerAsync(Code.Members("""
-        StreamReader M(string p)
+        sealed class Wrapper : IDisposable
+        {
+            [Owns] private readonly Stream _inner;
+
+            public Wrapper([Owns] Stream inner) => _inner = inner;
+
+            public void Dispose() => _inner.Dispose();
+        }
+
+        Wrapper M(string p)
         {
             using var fs = File.OpenRead(p);
-            var reader = new StreamReader(Own.Move({|PAT009:fs|}));
-            return reader;
+            var wrapper = new Wrapper({|PAT009:fs|});
+            return wrapper;
         }
         """));
 }
@@ -314,10 +361,10 @@ public class PAT010_ImplicitCopyTests
         Stream M(string p, bool c)
         {
             var s = File.OpenRead(p);
-            Sink(Own.Move(s));
+            Sink(Own.Give(s));
 
             var t = File.OpenRead(p);
-            var u = Own.Move(t);
+            var u = Own.Give(t);
             _owned = u;
 
             var leaveOpen = File.OpenRead(p);
@@ -346,7 +393,7 @@ public class PAT010_ImplicitCopyTests
         """));
 }
 
-public class PAT012_MoveInLoopTests
+public class PAT012_GiveInLoopTests
 {
     [Fact]
     public Task Move_Repeated_By_Loop_Reports() => VerifyAnalyzerAsync(Code.Members("""
@@ -355,7 +402,7 @@ public class PAT012_MoveInLoopTests
             var s = File.OpenRead(p);
             do
             {
-                Sink(Own.Move({|PAT012:s|}));
+                Sink(Own.Give({|PAT012:s|}));
             }
             while (Flag());
         }
@@ -380,7 +427,7 @@ public class PAT012_MoveInLoopTests
             while (Flag())
             {
                 var s = File.OpenRead(p);
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
             }
         }
 
@@ -389,7 +436,7 @@ public class PAT012_MoveInLoopTests
             var s = File.OpenRead(p);
             while (Flag())
             {
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
                 s = File.OpenRead(p);
             }
 
@@ -403,7 +450,7 @@ public class PAT012_MoveInLoopTests
             {
                 if (Flag())
                 {
-                    Sink(Own.Move(s));
+                    Sink(Own.Give(s));
                     break;
                 }
             }

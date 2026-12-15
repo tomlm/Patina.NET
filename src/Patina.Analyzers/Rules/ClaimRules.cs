@@ -8,8 +8,9 @@ namespace Patina.Analyzers.Rules;
 
 /// <summary>
 /// The ownership assertions Patina takes on trust. PAT018: <c>Own.Claim</c> of something Patina knows is owned
-/// elsewhere (a contradiction). PAT019: every other <c>Own.Claim</c>, and every <c>Own.Move</c> into a parameter
-/// that does not declare ownership (an inventory, Info by default, like auditing 'unsafe' in Rust).
+/// elsewhere (a contradiction). PAT019: every other <c>Own.Claim</c>, and every <c>Own.Give</c> into a parameter
+/// that does not declare ownership (an inventory, Info by default, like auditing 'unsafe' in Rust). PAT048: an
+/// <c>Own.Give</c> that clears a <c>readonly</c> field.
 /// </summary>
 internal static class ClaimRules
 {
@@ -44,8 +45,17 @@ internal static class ClaimRules
 
                 break;
 
-            case OwnHelper.Move:
-                // Own.Move as an argument to a parameter that only borrows: a hand-off Patina cannot check.
+            case OwnHelper.Give:
+                // Own.Give(_readonlyField) clears the field through its 'in' reference: legal, but a surprise.
+                if (OperationHelpers.Unwrap(invocation.Arguments[0].Value) is IFieldReferenceOperation { Field.IsReadOnly: true } readonlyField)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        Descriptors.PAT048_GiveClearsReadonlyField,
+                        readonlyField.Syntax.GetLocation(),
+                        readonlyField.Field.Name));
+                }
+
+                // Own.Give as an argument to a parameter that only borrows: a hand-off Patina cannot check.
                 if (OperationHelpers.GetConsumer(invocation, out _) is IArgumentOperation { Parameter: { ContainingSymbol: IMethodSymbol method } parameter } argument
                     && OwnershipModel.GetOwnHelper(method) == OwnHelper.None
                     && parameter.RefKind is RefKind.None or RefKind.In
@@ -54,7 +64,7 @@ internal static class ClaimRules
                     context.ReportDiagnostic(Diagnostic.Create(
                         Descriptors.PAT019_UnverifiedAssertion,
                         invocation.Syntax.GetLocation(),
-                        $"Own.Move hands ownership to '{method.Name}', which does not declare [Owns] on '{parameter.Name}'"));
+                        $"Own.Give hands ownership to '{method.Name}', which does not declare [Owns] on '{parameter.Name}'"));
                 }
 
                 break;
@@ -94,7 +104,7 @@ internal static class ClaimRules
 
             case IFieldReferenceOperation field:
                 return OwnershipModel.IsOwnsMember(field.Field)
-                    ? $"field '{field.Field.Name}' is owned by its object; use Own.Take(ref {field.Field.Name}) to move it out"
+                    ? $"field '{field.Field.Name}' is owned by its object; use Own.Take(ref {field.Field.Name}) to take it out"
                     : $"field '{field.Field.Name}' belongs to its object, which still owns or shares it";
 
             default:

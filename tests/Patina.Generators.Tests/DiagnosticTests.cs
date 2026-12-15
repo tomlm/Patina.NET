@@ -55,8 +55,8 @@ public class DiagnosticTests
     [Fact]
     public async Task PAT014_Not_Partial()
         => Assert.Equal(new[] { "PAT014" }, await IdsAsync("""
-            [Owned(AutoDispose = true)]
-            public sealed class Owner
+            [Owned]
+            public sealed class Owner : IDisposable
             {
                 [Owns] readonly Stream _stream = Stream.Null;
             }
@@ -67,7 +67,18 @@ public class DiagnosticTests
         => Assert.Equal(new[] { "PAT014" }, await IdsAsync("""
             public class Base : IDisposable { public void Dispose() { } }
 
-            [Owned(AutoDispose = true)]
+            [Owned]
+            public sealed partial class Derived : Base, IDisposable
+            {
+                [Owns] readonly Stream _stream = Stream.Null;
+            }
+            """));
+
+    [Fact]
+    public async Task Base_Without_Overridable_Dispose_Asks_For_A_Hand_Written_One()
+        => Assert.Equal(new[] { "PAT006" }, await IdsAsync("""
+            public class Base : IDisposable { public void Dispose() { } }
+
             public sealed partial class Derived : Base
             {
                 [Owns] readonly Stream _stream = Stream.Null;
@@ -118,8 +129,8 @@ public class DiagnosticTests
                 public partial ValueTask DisposeAsync();
             }
 
-            [Owned(AutoDispose = true)]
-            public partial class Attributed
+            [Owned]
+            public partial class Attributed : IDisposable, IAsyncDisposable
             {
                 [Owns] readonly Stream _c = Stream.Null;
             }
@@ -128,7 +139,7 @@ public class DiagnosticTests
     [Fact]
     public async Task Hand_Written_Dispose_Is_Still_Checked_By_PAT006()
         => Assert.Equal(new[] { "PAT006" }, await IdsAsync("""
-            [Owned(AutoDispose = true)]
+            [Owned]
             public sealed partial class Manual : IDisposable
             {
                 [Owns] readonly Stream _a = Stream.Null;

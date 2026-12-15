@@ -4,8 +4,8 @@
 
 # Patina.NET
 
-**Compile-time ownership checking for .NET.** A Roslyn analyzer and source generator that brings Rust-style move and
-borrow rules to the resources .NET developers manage by hand: **disposables**, **pooled buffers**, and **native
+**Compile-time ownership checking for .NET.** A Roslyn analyzer and source generator that brings Rust-style ownership
+and borrow rules to the resources .NET developers manage by hand: **disposables**, **pooled buffers**, and **native
 memory**.
 
 ```shell
@@ -26,7 +26,7 @@ returned. The compiler doesn't help, and these bugs rarely crash. They leak unde
 cause.
 
 Rust showed that this class of bug can be stopped at compile time, at no run-time cost, with one rule: **every value
-has exactly one owner, everyone else borrows it, and the owner releases it exactly once or moves it to a new owner.**
+has exactly one owner, everyone else borrows it, and the owner releases it exactly once or gives it to a new owner.**
 Patina brings that model to C# as an analyzer. It is not Rust's guarantee (C# can copy and alias where no analyzer can
 see, and Patina stays silent rather than guess), but it catches the common mistakes where they are made, in the
 editor and at build time.
@@ -39,8 +39,8 @@ if (s.Length == 0) return;
 s.Dispose();
 
 var t = File.OpenRead(path);
-Archive(t);                             // void Archive([Owns] Stream s): ownership moves
-t.ReadByte();                           // PAT002: used after it was moved
+Archive(t);                             // void Archive([Owns] Stream s): ownership is given away
+t.ReadByte();                           // PAT002: used after it was given away
 
 byte[] buf = ArrayPool<byte>.Shared.Rent(4096);
 ArrayPool<byte>.Shared.Return(buf);
@@ -50,7 +50,7 @@ using var log = File.OpenWrite(path);
 return () => log.WriteByte(1);          // PAT021: the lambda outlives the stream
 ```
 
-Every value has exactly one owner, which must release it once, or move it to a new owner, on every control-flow path.
+Every value has exactly one owner, which must release it once, or give it to a new owner, on every control-flow path.
 Patina follows each owned variable through Roslyn's control-flow graph, so it tells "definitely used after release"
 (an error) from "possibly" (a warning), and stays silent where it can't follow a value rather than guessing.
 
@@ -76,7 +76,7 @@ public sealed partial class Session            // Dispose is generated from the 
 
 `[Consuming]` marks a method that takes ownership of its receiver (`Build()`), and `[return: This]` a fluent method
 whose result carries the receiver's ownership, so `new RequestBuilder().Url("x").Build()` checks with no other
-annotations. `Own.Move`, the clearing `Own.Move(ref x)`, `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
+annotations. `Own.Give` (which also clears the variable it gives from), `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
 hand-offs explicit where a signature can't.
 
 ## Inside the package
@@ -85,7 +85,7 @@ hand-offs explicit where a signature can't.
 | --- | --- |
 | Analyzer | The ownership analysis and rules PAT001–PAT031 |
 | Generator | `Dispose`/`DisposeAsync` from `[Owns]` fields: reverse order, idempotent, AOT safe |
-| Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Move`, generate `Dispose`, and more; all with Fix All |
+| Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Give`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |
 
 Requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
@@ -104,9 +104,9 @@ dotnet_diagnostic.PAT010.severity = suggestion
 - [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): the attributes alone, for libraries that
   declare their ownership contract without making consumers run the analyzer.
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): a small allocation library checked by these rules:
-  buffers (`ValueBuffer<T>`, `Buffer<T>`, `PooledList<T>`), pools (`BufferPool<T>`, `InstancePool<T>`) and arenas
+  arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas
   (`Arena`).
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native
-  memory (`NativeBufferPool<T>`, `NativeArena`, `NativeHeap`, `INativeAllocator`).
+  memory (`NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, `INativeAllocator`).
 
 Full documentation, every rule with examples, and the design: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

@@ -66,7 +66,7 @@ public class OwnHelperTests
     public Task Move_Hands_Off_To_A_Parameter_That_Does_Not_Declare_Ownership() => VerifyAnalyzerAsync(Code.Members("""
         void HandOff(string p)
         {
-            Borrow({|PAT019:Own.Move(File.OpenRead(p))|});
+            Borrow({|PAT019:Own.Give(File.OpenRead(p))|});
         }
 
         void WithoutMove(string p)
@@ -77,7 +77,7 @@ public class OwnHelperTests
         void HandOffLocal(string p)
         {
             var s = File.OpenRead(p);
-            Borrow({|PAT019:Own.Move(s)|});
+            Borrow({|PAT019:Own.Give(s)|});
             {|PAT002:s|}.ReadByte();
         }
         """));
@@ -150,7 +150,7 @@ public class PAT018_ContradictoryClaimTests
             [Borrowed] public Stream Current => _shared;
             public Stream Get() => Stream.Null; // a borrow only by convention: claiming it is allowed
 
-            public void Claims(Stream borrowed, [Owns] Stream owned)
+            public void Claims([Borrowed] Stream borrowed, [Owns] Stream owned)
             {
                 using var a = Own.Claim({|PAT018:Shared()|});
                 using var b = Own.Claim({|PAT018:Current|});
@@ -182,10 +182,10 @@ public class PAT019_UnverifiedAssertionTests
         void M(string p, [Owns] Stream owned)
         {
             var a = File.OpenRead(p);
-            Sink(Own.Move(a));                      // [Owns] parameter: checked, not an assertion
+            Sink(Own.Give(a));                      // [Owns] parameter: checked, not an assertion
 
             var b = File.OpenRead(p);
-            var c = Own.Move(b);                    // to a local: checked
+            var c = Own.Give(b);                    // to a local: checked
             c.Dispose();
 
             var d = File.OpenRead(p);
@@ -201,7 +201,7 @@ public class PAT019_UnverifiedAssertionTests
             Code.Members("""
                 void M(string p)
                 {
-                    Borrow({|#0:Own.Move(File.OpenRead(p))|});
+                    Borrow({|#0:Own.Give(File.OpenRead(p))|});
                 }
                 """),
             test =>
@@ -214,6 +214,6 @@ public class PAT019_UnverifiedAssertionTests
                     """));
                 test.ExpectedDiagnostics.Add(new Microsoft.CodeAnalysis.Testing.DiagnosticResult("PAT019", Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
                     .WithLocation(0)
-                    .WithArguments("Own.Move hands ownership to 'Borrow', which does not declare [Owns] on 's'"));
+                    .WithArguments("Own.Give hands ownership to 'Borrow', which does not declare [Owns] on 's'"));
             });
 }

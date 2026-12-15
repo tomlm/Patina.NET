@@ -5,14 +5,14 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// A class whose objects an allocator can hand out again: an <see cref="Arena"/> (<see cref="Arena.NewObject{T}"/>)
-/// or an <see cref="InstancePool{T}"/> (<see cref="InstancePool{T}.NewObject"/>).
+/// or a <see cref="ObjectPool{T}"/> (<see cref="ObjectPool{T}.NewObject"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>The normal way is <see cref="RecyclableAttribute"/>:</b> mark a <c>partial</c> class <c>[Recyclable]</c> and Patina's
 /// generator implements this interface and writes factories that run the class's real constructor on a recycled object
 /// (<c>arena.New&lt;Node&gt;(args)</c>, <c>pool.New(args)</c>). Implementing it by hand is the fallback, for a class the
-/// generator can't take; the Keen# compiler also implements it on the owned <c>.ks</c> classes it lowers.
+/// generator can't take.
 /// </para>
 /// <para>
 /// The allocator creates objects with <see cref="CreateBlank"/> only while it grows, and hands each one out again after
@@ -21,7 +21,7 @@ namespace Patina.Runtime;
 /// factories reset every field and then run the constructor; hand-written code has to do the same.
 /// </para>
 /// <para>
-/// <see cref="Home"/> is where a pool object goes back when it drops; only <see cref="InstancePool{T}"/> reads and writes
+/// <see cref="Home"/> is where a pool object goes back when it drops; only <see cref="ObjectPool{T}"/> reads and writes
 /// it. A class only ever allocated from an arena can implement it as an auto-property, or as one that stores nothing.
 /// </para>
 /// </remarks>
@@ -33,7 +33,7 @@ public interface IRecyclable<[MoveSafe] TSelf>
     static abstract TSelf CreateBlank();
 
     /// <summary>
-    /// The pool the object goes back to when it drops: set by an <see cref="InstancePool{T}"/> when it hands the object
+    /// The pool the object goes back to when it drops: set by a <see cref="ObjectPool{T}"/> when it hands the object
     /// out, cleared when the object is returned. Null for an object that didn't come from a pool. Only the pool reads it.
     /// </summary>
     object? Home { get; set; }

@@ -9,8 +9,8 @@ namespace Patina.Analyzers.Tests.Rules;
 /// <summary>
 /// Arena regions: <c>[ArenaObject]</c> values may be shared freely inside their arena's region but can't leave it
 /// (PAT032), can't be used after an <c>await</c> when borrowed from the caller (PAT033) or after their arena's
-/// <c>Reset()</c> (PAT035), and the region annotations must name something (PAT034). The stand-ins mirror what the Keen#
-/// compiler writes for an arena local, arena classes and arena parameters (<c>new(arena) Node(...)</c>).
+/// <c>Reset()</c> (PAT035), and the region annotations must name something (PAT034). The stand-ins are an arena local, arena
+/// classes and arena parameters, as code using Patina.Runtime's <c>Arena</c> has them.
 /// </summary>
 internal static class Regions
 {
@@ -31,7 +31,7 @@ internal static class Regions
 
             static void Keep(Node node) => s_node = node;
             static void Look([Borrowed] Node node) { }
-            static void Run(Action action) => action();
+            protected virtual void Run(Action action) => action();   // virtual: nothing is inferred, so it may keep 'action'
             static void RunNow([Borrowed] Action action) => action();
 
         """ + members + """
@@ -60,6 +60,7 @@ internal static class Regions
         {
             public Node? Left, Right;
 
+            [return: This]
             public Node Init([StoredIn] Node? left, [StoredIn] Node? right)
             {
                 Left = left;
@@ -212,7 +213,8 @@ public class PAT032_ArenaObjectEscapesTests
         [return: RegionOf("arena")]
         static Node Make(Arena arena) => Node.New(arena, null, null);
 
-        static Node Untied(Arena arena)
+        // Virtual: nothing is inferred. A private Untied would get [return: RegionOf(nameof(arena))] from its body.
+        protected virtual Node Untied(Arena arena)
         {
             return {|#1:Node.New(arena, null, null)|};
         }

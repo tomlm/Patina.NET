@@ -1,6 +1,7 @@
 // Patina.Runtime's pooled buffers used the way the docs recommend: scratch space, rentals across await, owned
 // fields with generated Dispose, hand-offs to [Owns] parameters, and lists built from collection expressions.
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -16,7 +17,7 @@ internal static class Scratch
 {
     public static string Hex(ReadOnlySpan<byte> bytes)
     {
-        using var chars = new ValueBuffer<char>(bytes.Length * 2);
+        using var chars = ArrayPool<char>.Shared.New(bytes.Length * 2);
         for (int i = 0; i < bytes.Length; i++)
         {
             bytes[i].TryFormat(chars.Span.Slice(i * 2, 2), out _, "x2");
@@ -28,7 +29,7 @@ internal static class Scratch
     public static bool TryParseAll(string csv, out int sum)
     {
         sum = 0;
-        using var utf8 = new ValueBuffer<byte>(Encoding.UTF8.GetMaxByteCount(csv.Length));
+        using var utf8 = ArrayPool<byte>.Shared.New(Encoding.UTF8.GetMaxByteCount(csv.Length));
         int length = Encoding.UTF8.GetBytes(csv, utf8.Span);
         ReadOnlySpan<byte> rest = utf8.Span[..length];
         while (!rest.IsEmpty)
@@ -49,7 +50,7 @@ internal static class Scratch
 
     public static int Checksum(Stream stream, bool secret)
     {
-        var buffer = new ValueBuffer<byte>(4096, clearOnReturn: secret);
+        var buffer = ArrayPool<byte>.Shared.New(4096, clearOnReturn: secret);
         try
         {
             int read, sum = 0;
@@ -74,7 +75,7 @@ internal static class Rentals
 {
     public static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
     {
-        using var buffer = Buffer<byte>.Rent(81920);
+        using var buffer = ArrayPool<byte>.Shared.New(81920);
         long total = 0;
         int read;
         while ((read = await source.ReadAsync(buffer.Memory, cancellationToken).ConfigureAwait(false)) > 0)
@@ -87,9 +88,9 @@ internal static class Rentals
     }
 
     [return: Owned]
-    public static Buffer<byte> ReadChunk(Stream stream, int size)
+    public static RentedArray<byte> ReadChunk(Stream stream, int size)
     {
-        var chunk = Buffer<byte>.Rent(size);
+        var chunk = ArrayPool<byte>.Shared.New(size);
         try
         {
             stream.ReadExactly(chunk.Span);
@@ -107,7 +108,7 @@ internal static class Rentals
 /// <summary>A producer hands chunks to a consumer that owns them from then on.</summary>
 internal sealed class ChunkPipeline
 {
-    private readonly Channel<Buffer<byte>> _channel = Channel.CreateUnbounded<Buffer<byte>>();
+    private readonly Channel<RentedArray<byte>> _channel = Channel.CreateUnbounded<RentedArray<byte>>();
 
     public void Produce(Stream stream, int size)
     {
@@ -115,7 +116,7 @@ internal sealed class ChunkPipeline
         Enqueue(chunk);
     }
 
-    private void Enqueue([Owns] Buffer<byte> chunk)
+    private void Enqueue([Owns] RentedArray<byte> chunk)
     {
         if (!_channel.Writer.TryWrite(Own.Escape(chunk)))
         {
@@ -136,102 +137,32 @@ internal sealed class ChunkPipeline
     }
 }
 
-[Owned(AutoDispose = true)]
-internal sealed partial class LineReader
+[Owned]
+internal sealed partial class LineReader : IDisposable
 {
-    [Owns] private Buffer<char> _line;
-    [Owns] private PooledList<int> _breaks;
+    [Owns] private RentedArray<char> _line;
+    [Owns] private RentedArray<int> _breaks;    // where each line ends: at most one per character
     private readonly TextReader _reader;
 
     public LineReader(TextReader reader, int maxLine)
     {
         _reader = reader;
-        _line = Buffer<char>.Rent(maxLine);
-        _breaks = new PooledList<int>(16);
+        _line = ArrayPool<char>.Shared.New(maxLine);
+        _breaks = ArrayPool<int>.Shared.New(maxLine);
     }
 
     public int ReadBlock()
     {
         int read = _reader.ReadBlock(_line.Span);
-        _breaks.Clear();
+        int count = 0;
         for (int i = 0; i < read; i++)
         {
             if (_line.Span[i] == '\n')
             {
-                _breaks.Add(i);
+                _breaks[count++] = i;
             }
         }
 
-        return _breaks.Count;
-    }
-}
-
-internal static class Lists
-{
-    public static int[] Evens(IEnumerable<int> source)
-    {
-        using PooledList<int> evens = [];
-        foreach (var x in source)
-        {
-            if (x % 2 == 0)
-            {
-                evens.Add(x);
-            }
-        }
-
-        return evens.ToArray();
-    }
-
-    public static int Total()
-    {
-        using PooledList<int> xs = [1, 2, 3];
-        xs.AddRange([4, 5]);
-        int sum = 0;
-        foreach (var x in xs)
-        {
-            sum += x;
-        }
-
-        return sum;
-    }
-
-    public static int GrownByCallee(int n)
-    {
-        PooledList<int> xs = [];
-        try
-        {
-            Collect(ref xs, n);
-            return xs.Count;
-        }
-        finally
-        {
-            xs.Dispose();
-        }
-    }
-
-    private static void Collect(ref PooledList<int> list, int n)
-    {
-        for (int i = 0; i < n; i++)
-        {
-            list.Add(i);
-        }
-    }
-
-    public static void Consume([Owns] PooledList<string> names)
-    {
-        try
-        {
-            Console.WriteLine(string.Join(",", names.ToArray()));
-        }
-        finally
-        {
-            names.Dispose();
-        }
-    }
-
-    public static void HandOff()
-    {
-        PooledList<string> names = ["a", "b"];
-        Consume(names);
+        return count;
     }
 }

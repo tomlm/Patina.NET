@@ -43,7 +43,7 @@ public class ContractFixTests
                     }
 
                     stream.ReadByte();
-                    return Own.Take(ref stream);
+                    return Own.Give(stream);
                 }
                 finally
                 {
@@ -53,6 +53,155 @@ public class ContractFixTests
         }
         """,
         EquivalenceKeys.UsingToFinally);
+
+    [Fact]
+    public Task Struct_Handed_Out_Of_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            void Pump(bool urgent)
+            {
+                using var lease = new Lease();
+                if (urgent)
+                {
+                    Keeper.Keep({|PAT009:lease|});
+                }
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            void Pump(bool urgent)
+            {
+                using var lease = new Lease();
+                if (urgent)
+                {
+                    Keeper.Keep(Own.Give(lease));
+                }
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        EquivalenceKeys.InsertGive);
+
+    [Fact]
+    public Task Struct_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            Lease Open()
+            {
+                using var lease = new Lease();
+                return {|PAT009:lease|};
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            Lease Open()
+            {
+                using var lease = new Lease();
+                return Own.Give(lease);
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        EquivalenceKeys.InsertGive);
+
+    [Fact]
+    public Task Class_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            Stream Open(string path)
+            {
+                using var stream = File.OpenRead(path);
+                stream.ReadByte();
+                return {|PAT009:stream|};
+            }
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        class C
+        {
+            Stream Open(string path)
+            {
+                using var stream = File.OpenRead(path);
+                stream.ReadByte();
+                return Own.Give(stream);
+            }
+        }
+        """,
+        EquivalenceKeys.InsertGive);
 
     [Fact]
     public Task Rental_Goes_Back_To_Its_Own_Pool() => VerifyFix<WrongPoolFixer>.RunAsync(
@@ -179,7 +328,7 @@ public class ContractFixTests
 
         class C
         {
-            static int M(Stream borrowed)
+            public virtual int M(Stream borrowed)
             {
                 using var s = Own.Claim({|PAT018:borrowed|});
                 return s.ReadByte();
@@ -192,9 +341,9 @@ public class ContractFixTests
 
         class C
         {
-            static int M([Owns] Stream borrowed)
+            public virtual int M([Owns] Stream borrowed)
             {
-                using var s = Own.Move(borrowed);
+                using var s = Own.Give(borrowed);
                 return s.ReadByte();
             }
         }
@@ -212,7 +361,7 @@ public class ContractFixTests
         {
             [Owns] private readonly Stream {|PAT013:_stream|} = Stream.Null;
 
-            public partial void {|CS8795:Dispose|}();
+            public partial void Dispose();
         }
         """,
         """
@@ -225,8 +374,32 @@ public class ContractFixTests
         {
             [Owns] private readonly Stream _stream = Stream.Null;
 
-            public partial void {|CS8795:Dispose|}();
-            public partial ValueTask {|CS8795:DisposeAsync|}();
+            public partial void Dispose();
+            public partial ValueTask DisposeAsync();
+        }
+        """,
+        EquivalenceKeys.DeclareDisposeAsync);
+
+    [Fact]
+    public Task Declares_IAsyncDisposable_Next_To_A_Declared_IDisposable() => VerifyFix<GenerationFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable
+        {
+            [Owns] private readonly Stream {|PAT013:_stream|} = Stream.Null;
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable, IAsyncDisposable
+        {
+            [Owns] private readonly Stream _stream = Stream.Null;
         }
         """,
         EquivalenceKeys.DeclareDisposeAsync);
@@ -234,28 +407,30 @@ public class ContractFixTests
     [Fact]
     public Task Makes_The_Type_Partial() => VerifyFix<GenerationFixer>.RunAsync(
         """
-        using System.IO;
+        using System;
+        using System.Threading;
         using Patina;
 
         public class Outer
         {
-            [Owned(AutoDispose = true)]
-            public class {|PAT014:Session|}
+            [Owned]
+            public class {|PAT014:Session|} : {|CS0535:IDisposable|}
             {
-                [Owns] private readonly Stream _stream = Stream.Null;
+                [Owns] private readonly SemaphoreSlim _gate = new(1);
             }
         }
         """,
         """
-        using System.IO;
+        using System;
+        using System.Threading;
         using Patina;
 
         public partial class Outer
         {
-            [Owned(AutoDispose = true)]
-            public partial class Session
+            [Owned]
+            public partial class Session : IDisposable
             {
-                [Owns] private readonly Stream _stream = Stream.Null;
+                [Owns] private readonly SemaphoreSlim _gate = new(1);
             }
         }
         """,
@@ -326,11 +501,11 @@ public class ContractFixTests
 
         class C
         {
-            static int Count(Node node) => 1;
+            public virtual int Count(Node node) => 1;
 
-            static void Run(Action action) => action();
+            public virtual void Run(Action action) => action();
 
-            static void M(Arena arena)
+            void M(Arena arena)
             {
                 var node = arena.NewObject<Node>();
                 Count({|PAT032:node|});
@@ -358,11 +533,11 @@ public class ContractFixTests
 
         class C
         {
-            static int Count([Borrowed] Node node) => 1;
+            public virtual int Count([Borrowed] Node node) => 1;
 
-            static void Run([Borrowed] Action action) => action();
+            public virtual void Run([Borrowed] Action action) => action();
 
-            static void M(Arena arena)
+            void M(Arena arena)
             {
                 var node = arena.NewObject<Node>();
                 Count(node);

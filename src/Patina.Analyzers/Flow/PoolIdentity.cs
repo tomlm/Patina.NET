@@ -7,7 +7,7 @@ namespace Patina.Analyzers.Flow;
 /// <summary>
 /// A normalized pool identity: the pool type that declares the rent/return pair, a key for the instance, and
 /// display text. Only identities Patina is sure of are produced: a static member (<c>ArrayPool&lt;byte&gt;.Shared</c>),
-/// or a field or local initialized right there with a fresh pool (<c>ArrayPool&lt;T&gt;.Create()</c>, <c>new</c>) or
+/// or a field or local initialized right there with a fresh pool (<c>ArrayPool&lt;T&gt;.Create()</c>, <c>.WithLimit(n)</c>, <c>new</c>) or
 /// with a static <c>Shared</c> member. Everything else (parameters, method results, fields set elsewhere) is unknown.
 /// </summary>
 internal readonly struct PoolIdentity
@@ -34,8 +34,13 @@ internal readonly struct PoolIdentity
             method = overridden;
         }
 
-        var poolType = method.ContainingType.OriginalDefinition.ToDisplayString();
-        var receiver = OperationHelpers.Unwrap(invocation.Instance);
+        // An extension on a pool (pool.New(n), pool.TryNew(n, out var a)): the pool is the first argument, and its type the pool type.
+        var extension = invocation.Instance is null && method.IsExtensionMethod && invocation.Arguments.Length > 0
+                        && method.Parameters[0].Type is INamedTypeSymbol;
+        var poolType = extension
+            ? ((INamedTypeSymbol)method.Parameters[0].Type).OriginalDefinition.ToDisplayString()
+            : method.ContainingType.OriginalDefinition.ToDisplayString();
+        var receiver = OperationHelpers.Unwrap(extension ? invocation.Arguments[0].Value : invocation.Instance);
         switch (receiver)
         {
             case IPropertyReferenceOperation { Instance: null } property:
@@ -98,8 +103,8 @@ internal readonly struct PoolIdentity
                     ? null
                     : new PoolIdentity(poolType, "static." + TypeKey(type) + ".Shared", shared.ToString());
 
-            // = ArrayPool<byte>.Create(...), = new MyPool(): a pool of its own.
-            case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Create" } }:
+            // = ArrayPool<byte>.Create(...), = ArrayPool<byte>.Shared.WithLimit(n), = new MyPool(): a pool of its own.
+            case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Create" or "WithLimit" } }:
             case BaseObjectCreationExpressionSyntax:
                 return new PoolIdentity(poolType, key, display);
 
