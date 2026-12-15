@@ -26,7 +26,7 @@ yourself.
 | 14 | Releasing a value you only borrowed | ✅ [PAT007](rules/PAT007.md) |
 | 15 | Moving out of something an owner still holds | ✅ [PAT023](rules/PAT023.md), [PAT018](rules/PAT018.md) |
 | 16 | Move inside a loop | ✅ [PAT012](rules/PAT012.md) |
-| 17 | Using a receiver after a consuming call | ✅ [PAT027](rules/PAT027.md)–[PAT031](rules/PAT031.md) |
+| 17 | Using a receiver after a consuming call | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md); [PAT028](rules/PAT028.md) for a borrowed receiver |
 | 18 | Iterator invalidation / span after the buffer grows | ⚠️ only after `[InvalidatesBorrows]` |
 | 19 | Mutation while borrowed | ❌ |
 | 20 | Two `&mut` to the same data | ❌ |
@@ -38,4 +38,5 @@ and strict mode leaves Info rules alone. That narrower case stays advisory unles
 
 ## Not caught yet
 
-Rows 18-20 (aliasing XOR mutability) are the checks Patina doesn't make yet.
+Rows 18-21 (aliasing XOR mutability, and data races) are the checks Patina doesn't make yet; row 18 is caught only after an
+`[InvalidatesBorrows]` call.

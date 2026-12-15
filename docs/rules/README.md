@@ -9,6 +9,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 `IDisposable`); Error and Info rules keep their defaults, and `.editorconfig` still overrides any rule. See
 [Strict mode](../../README.md#strict-mode).
 
+PAT020, PAT022 and PAT041 are retired, and their IDs aren't reused.
+
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
 | [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value is never given away, or only with `Own.Give`) · Release in a `finally` block, turning hand-offs into `Own.Give(x)` · Mark a deliberate leak with `Own.Forget` |

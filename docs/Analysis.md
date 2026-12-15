@@ -206,6 +206,8 @@ p[0] = 1;                               // PAT002: 'p' is used after it was rele
 NativeMemory.Free(p);                   // PAT004: 'p' may already have been released
 ```
 
+For objects in native memory behind checked handles, see [Native objects](NativeObjects.md).
+
 
 ### Borrowed values must not be released
 

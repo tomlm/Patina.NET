@@ -126,6 +126,9 @@ Two things are worth knowing on hot paths, measured with NativeAOT on binary-tre
   in a `finally` instead, as [the benchmark](../benchmarks/BinaryTrees.CSharpNative/Program.cs) does.
 - **`[module: SkipLocalsInit]`** saves zeroing the handle temporaries of every recursive call.
 
+In [`[NoGC]`](NoGC.md) code, a factory call (`arena.New<Node>(...)`, `pool.New(...)`) is judged as the constructor it
+runs: allocation-free when the constructor is.
+
 ## The benchmark
 
 Hand-written C# would use the same shape, an unmanaged struct through a pointer, with `p->M` at every use; the handle

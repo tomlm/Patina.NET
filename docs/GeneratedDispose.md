@@ -52,7 +52,8 @@ Patina never adds `IDisposable` to a type by itself: a type says it's disposable
 writes the body. An *empty* `Dispose() { }` you write is your body, not a request: PAT006 reports the `[Owns]` members it
 doesn't release. The declaration counts on a type with `[Owns]` members, an `[Owned]` type, or a `[Recyclable]` one; an
 `[Owned]` type that declares `IDisposable` with nothing to release is PAT014. The type and every containing type must be
-`partial` (PAT014 otherwise).
+`partial` (PAT014 otherwise). A `[Recyclable]` class's generated `Dispose` releases its `[Owns]` members and then returns
+the object to the pool it came from; see [Pools and Dispose](Recyclable.md#pools-and-dispose).
 
 A type that declares only `IDisposable` releases an async-disposable field synchronously; PAT013 (Info) points it out,
 and its fix lists `IAsyncDisposable` too.

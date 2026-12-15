@@ -37,8 +37,8 @@ manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dr
 
 `nocopy=true` marks every type parameter of a generic type or method as if it were declared `[NoCopy]`, so
 `[Owned]` (non-copyable) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
-built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, and the channel
-types.
+built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, the channel
+types, `ArrayPool<T>`, `MemoryExtensions.AsSpan`, `MemoryMarshal.GetArrayDataReference` and `Unsafe.Add`.
 
 `nogc=true` says a member makes no GC allocations, so `[NoGC]` code may call it (PAT052). On a `T:` line it covers
 every member of the type and its nested types; `nogc=false` on one member excludes it, and a `P:` line covers both

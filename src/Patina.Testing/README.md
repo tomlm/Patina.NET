@@ -10,9 +10,14 @@ the same thing at run time, on the steady state:
 public void Counting_Words_Allocates_Nothing()
 {
     var text = "the quick brown fox"u8.ToArray();
-    AllocationAssert.None(
-        warmUp: () => WordStats.Count(text),
-        measured: () => WordStats.Count(text));
+    var log = new StatsLog(capacity: 128);
+    void CountOnce()
+    {
+        log.Clear();
+        WordStats.Count(text, log);
+    }
+
+    AllocationAssert.None(warmUp: CountOnce, measured: CountOnce);
 }
 ```
 

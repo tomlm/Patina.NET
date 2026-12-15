@@ -76,7 +76,7 @@ public class NoGCAllocatorTests
                 "PAT051: 'Hot.Run' is [NoGC], but 'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List<int>",
             ],
             await NoGCDiagnosticsAsync("""
-                // docs/Recyclable.md's example, used from [NoGC] code.
+                // docs/Recyclable.md's Node (as a [Recyclable] class, so both factories apply), used from [NoGC] code.
                 [Recyclable]
                 public partial class Node
                 {

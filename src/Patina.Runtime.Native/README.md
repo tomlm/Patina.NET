@@ -109,7 +109,9 @@ Sum(ref native, 8);
 
 These are ordinary owned types, checked by the same rules as any disposable: a pool, arena or array that isn't
 released (PAT001), used after it was released (PAT002), released twice (PAT004), copied (PAT010), an array that
-outlives its pool (PAT025), and arena memory used after `Reset()` (PAT002) or escaping the arena (PAT021).
+outlives its pool (PAT025), and arena memory used after `Reset()` (PAT002) or escaping the arena (PAT021). Every
+allocator here is allocation-free for [`[NoGC]`](https://github.com/tomlm/Patina.NET/blob/main/docs/NoGC.md) code, and a
+`[NativeObject]` factory is as allocation-free as the constructor it runs.
 
 ```csharp
 using var pool = new NativeArrayPool<int>(capacity: 4, slotLength: 16);

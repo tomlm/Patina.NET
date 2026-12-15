@@ -35,7 +35,7 @@ as an analyzer, and Patina.Runtime provides allocation types built around it:
 | --- | --- |
 | **Own** | The buffer variable: `using var buffer = ArrayPool<byte>.Shared.New(n);`. It is responsible for returning the rental. |
 | **Borrow** | `buffer.Span`, `buffer.Memory`, or passing the buffer to an ordinary parameter. Valid only while the owner is alive. |
-| **Give** | Passing it to an `[Owns]` parameter, `return`, `Own.Give`, `Own.Take`, `Own.Replace`. The old variable is dead afterwards. |
+| **Give** | Passing it to an `[Owns]` parameter, `return`, `Own.Give`, `Own.Take`, `Own.Replace`. The old variable is empty or given away afterwards. |
 | **Release** | `Dispose`, usually through `using`. Exactly once, on every path. |
 
 Patina then checks the rules at build time: a buffer that isn't released (PAT001), used after it was released or
@@ -52,7 +52,7 @@ common ways to get pooled memory wrong are caught before they ship.
 ## Types
 
 Fast code allocates in a handful of recurring shapes, and each shape has its own lifetime: scratch space that lives for
-one method, a buffer that crosses an `await` or sits in a field, a list that grows, many buffers of one size reused
+one method, a buffer that crosses an `await` or sits in a field, many buffers of one size reused
 over and over, objects reused instead of collected, and a batch of values that all die together. Today each shape is
 written by hand with `stackalloc`, `ArrayPool` and `try`/`finally`, and the lifetime exists only in the programmer's
 head, where nothing can check it.
@@ -336,7 +336,9 @@ nothing on the fast path (see [Performance](#performance)).
 
 ## Performance
 
-The types cost the same as the hand-written idioms, and allocate nothing. Benchmarks:
+The types cost the same as the hand-written idioms, and allocate nothing once warmed up: mark the code that uses them
+[`[NoGC]`](https://github.com/tomlm/Patina.NET/blob/main/docs/NoGC.md) and Patina proves it at build time, and
+Patina.Testing's `AllocationAssert.None` confirms it at run time. Benchmarks:
 [benchmarks/Patina.Benchmarks](https://github.com/tomlm/Patina.NET/tree/main/benchmarks/Patina.Benchmarks).
 
 Full documentation: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

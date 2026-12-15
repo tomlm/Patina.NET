@@ -37,7 +37,7 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver: release it before the receiver |
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, allocated from the argument passed for `pool` |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every span or pointer into the receiver without releasing it (`Reset()`) |
-| `[NoGC]` | method, type, assembly | The code makes no GC heap allocations: Patina checks it at build time |
+| `[NoGC]` | method, constructor, property, event, type, assembly | The code makes no GC heap allocations: Patina checks it at build time; `[NoGC(false)]` opts out of an enclosing `[NoGC]` |
 | `[NoCopy]` | generic type parameter | The generic never copies values of this type, so `[Owned]` types may be used for it |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is given away |
 | `[return: This]` | instance method | The method returns its receiver: owned when called on an owned temporary, a borrow otherwise |
@@ -76,7 +76,7 @@ public sealed class Registry
 
 | Call | Meaning |
 | --- | --- |
-| `Own.Give(x)` | Give to a new owner; `x` is dead afterwards |
+| `Own.Give(x)` | Give to a new owner and clear `x` (to `default`); works on `using` variables, and `x` can be assigned again |
 | `Own.Take(ref x)` | Take the value out and clear `x` (to `null`, or `default` for a struct) |
 | `Own.Replace(ref slot, x)` | Store `x` in an owned field or element, then dispose what it held |
 | `Own.Escape(x)` | Give to an owner Patina can't see |

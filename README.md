@@ -52,11 +52,11 @@ dotnet add package Patina.NET
 
 Build your project. It requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
 
-Patina comes in three layers. The first works on code as it is; the other two are there when you want more.
+Patina comes in five packages. The first works on code as it is; the others are there when you want more.
 
 | Package | What it adds |
 | --- | --- |
-| **[Patina.NET](src/Patina.Package)** | The analyzer, a `Dispose` generator, and code fixes. Checks your code with no annotations. |
+| **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0) it lets a library declare its contract for consumers. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
@@ -212,7 +212,7 @@ at run time. **[NoGC →](docs/NoGC.md)**
 
 ## Rules and configuration
 
-Patina reports 34 rules (PAT001–PAT035, PAT900); most have code fixes with Fix All.
+Patina reports 52 rules (PAT001–PAT054 and PAT900; PAT020, PAT022 and PAT041 are retired); many have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini
@@ -239,21 +239,23 @@ Set `PatinaStrict` to turn every Patina warning into an error, so ownership mist
 </PropertyGroup>
 ```
 
-Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, PAT024) keep their default. Your own
+Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, PAT024, PAT042, PAT045, PAT048, PAT050) keep their default. Your own
 `.editorconfig` still wins, so a single rule can be relaxed (`dotnet_diagnostic.PAT010.severity = warning`).
 
 ## Documentation
 
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits
-  (Patina doesn't track owned values stored in array elements or behind raw pointers, so a lease leaked from an array
+  (Patina doesn't track owned values stored in array elements or behind raw pointers, so a value leaked from an array
   slot isn't reported)
 - [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
 - [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
   constructors
+- [Native objects](docs/NativeObjects.md): `[NativeObject]` structs in native memory, behind generated handles, from arenas and pools
 - [NoGC](docs/NoGC.md): compile-time allocation checking for hot paths, and `AllocationAssert` to confirm it at run time
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
+- [Coverage](docs/coverage.md): the ownership bugs Rust prevents, and which ones Patina catches
 - [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays
 - [Patina.Runtime.Native](src/Patina.Runtime.Native): pools, arenas and a heap over native memory
 - [Original design](docs/history/original-design.md): the original implementation plan, kept for history
@@ -263,7 +265,6 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 
 - **`patina` CLI:** package [`patina manifest`](docs/Manifest.md) as a `dotnet tool`, and add `patina annotate`, which applies
   the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
-- **Phase 2, Patina.Runtime:** beyond the buffers, pools and arenas above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
 The original implementation plan is kept for history in [docs/history](docs/history/original-design.md).
 
