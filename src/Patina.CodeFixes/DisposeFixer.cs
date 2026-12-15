@@ -17,8 +17,8 @@ using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 namespace Patina.CodeFixes;
 
 /// <summary>
-/// PAT006 fixes: add the missing release to Dispose; or, for a type with no Dispose at all, implement
-/// IDisposable (releasing every [Owns] member in reverse declaration order) or let Patina generate it.
+/// PAT006 fixes: add the missing release to Dispose; or, for a type with no Dispose at all, declare ': IDisposable' so
+/// Patina generates it, or implement it by hand (releasing every [Owns] member in reverse declaration order).
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(DisposeFixer)), Shared]
 public sealed class DisposeFixer : PatinaFixer
@@ -52,16 +52,16 @@ public sealed class DisposeFixer : PatinaFixer
         }
         else
         {
+            var declare = DeclareDisposable(document, type, typeDeclaration, compilation);
+            if (declare is not null)
+            {
+                fixes.Add(declare);
+            }
+
             var implement = ImplementDisposable(document, type, typeDeclaration, compilation);
             if (implement is not null)
             {
                 fixes.Add(implement);
-            }
-
-            var generate = GenerateDispose(document, type, typeDeclaration);
-            if (generate is not null)
-            {
-                fixes.Add(generate);
             }
         }
 
@@ -190,7 +190,7 @@ public sealed class DisposeFixer : PatinaFixer
             c => FixHelpers.ReplaceAsync(document, declaration, updated, c, "System"));
     }
 
-    private static TypeDeclarationSyntax AddBaseType(TypeDeclarationSyntax declaration, BaseTypeSyntax baseType)
+    internal static TypeDeclarationSyntax AddBaseType(TypeDeclarationSyntax declaration, BaseTypeSyntax baseType)
     {
         if (declaration.BaseList is { } list)
         {
@@ -213,65 +213,34 @@ public sealed class DisposeFixer : PatinaFixer
     // Generated Dispose
     // ---------------------------------------------------------------------------------------------
 
-    private static PatinaFix? GenerateDispose(Document document, INamedTypeSymbol type, TypeDeclarationSyntax declaration)
+    private static PatinaFix? DeclareDisposable(Document document, INamedTypeSymbol type, TypeDeclarationSyntax declaration, Compilation compilation)
     {
-        // Every declaration of the type must be in one place we can make partial, and containing types must already be partial.
+        // Every declaration of the type must be in this one place, which (with its containing types) is made partial. A
+        // type that is disposable through its base needs only 'partial': Patina then overrides the base's Dispose(bool).
+        var inherits = FixHelpers.IsDisposable(type, compilation);
         if (type.DeclaringSyntaxReferences.Length != 1
-            || declaration.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => !t.Modifiers.Any(SyntaxKind.PartialKeyword)))
+            || inherits && (type.BaseType is not { } baseType || !HasOverridableDisposeBool(baseType) || type.TypeKind != TypeKind.Class)
+            || type.ContainingType is { } containing && containing.DeclaringSyntaxReferences.Length != 1)
         {
             return null;
         }
 
-        var updated = GenerationFixer.WithPartial(declaration);
-
-        var autoDispose = Attribute(
-            FixHelpers.PatinaName("Owned"),
-            AttributeArgumentList(SingletonSeparatedList(AttributeArgument(LiteralExpression(SyntaxKind.TrueLiteralExpression))
-                .WithNameEquals(NameEquals(IdentifierName("AutoDispose"))))));
-
-        // Replace an existing bare [Owned]; otherwise add [Owned(AutoDispose = true)] on its own line.
-        var existing = updated.AttributeLists.SelectMany(l => l.Attributes).FirstOrDefault(a =>
-            a.Name.ToString() is "Owned" or "OwnedAttribute" or "Patina.Owned" or "Patina.OwnedAttribute" or "global::Patina.Owned");
-        if (existing is not null)
-        {
-            if (existing.ArgumentList is { Arguments.Count: > 0 })
+        var types = declaration.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().ToList();
+        var outermost = types[types.Count - 1];
+        var updated = outermost.ReplaceNodes(
+            outermost.DescendantNodesAndSelf().OfType<TypeDeclarationSyntax>().Where(types.Contains),
+            (original, rewritten) =>
             {
-                return null;
-            }
-
-            updated = updated.ReplaceNode(existing, autoDispose.WithTriviaFrom(existing));
-        }
-        else
-        {
-            var leading = updated.GetLeadingTrivia();
-            var indentation = leading.LastOrDefault(t => t.IsKind(SyntaxKind.WhitespaceTrivia));
-            var list = AttributeList(SingletonSeparatedList(autoDispose))
-                .WithLeadingTrivia(leading)
-                .WithTrailingTrivia(EndOfLine(FixHelpers.NewLine(declaration.SyntaxTree)));
-            updated = updated.WithoutLeadingTrivia();
-            updated = updated.WithAttributeLists(updated.AttributeLists.Insert(0, list));
-            if (updated.AttributeLists.Count > 1)
-            {
-                // Indent whatever followed the new attribute like the declaration was.
-                var second = updated.AttributeLists[1];
-                updated = updated.ReplaceNode(second, second.WithLeadingTrivia(indentation));
-            }
-            else
-            {
-                updated = updated.WithModifiers(updated.Modifiers.Count == 0
-                    ? updated.Modifiers
-                    : updated.Modifiers.Replace(updated.Modifiers[0], updated.Modifiers[0].WithLeadingTrivia(indentation)));
-                if (updated.Modifiers.Count == 0)
-                {
-                    updated = updated.WithKeyword(updated.Keyword.WithLeadingTrivia(indentation));
-                }
-            }
-        }
+                var partial = GenerationFixer.WithPartial(rewritten);
+                return original == declaration && !inherits ? AddBaseType(partial, SimpleBaseType(IdentifierName("IDisposable"))) : partial;
+            });
 
         return new PatinaFix(
-            $"Let Patina generate Dispose for '{type.Name}'",
-            EquivalenceKeys.AutoDispose,
-            c => FixHelpers.ReplaceAsync(document, declaration, updated, c, "Patina"));
+            inherits
+                ? $"Make '{type.Name}' partial (Patina generates Dispose(bool))"
+                : $"Declare '{type.Name} : IDisposable' (Patina generates Dispose)",
+            EquivalenceKeys.DeclareDisposable,
+            c => FixHelpers.ReplaceAsync(document, outermost, updated, c, "System"));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -307,8 +276,8 @@ public sealed class DisposeFixer : PatinaFixer
 }
 
 /// <summary>
-/// PAT013: declare <c>public partial ValueTask DisposeAsync();</c> next to the partial Dispose, so async-disposable
-/// fields are awaited. PAT014: when the type (or a containing type) is not partial, make it partial.
+/// PAT013: declare <c>public partial ValueTask DisposeAsync();</c> next to the partial Dispose, or list
+/// <c>IAsyncDisposable</c> next to a declared <c>IDisposable</c>, so async-disposable fields are awaited. PAT014: when the type (or a containing type) is not partial, make it partial.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(GenerationFixer)), Shared]
 public sealed class GenerationFixer : PatinaFixer
@@ -360,7 +329,23 @@ public sealed class GenerationFixer : PatinaFixer
             .SelectMany(d => ((TypeDeclarationSyntax)d).Members.OfType<MethodDeclarationSyntax>())
             .FirstOrDefault(m => m is { Identifier.ValueText: "Dispose", ParameterList.Parameters.Count: 0, Body: null, ExpressionBody: null }
                                  && m.Modifiers.Any(SyntaxKind.PartialKeyword));
-        if (dispose?.Parent is not TypeDeclarationSyntax container)
+        if (dispose is null)
+        {
+            // Dispose is generated from ': IDisposable': list IAsyncDisposable next to it.
+            if (node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { BaseList: not null } owner
+                || !SymbolEqualityComparer.Default.Equals(semanticModel.GetDeclaredSymbol(owner, cancellationToken), type)
+                || !owner.BaseList.Types.Any(t => semanticModel.GetTypeInfo(t.Type, cancellationToken).Type is { Name: "IDisposable", ContainingNamespace.Name: "System" }))
+            {
+                return null;
+            }
+
+            return new PatinaFix(
+                "Declare 'IAsyncDisposable' (Patina generates DisposeAsync)",
+                EquivalenceKeys.DeclareDisposeAsync,
+                c => FixHelpers.ReplaceAsync(document, owner, DisposeFixer.AddBaseType(owner, SimpleBaseType(IdentifierName("IAsyncDisposable"))), c, "System"));
+        }
+
+        if (dispose.Parent is not TypeDeclarationSyntax container)
         {
             return null;
         }

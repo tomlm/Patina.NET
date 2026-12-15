@@ -610,27 +610,92 @@ public class DisposeFixerTests
         EquivalenceKeys.ImplementDisposable);
 
     [Fact]
-    public Task Lets_Patina_Generate_Dispose() => VerifyFix<DisposeFixer>.RunAsync(
+    public Task Declares_IDisposable_So_Patina_Generates_Dispose() => VerifyFix<DisposeFixer>.RunAsync(
         """
-        using System.IO;
+        using System.Threading;
         using Patina;
 
         public class Holder
         {
-            [Owns] private Stream? {|PAT006:_a|};
+            [Owns] private SemaphoreSlim? {|PAT006:_a|};
         }
         """,
         """
-        using System.IO;
+        using System;
+        using System.Threading;
         using Patina;
 
-        [Owned(AutoDispose = true)]
-        public partial class Holder
+        public partial class Holder : IDisposable
         {
-            [Owns] private Stream? _a;
+            [Owns] private SemaphoreSlim? _a;
         }
         """,
-        EquivalenceKeys.AutoDispose);
+        EquivalenceKeys.DeclareDisposable);
+
+    [Fact]
+    public Task Makes_A_Type_With_A_Disposable_Base_Partial() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System;
+        using System.Threading;
+        using Patina;
+
+        public class Base : IDisposable
+        {
+            public void Dispose() { Dispose(true); GC.SuppressFinalize(this); }
+            protected virtual void Dispose(bool disposing) { }
+        }
+
+        public sealed class Derived : Base
+        {
+            [Owns] private SemaphoreSlim? {|PAT006:_gate|};
+        }
+        """,
+        """
+        using System;
+        using System.Threading;
+        using Patina;
+
+        public class Base : IDisposable
+        {
+            public void Dispose() { Dispose(true); GC.SuppressFinalize(this); }
+            protected virtual void Dispose(bool disposing) { }
+        }
+
+        public sealed partial class Derived : Base
+        {
+            [Owns] private SemaphoreSlim? _gate;
+        }
+        """,
+        EquivalenceKeys.DeclareDisposable);
+
+    [Fact]
+    public Task Declares_IDisposable_On_A_Nested_Type_And_Makes_Its_Containers_Partial() => VerifyFix<DisposeFixer>.RunAsync(
+        """
+        using System.Threading;
+        using Patina;
+
+        public class Outer
+        {
+            public struct Holder
+            {
+                [Owns] private SemaphoreSlim? {|PAT006:_a|};
+            }
+        }
+        """,
+        """
+        using System;
+        using System.Threading;
+        using Patina;
+
+        public partial class Outer
+        {
+            public partial struct Holder : IDisposable
+            {
+                [Owns] private SemaphoreSlim? _a;
+            }
+        }
+        """,
+        EquivalenceKeys.DeclareDisposable);
 }
 
 public class BorrowFixerTests

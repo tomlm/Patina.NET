@@ -342,7 +342,7 @@ public class ContractFixTests
         {
             [Owns] private readonly Stream {|PAT013:_stream|} = Stream.Null;
 
-            public partial void {|CS8795:Dispose|}();
+            public partial void Dispose();
         }
         """,
         """
@@ -355,8 +355,32 @@ public class ContractFixTests
         {
             [Owns] private readonly Stream _stream = Stream.Null;
 
-            public partial void {|CS8795:Dispose|}();
-            public partial ValueTask {|CS8795:DisposeAsync|}();
+            public partial void Dispose();
+            public partial ValueTask DisposeAsync();
+        }
+        """,
+        EquivalenceKeys.DeclareDisposeAsync);
+
+    [Fact]
+    public Task Declares_IAsyncDisposable_Next_To_A_Declared_IDisposable() => VerifyFix<GenerationFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable
+        {
+            [Owns] private readonly Stream {|PAT013:_stream|} = Stream.Null;
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable, IAsyncDisposable
+        {
+            [Owns] private readonly Stream _stream = Stream.Null;
         }
         """,
         EquivalenceKeys.DeclareDisposeAsync);
@@ -364,28 +388,30 @@ public class ContractFixTests
     [Fact]
     public Task Makes_The_Type_Partial() => VerifyFix<GenerationFixer>.RunAsync(
         """
-        using System.IO;
+        using System;
+        using System.Threading;
         using Patina;
 
         public class Outer
         {
-            [Owned(AutoDispose = true)]
-            public class {|PAT014:Session|}
+            [Owned]
+            public class {|PAT014:Session|} : {|CS0535:IDisposable|}
             {
-                [Owns] private readonly Stream _stream = Stream.Null;
+                [Owns] private readonly SemaphoreSlim _gate = new(1);
             }
         }
         """,
         """
-        using System.IO;
+        using System;
+        using System.Threading;
         using Patina;
 
         public partial class Outer
         {
-            [Owned(AutoDispose = true)]
-            public partial class Session
+            [Owned]
+            public partial class Session : IDisposable
             {
-                [Owns] private readonly Stream _stream = Stream.Null;
+                [Owns] private readonly SemaphoreSlim _gate = new(1);
             }
         }
         """,

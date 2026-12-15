@@ -58,7 +58,7 @@ internal static class EquivalenceKeys
     public const string Escape = "Patina.Escape";
     public const string AddRelease = "Patina.AddRelease";
     public const string ImplementDisposable = "Patina.ImplementDisposable";
-    public const string AutoDispose = "Patina.AutoDispose";
+    public const string DeclareDisposable = "Patina.DeclareDisposable";
     public const string UsingDiscard = "Patina.UsingDiscard";
     public const string InsertMove = "Patina.InsertMove";
     public const string UsingToFinally = "Patina.UsingToFinally";
