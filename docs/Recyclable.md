@@ -154,6 +154,10 @@ The factories carry the same annotations as `NewObject`, so the existing rules s
   object escaping its arena (PAT032) or used after `Reset()` (PAT035). Arguments the constructor may keep are
   `[StoredIn(nameof(arena))]`, so linking objects of the same arena is fine.
 - `pool.New(...)` is `[return: Owned]`: the caller owns the object, which must be disposed or given away (PAT001 and the rest).
+- From [`[NoGC]`](NoGC.md) code, a factory call is judged as the constructor it runs, field initializers included: the
+  `Node` above can't be built there, because `Tags = new()` allocates a list on every construction
+  (*'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List&lt;int&gt;*). Give such a field its value
+  from a pool, or leave it out of the hot path's types.
 
 And the new rules:
 

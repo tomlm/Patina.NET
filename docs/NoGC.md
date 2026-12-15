@@ -53,13 +53,21 @@ Allowed:
   `catch` blocks are checked like any other code.
 - **Calls to `[Conditional]` methods compiled out** of the current configuration (`Debug.WriteLine` in Release).
 - **Literals and constants:** string literals, `const` strings, `"..."u8`, all-constant interpolations.
-- **Non-capturing lambdas and static method groups:** the compiler caches the delegate.
+- **Non-capturing lambdas and static method groups:** the compiler caches the delegate. A lambda or anonymous method
+  written in `[NoGC]` code is `[NoGC]` code too, wherever the delegate is passed: its body is checked
+  (`span.Sort(static (a, b) => ...)` with a `ToString()` inside is PAT051), as local functions are.
+- **`lock`**, on an object (`Monitor`) or a `System.Threading.Lock`.
 - **`foreach` over arrays, spans, strings and struct enumerators** (`List<T>`, ZLinq).
 - **`stackalloc`, structs, spans.**
-- **Patina's allocators:** `ArrayPool<T>.New`/`TryNew`/`NewZeroed`, `ObjectPool<T>.New(args)`, `arena.New<T>(args)`,
-  `Arena.New`/`NewArray`, and their Patina.Runtime.Native partners, generated factories included. They may allocate
-  while a pool or arena grows to its working size: `[NoGC]` means *no allocations once warmed up*, and
-  [Patina.Testing](#run-time-checking-and-warm-up) proves the steady state at run time.
+- **Patina's allocators:** `ArrayPool<T>.New`/`TryNew`/`NewZeroed`, `ObjectPool<T>`, `Arena.New`/`NewArray`, and their
+  Patina.Runtime.Native partners. They may allocate while a pool or arena grows to its working size: `[NoGC]` means
+  *no allocations once warmed up*, and [Patina.Testing](#run-time-checking-and-warm-up) proves the steady state at run
+  time. A generated factory (`arena.New<Node>(args)`, `pool.New(args)`, a `[NativeObject]`'s) is judged as the
+  constructor it runs: allocation-free when that constructor is, initializers included.
+
+A constructor runs more than its body: the field and property initializers of its type (unless it chains to another
+with `this(...)`) and its base constructor, with its own. Allocations there are reported on the initializer, or at the
+call with the path: `'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List<int>`.
 
 ## Interpolated strings
 
