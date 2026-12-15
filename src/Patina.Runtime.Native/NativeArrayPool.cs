@@ -82,7 +82,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
         return this;
     }
 
-    /// <summary>Takes a free slot, zeroed, as an array of the whole slot. Throws when every slot is in use; use <see cref="TryNew(out NativeArray{T})"/> to handle that.</summary>
+    /// <summary>Takes a free slot as an array of the whole slot, not cleared (as <c>ArrayPool&lt;T&gt;.Rent</c>). Throws when every slot is in use; use <see cref="TryNew(out NativeArray{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     // AllocatedFrom: the lease is owned, and Patina reports it outliving this pool (PAT025).
@@ -90,7 +90,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     public readonly NativeArray<T> New() => New(SlotLength);
 
     /// <summary>
-    /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as an array. Throws when every
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, not cleared, as an array. Throws when every
     /// slot is in use (the pool's limit is its <see cref="Capacity"/>); use <see cref="TryNew(int, out NativeArray{T})"/>
     /// to handle that.
     /// </summary>
@@ -109,17 +109,56 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
         return lease;
     }
 
-    /// <summary>Takes a free slot, zeroed, as an array of the whole slot, or returns false when every slot is in use.</summary>
+    /// <summary>Takes a free slot as an array of the whole slot, not cleared, or returns false when every slot is in use.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     public readonly bool TryNew([OwnsWhen(true)] out NativeArray<T> lease) => TryNew(SlotLength, out lease);
 
     /// <summary>
-    /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as an array, or returns false when
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, not cleared, as an array, or returns false when
     /// every slot is in use.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew(int length, [OwnsWhen(true)] out NativeArray<T> lease)
+    public readonly bool TryNew(int length, [OwnsWhen(true)] out NativeArray<T> lease) => TryTake(length, out lease, clear: false);
+
+    /// <summary>Takes a free slot as an array of the whole slot, every element cleared to <c>default</c>. Throws when every slot is in use.</summary>
+    /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    [return: AllocatedFrom]
+    public readonly NativeArray<T> NewZeroed() => NewZeroed(SlotLength);
+
+    /// <summary>
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, cleared to <c>default</c>, as an array.
+    /// Throws when every slot is in use; use <see cref="TryNewZeroed(int, out NativeArray{T})"/> to handle that.
+    /// </summary>
+    /// <param name="length">The elements the array exposes, from 0 to <see cref="SlotLength"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
+    /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    [return: AllocatedFrom]
+    public readonly NativeArray<T> NewZeroed(int length)
+    {
+        if (!TryTake(length, out var lease, clear: true))
+        {
+            ThrowExhausted(Limit);
+        }
+
+        return lease;
+    }
+
+    /// <summary>Takes a free slot as an array of the whole slot, every element cleared, or returns false when every slot is in use.</summary>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    public readonly bool TryNewZeroed([OwnsWhen(true)] out NativeArray<T> lease) => TryTake(SlotLength, out lease, clear: true);
+
+    /// <summary>
+    /// Takes a free slot and lends its first <paramref name="length"/> elements, cleared to <c>default</c>, as an array, or
+    /// returns false when every slot is in use.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
+    /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
+    public readonly bool TryNewZeroed(int length, [OwnsWhen(true)] out NativeArray<T> lease) => TryTake(length, out lease, clear: true);
+
+    private readonly bool TryTake(int length, [OwnsWhen(true)] out NativeArray<T> lease, bool clear)
     {
         ThrowIfDisposed();
         var state = _state;
@@ -135,8 +174,14 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
             return false;
         }
 
+        // New doesn't clear, as ArrayPool<T>.Rent: T is unmanaged and the array doesn't dispose its elements, so leftovers
+        // are only stale data. NewZeroed does. Raw blocks (Allocate) stay zeroed: INativeAllocator promises that.
         var data = (T*)PoolState.SlotAddress(state, slot);
-        new Span<T>(data, length).Clear();
+        if (clear)
+        {
+            new Span<T>(data, length).Clear();
+        }
+
         lease = new NativeArray<T>(state, slot, data, length);
         return true;
     }

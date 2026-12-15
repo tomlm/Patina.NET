@@ -109,7 +109,7 @@ public class ArrayPoolLimitTests
 
         array.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
-        Assert.True(pool.TryNew(10, out var again));
+        Assert.True(pool.TryNewZeroed(10, out var again));
         Assert.All(again.Span.ToArray(), value => Assert.Equal(0, value));
         again.Dispose();
         Assert.Equal(0, Limits.Rented(pool));
