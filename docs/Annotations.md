@@ -37,9 +37,6 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
 | `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
 
-**Renamed in 1.4.1:** `[ConsumesThis]` is now `[Consuming]`, and `[ReturnsThis]` is now `[return: This]` (`ThisAttribute`,
-on the return value). The rules (PAT027-PAT031) are unchanged; Patina 1.3.0 code needs the new names to compile.
-
 ## Passing ownership to another object
 
 Mark the parameter `[Owns]`. The caller's variable is given away at the call, and the callee now owns the value.
