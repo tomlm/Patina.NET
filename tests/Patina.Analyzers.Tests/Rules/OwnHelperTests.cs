@@ -150,7 +150,7 @@ public class PAT018_ContradictoryClaimTests
             [Borrowed] public Stream Current => _shared;
             public Stream Get() => Stream.Null; // a borrow only by convention: claiming it is allowed
 
-            public void Claims(Stream borrowed, [Owns] Stream owned)
+            public void Claims([Borrowed] Stream borrowed, [Owns] Stream owned)
             {
                 using var a = Own.Claim({|PAT018:Shared()|});
                 using var b = Own.Claim({|PAT018:Current|});

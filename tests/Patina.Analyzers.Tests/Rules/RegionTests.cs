@@ -31,7 +31,7 @@ internal static class Regions
 
             static void Keep(Node node) => s_node = node;
             static void Look([Borrowed] Node node) { }
-            static void Run(Action action) => action();
+            protected virtual void Run(Action action) => action();   // virtual: nothing is inferred, so it may keep 'action'
             static void RunNow([Borrowed] Action action) => action();
 
         """ + members + """
@@ -212,7 +212,8 @@ public class PAT032_ArenaObjectEscapesTests
         [return: RegionOf("arena")]
         static Node Make(Arena arena) => Node.New(arena, null, null);
 
-        static Node Untied(Arena arena)
+        // Virtual: nothing is inferred. A private Untied would get [return: RegionOf(nameof(arena))] from its body.
+        protected virtual Node Untied(Arena arena)
         {
             return {|#1:Node.New(arena, null, null)|};
         }
