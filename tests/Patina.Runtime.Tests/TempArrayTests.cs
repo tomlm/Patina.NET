@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 
 namespace Patina.Runtime.Tests;
 
@@ -109,6 +110,25 @@ public class TempArrayTests
         span.Fill(42);
         buffer.Dispose();
         Assert.All(span.ToArray(), value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public void A_Rental_Comes_From_The_Given_Pool_And_Goes_Back_To_It()
+    {
+        var pool = ArrayPool<byte>.Shared.WithLimit(1);
+        using (var small = new TempArray<byte>(16, pool))
+        {
+            Assert.True(small.IsInline);
+            Assert.Equal(0, pool.RentedCount());   // inline: the pool isn't touched
+        }
+
+        using (var large = new TempArray<byte>(4096, pool))
+        {
+            Assert.False(large.IsInline);
+            Assert.Equal(1, pool.RentedCount());
+        }
+
+        Assert.Equal(0, pool.RentedCount());
     }
 
     [Fact]

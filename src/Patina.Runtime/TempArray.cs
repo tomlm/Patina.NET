@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -7,9 +8,10 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// Scratch space of exactly <see cref="Length"/> elements, the one-line form of "stackalloc if small, else rent":
-/// <c>using var array = new TempArray&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
-/// inline in the struct (on the stack); anything larger, or any <typeparamref name="T"/> that holds references, is
-/// rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> and returned by <see cref="Dispose"/>.
+/// <c>using var chars = new TempArray&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live inline in
+/// the struct (on the stack); anything larger, or any <typeparamref name="T"/> that holds references, is rented from an
+/// <see cref="ArrayPool{T}"/> (<see cref="ArrayPool{T}.Shared"/> unless you pass one) and returned to it by
+/// <see cref="Dispose"/>.
 /// </summary>
 /// <remarks>
 /// <see cref="Span"/> is tied to the array variable by the compiler, so it cannot be returned or stored. Patina
@@ -25,13 +27,22 @@ public ref struct TempArray<T>
     [Owns]
     private T[]? _rented;
 
+    // The pool a rental goes back to; null when the elements are inline.
+    private ArrayPool<T>? _pool;
+
     private int _length;
     private readonly bool _clearOnReturn;
 
     /// <summary>Creates an array of exactly <paramref name="length"/> elements.</summary>
+    /// <remarks>
+    /// A constructor rather than an <see cref="ArrayPool{T}"/> extension like <see cref="ArrayPoolExtensions.New{T}"/>:
+    /// returning this <c>ref struct</c> from a method copies its 512 bytes of inline storage, which made creating one
+    /// three to four times slower (benchmarks/Patina.Benchmarks).
+    /// </remarks>
     /// <param name="length">The number of elements.</param>
+    /// <param name="pool">Where a rental comes from and goes back to; null for <see cref="ArrayPool{T}.Shared"/>.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Rentals of types with references are always cleared.</param>
-    public TempArray(int length, bool clearOnReturn = false)
+    public TempArray(int length, ArrayPool<T>? pool = null, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         _length = length;
@@ -39,7 +50,8 @@ public ref struct TempArray<T>
         Unsafe.SkipInit(out _inline); // written through Span before it is read; zeroing 512 bytes would cost more than the rental
         if (length > InlineCapacity)
         {
-            _rented = Rental<T>.Rent(length);
+            _pool = pool ?? ArrayPool<T>.Shared;
+            _rented = Rental<T>.Rent(length, _pool);
         }
     }
 
@@ -96,7 +108,8 @@ public ref struct TempArray<T>
         if (_rented is { } rented)
         {
             _rented = null;
-            Rental<T>.Return(rented, _length, _clearOnReturn);
+            Rental<T>.Return(rented, _length, _clearOnReturn, _pool);
+            _pool = null;
         }
         else if (_clearOnReturn)
         {
