@@ -309,7 +309,7 @@ public class ContractFixTests
 
         class C
         {
-            static int M(Stream borrowed)
+            public virtual int M(Stream borrowed)
             {
                 using var s = Own.Claim({|PAT018:borrowed|});
                 return s.ReadByte();
@@ -322,7 +322,7 @@ public class ContractFixTests
 
         class C
         {
-            static int M([Owns] Stream borrowed)
+            public virtual int M([Owns] Stream borrowed)
             {
                 using var s = Own.Move(borrowed);
                 return s.ReadByte();
@@ -456,11 +456,11 @@ public class ContractFixTests
 
         class C
         {
-            static int Count(Node node) => 1;
+            public virtual int Count(Node node) => 1;
 
-            static void Run(Action action) => action();
+            public virtual void Run(Action action) => action();
 
-            static void M(Arena arena)
+            void M(Arena arena)
             {
                 var node = arena.NewObject<Node>();
                 Count({|PAT032:node|});
@@ -488,11 +488,11 @@ public class ContractFixTests
 
         class C
         {
-            static int Count([Borrowed] Node node) => 1;
+            public virtual int Count([Borrowed] Node node) => 1;
 
-            static void Run([Borrowed] Action action) => action();
+            public virtual void Run([Borrowed] Action action) => action();
 
-            static void M(Arena arena)
+            void M(Arena arena)
             {
                 var node = arena.NewObject<Node>();
                 Count(node);

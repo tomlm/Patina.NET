@@ -53,6 +53,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT030_ReturnsThisNotSatisfied,
         Descriptors.PAT031_ConsumingAndReturnsThis,
         Descriptors.PAT041_InvalidMovedMethod,
+        Descriptors.PAT042_UndeclaredOwnership,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -174,6 +175,14 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             }
 
             analyzedRoot = root;
+
+            // Inference reads bodies; hand it this one, already bound, and judge a public member's signature (PAT042).
+            var inference = model.GetInference(tracking);
+            if (inference.SeedBody(method, root))
+            {
+                InferenceRules.AnalyzeMethod(context.ReportDiagnostic, method, model, tracking);
+            }
+
             tracker?.RecordFacts(method, root, tracking);
             var isEntry = tracker is not null && tracker.IsEntry(method);
 

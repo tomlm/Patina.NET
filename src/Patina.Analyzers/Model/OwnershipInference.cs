@@ -115,6 +115,7 @@ internal sealed class OwnershipInference
     private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod?> _publicFinal = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semanticModels = new();
     private readonly ConcurrentDictionary<IMethodSymbol, bool> _inferable = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, IOperation> _bodies = new(SymbolEqualityComparer.Default);
     private readonly object _gate;
 
     // Solve state, only touched under _gate.
@@ -180,6 +181,22 @@ internal sealed class OwnershipInference
         result = HasInferableShape(method) && IsEffectivelyHidden(method) && NeedsInference(method);
         _inferable.TryAdd(method, result);
         return result;
+    }
+
+    /// <summary>
+    /// The analyzer hands over a body it has already bound, so inference doesn't bind it again. Kept only for a method
+    /// inference may read: one it infers, or a public one PAT042 judges. Returns whether the method is one of those.
+    /// </summary>
+    public bool SeedBody(IMethodSymbol method, IOperation body)
+    {
+        method = Normalize(method);
+        if (!HasInferableShape(method) || !NeedsInference(method))
+        {
+            return false;
+        }
+
+        _bodies.TryAdd(method, body);
+        return true;
     }
 
     private static IMethodSymbol Normalize(IMethodSymbol method)
@@ -391,7 +408,7 @@ internal sealed class OwnershipInference
         var returnsThis = ReturnsThisInferable(method) && AllReturnsAreThis(body);
         var hasRegionOf = false;
         string? regionOf = null;
-        if (RegionOfInferable(method))
+        if (RegionOfInferable(method) && !AllReturnsAreThis(body)) // returning 'this' is [return: This]'s to say
         {
             hasRegionOf = TryInferRegionOf(method, body, out regionOf);
         }
@@ -413,6 +430,11 @@ internal sealed class OwnershipInference
 
     private IOperation? GetBody(IMethodSymbol method)
     {
+        if (_bodies.TryGetValue(method, out var seeded))
+        {
+            return seeded;
+        }
+
         var syntax = method.DeclaringSyntaxReferences[0].GetSyntax();
         var semanticModel = _semanticModels.GetOrAdd(syntax.SyntaxTree, tree =>
 #pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
@@ -492,6 +514,7 @@ internal sealed class OwnershipInference
            && method.ContainingType is { TypeKind: TypeKind.Class } type
            && IsReceiverType(type, method.ReturnType)
            && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis)
+           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved)
            && !OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.Consuming);
 
     private static bool RegionOfInferable(IMethodSymbol method)
@@ -1000,8 +1023,9 @@ internal sealed class OwnershipInference
         root = null;
         switch (OperationHelpers.Unwrap(value))
         {
-            case IParameterReferenceOperation { Parameter: var parameter } when IsOwnParameter(method, parameter):
-                root = parameter.Name;
+            case IParameterReferenceOperation { Parameter: var parameter }
+                when SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol.OriginalDefinition, method):
+                root = parameter.Name; // 'in Arena arena' too: the region is the arena's, however it is passed
                 return true;
 
             case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when !method.IsStatic:

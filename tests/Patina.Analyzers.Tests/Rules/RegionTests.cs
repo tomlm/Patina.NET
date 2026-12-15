@@ -60,6 +60,7 @@ internal static class Regions
         {
             public Node? Left, Right;
 
+            [return: This]
             public Node Init([StoredIn] Node? left, [StoredIn] Node? right)
             {
                 Left = left;

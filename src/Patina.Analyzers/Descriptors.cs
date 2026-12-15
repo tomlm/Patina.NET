@@ -297,6 +297,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "[return: Moved] marks a clearing move: an instance method of an owned struct that returns the receiver's value and leaves the receiver default, so 'x.Move()' moves x the way 'Own.Move(ref x)' does. Callers rely on the receiver being empty afterwards (a 'using' disposes it again), so the method must belong to a struct Patina tracks ([Owned] or disposable), return that struct, and assign 'this = default' (or call 'Own.Take(ref this)') on every path that returns.");
 
+    public static readonly DiagnosticDescriptor PAT042_UndeclaredOwnership = Create(
+        "PAT042",
+        "Ownership of a public member isn't declared",
+        "'{0}' doesn't declare the ownership its body implies: {1}",
+        DiagnosticSeverity.Info,
+        "Patina infers ownership attributes from the bodies of members only this compilation calls (private, and internal without [InternalsVisibleTo]). A public member is called from code Patina doesn't see, so its signature has to state what its body does: callers rely on it, as they rely on a Rust signature. The code fix adds the attributes the body implies.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

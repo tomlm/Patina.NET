@@ -135,7 +135,7 @@ public class InferenceTests
 
         class C
         {
-            internal void Close(Stream s) => {|PAT007:s|}.Dispose();   // another assembly may pass a borrow
+            internal void {|PAT042:Close|}(Stream s) => {|PAT007:s|}.Dispose();   // another assembly may pass a borrow
 
             private void PrivateClose(Stream s) => s.Dispose();        // private: still inferred
 

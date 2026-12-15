@@ -303,7 +303,7 @@ public class RecyclableDiagnosticTests
         {
             public readonly int Key;
             public Node? Next;
-            public Node(int key, Node? next = null) { Key = key; Next = next; }
+            public Node(int key, [StoredIn] Node? next = null) { Key = key; Next = next; }   // a public constructor declares it (PAT042)
         }
 
         """;

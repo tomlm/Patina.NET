@@ -23,3 +23,4 @@ PAT038 | Ownership | Error | OwnershipAnalyzer
 PAT039 | Ownership | Warning | OwnershipAnalyzer
 PAT040 | Ownership | Error | OwnershipAnalyzer
 PAT041 | Ownership | Error | OwnershipAnalyzer
+PAT042 | Ownership | Info | OwnershipAnalyzer

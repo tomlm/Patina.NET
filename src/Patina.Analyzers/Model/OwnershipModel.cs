@@ -269,8 +269,8 @@ internal sealed class OwnershipModel
 
         ownership = ComputeMethodOwnership(definition, tracking);
 
-        // Computed from provisional inferred facts mid-solve: correct for the solve, not for the cache.
-        if (!GetInference(tracking).IsSolvingOnCurrentThread)
+        // An inferable method computed mid-solve used provisional facts: correct for the solve, not for the cache.
+        if (GetInference(tracking) is not { IsSolvingOnCurrentThread: true } inference || !inference.IsInferable(definition))
         {
             cache.TryAdd(definition, ownership);
         }

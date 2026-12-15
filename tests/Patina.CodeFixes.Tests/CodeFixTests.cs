@@ -640,18 +640,18 @@ public class BorrowFixerTests
         """
         using System.IO;
 
-        class C
+        public class C
         {
-            void Close(Stream s) => {|PAT007:s|}.Dispose();
+            public virtual void Close(Stream s) => {|PAT007:s|}.Dispose();   // virtual: nothing is inferred
         }
         """,
         """
         using System.IO;
         using Patina;
 
-        class C
+        public class C
         {
-            void Close([Owns] Stream s) => s.Dispose();
+            public virtual void Close([Owns] Stream s) => s.Dispose();   // virtual: nothing is inferred
         }
         """,
         EquivalenceKeys.MarkOwns);

@@ -68,7 +68,7 @@ internal static partial class RecycledTree
         return RuntimeHelpers.GetHashCode(again) == first && again.Value == value + "!" && again.Notes.Count == 0;
     }
 
-    [return: RegionOf(nameof(arena))]
+    // [return: RegionOf(nameof(arena))] is inferred: Build is private, and every return comes from the arena.
     private static Node Build(in Arena arena, int depth)
         => depth == 0
             ? arena.New<Node>(0)

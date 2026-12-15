@@ -51,6 +51,52 @@ These keep most code annotation-free:
 - Parameters are borrows unless `[Owns]`.
 - `return x` moves `x` to the caller.
 
+For a member only this compilation calls, Patina reads its body instead of relying on these conventions; see
+[What Patina infers](#what-patina-infers).
+
+## What Patina infers
+
+Most attributes Keen# writes for its own code, Patina works out from the method body, for every member whose callers
+it can all see:
+
+- **Which members:** `private` and `internal` methods, constructors and local functions, counting the containing
+  types (a `public` method of an `internal` class is internal). Not virtual, abstract or override, not implementing an
+  interface, and with a body. With `[InternalsVisibleTo]`, `internal` counts as public, since another assembly can
+  call it.
+- **What is inferred:**
+
+  | Attribute | When the body... |
+  | --- | --- |
+  | `[Owns]` on a parameter | releases it (`Dispose`, a `[Releases]`, `[Consuming]` or `[return: Moved]` method, a `using` alias), stores it in an `[Owns]` member, or passes it to an owning parameter (declared or inferred) |
+  | `[Borrowed]` on an arena-object or delegate parameter | only uses it: member access, calls on it, comparisons, returns, arguments to borrowing parameters, lambdas that go straight to one |
+  | `[StoredIn]` / `[StoredIn(nameof(x))]` | keeps it in the receiver, or in an arena object or arena passed as `x`. Kept anywhere else (a static, an ordinary heap object), it escapes, and gets no attribute |
+  | `[return: Owned]`, or a borrow | every `return` agrees: a new or owned value (also through a local), or a field, borrowed parameter or other borrow. This replaces the naming conventions above |
+  | `[return: RegionOf(nameof(x))]` | every `return` is allocated in the region of `x` (or the receiver), or is `x` itself |
+  | `[return: This]` | a class method returns `this` on every path |
+
+- **The declaration wins:** a written attribute (or a manifest entry) is never overridden. If the body contradicts it,
+  the usual rule reports it: `[Borrowed] Stream s` disposed is PAT007, a `[return: This]` method that returns something
+  else is PAT029, a `[Borrowed]` arena object that is kept is PAT032.
+- **Calls and recursion:** facts are solved together for a method and every inferable method it calls, iterating to a
+  fixed point from "borrowed, not owned". A recursive tree walk that only reads its nodes stays `[Borrowed]`;
+  a method that releases its parameter at the bottom of the recursion is `[Owns]`.
+- **Public API** still declares its attributes, as a Rust signature does: its callers are elsewhere. When a public
+  member's body implies an attribute its signature lacks, Patina reports [PAT042](rules/PAT042.md) (Info), whose code
+  fix adds them.
+
+```csharp
+void Pump()
+{
+    var stream = File.OpenRead(path);
+    Close(stream);             // moved: Close owns it now
+}
+
+void Close(Stream s) => s.Dispose();                        // [Owns] inferred: no PAT007, nothing to write
+
+static Node Build(in Arena arena, int depth)                // [return: RegionOf(nameof(arena))] inferred
+    => depth == 0 ? arena.New<Node>(0) : arena.New<Node>(depth, Build(arena, depth - 1), Build(arena, depth - 1));
+```
+
 ## Examples
 
 ### Leaks and early exits
