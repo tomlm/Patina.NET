@@ -106,7 +106,7 @@ When ownership crosses a boundary the defaults can't see, one attribute states i
 
 ```csharp
 [Owned]
-public sealed partial class Session : IDisposable // Dispose is generated from the [Owns] fields
+public sealed partial class Session : IDisposable // no Dispose written: Patina generates it from the [Owns] fields
 {
     [Owns] private readonly Stream _transport;
     [Owns] private readonly Dictionary<string, Channel> _channels = new();   // owns every element
@@ -117,8 +117,6 @@ public sealed partial class Session : IDisposable // Dispose is generated from t
     public Channel Open(string name) { ... }     // the caller owns the result
 
     public bool TryAttach(string name, [OwnsWhen(true)] Channel channel) { ... }   // keeps it only on success
-
-    public partial void Dispose();
 }
 
 var s = File.OpenRead(path);

@@ -123,8 +123,8 @@ Plain `new Node(1)` still allocates on the GC heap.
   user's value.
 - **Base classes.** The base class must be `[Recyclable]` too (its reset runs first, its constructor through the derived
   one), or declare no instance fields (PAT037).
-- **Pools.** With `[Owned(AutoDispose = true)]`, the generated `Dispose` releases the `[Owns]` fields and then returns
-  the object to its pool.
+- **Pools.** A class that declares `IDisposable` gets a generated `Dispose` that releases the `[Owns]` fields and then
+  returns the object to its pool. Without `IDisposable` the class is arena-only, and can't own anything (PAT047).
 - **Generic code** over `IArena` calls `NodeRecycling.Construct(ref arena, args)`. A generic class needs .NET 9
   (PAT036 on .NET 8).
 
@@ -172,7 +172,7 @@ Grow(ids);                                    // PAT024 (Info): the callee can g
   Consume(chunk);                             // void Consume([Owns] Buffer<byte> chunk)
   ```
 
-- **Store it in a field:** an `[Owns]` field of an `[Owned(AutoDispose = true)]` type; `Own.Take(ref _field)` moves it
+- **Store it in a field:** an `[Owns]` field of a partial type that declares `IDisposable` (Patina generates its `Dispose`); `Own.Take(ref _field)` moves it
   out, and `Own.Replace(ref _field, next)` stores a new one and disposes the old.
 
 - **Let a callee grow a list:** pass it by `ref`. C# can't pass a `using` variable by `ref`, so release it in `finally`.
@@ -322,12 +322,12 @@ using var names = new PooledList<string>();                       // references 
 ### 7. `await` and fields
 
 `stackalloc` and `Span` can't cross an `await`, and a rented array stored in a field needs disposal plumbing. A
-`Buffer<T>` crosses `await` through `Memory`, and as an `[Owns]` field of an `[Owned(AutoDispose = true)]` type
-it is returned by a generated `Dispose`:
+`Buffer<T>` crosses `await` through `Memory`, and as an `[Owns]` field of a type that declares `IDisposable` it is
+returned by a generated `Dispose`:
 
 ```csharp
-[Owned(AutoDispose = true)]
-sealed partial class FrameReader
+[Owned]
+sealed partial class FrameReader : IDisposable
 {
     [Owns] private Buffer<byte> _frame = Buffer<byte>.Rent(64 * 1024);    // returned when the reader is disposed
 

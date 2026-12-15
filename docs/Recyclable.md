@@ -91,14 +91,13 @@ the ambiguity may come later; for now the compiler's CS0121 is the error.
 
 ## Pools and Dispose
 
-A pool object goes back to its pool when it's disposed. Add `[Owned(AutoDispose = true)]` and the generated `Dispose`
+A pool object goes back to its pool when it's disposed. Declare `IDisposable` on the class and the generated `Dispose`
 releases the `[Owns]` fields and then returns the object to the pool it came from (an object from an arena or the heap
 goes nowhere):
 
 ```csharp
-[Owned(AutoDispose = true)]
 [Recyclable]
-public sealed partial class Message
+public sealed partial class Message : IDisposable
 {
     [Owns] private Buffer<byte> _body;
     public readonly int Id;
@@ -113,8 +112,11 @@ using (var message = InstancePool<Message>.Shared.New(1, 64))
 ```
 
 The class needs no `[Owns]` fields for this; with none, `Dispose` only returns the object. A derived class's object is
-returned to its own pool by the base class's generated `Dispose`. Without `[Owned(AutoDispose = true)]`, return an object
-with `InstancePool<Node>.ReturnToPool(node)`.
+returned to its own pool by the base class's generated `Dispose`.
+
+A `[Recyclable]` class without `IDisposable` is arena-only: an arena frees it without disposing anything, so it can't own
+anything either, and an `[Owns]` member there is [PAT047](rules/PAT047.md). Return such an object to a pool with
+`InstancePool<Node>.ReturnToPool(node)`.
 
 ## What Patina checks
 
@@ -133,6 +135,7 @@ And the new rules:
 | [PAT037](rules/PAT037.md) | The base class has instance fields and isn't `[Recyclable]` |
 | [PAT038](rules/PAT038.md) | No public or internal constructor |
 | [PAT039](rules/PAT039.md) | `arena.NewObject<T>()` or `pool.NewObject()` on a `[Recyclable]` class, which skips its constructor |
+| [PAT047](rules/PAT047.md) | An `[Owns]` member on a `[Recyclable]` class that isn't `IDisposable`, which no arena ever disposes |
 | [PAT040](rules/PAT040.md) | `arena.New<Derived>(...)` binds to a base class's factory |
 
 ## The debug check

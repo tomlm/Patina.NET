@@ -350,7 +350,7 @@ using PooledList<int> ids = [1, 2, 3];        // growable, pooled
 | Type | Kind | What it is |
 | --- | --- | --- |
 | `ValueBuffer<T>` | `[Owned] ref struct` | Exactly `Length` elements. Inline storage when `T` holds no references and the size fits in 512 bytes; otherwise rented from `ArrayPool<T>.Shared`. `Span`, `Length`, `Dispose`. |
-| `Buffer<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; `[Owned(AutoDispose = true)]` releases it. When `T` is disposable it owns the elements too, and lends them only as a `Span`. |
+| `Buffer<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; the `Dispose` Patina generates for a type declaring `IDisposable` releases it. When `T` is disposable it owns the elements too, and lends them only as a `Span`. |
 | `PooledList<T>` | `[Owned] struct` | A growable list over rented arrays. Growth returns the old array. `[CollectionBuilder]`, so `using PooledList<int> xs = [1, 2, 3];` works. `Add`, `AddRange`, indexer, `Span`, `Clear`, `RemoveAt`, `ToArray`, `foreach`, `Dispose`. |
 
 All three accept a `clearOnReturn` option: the rental is cleared before it goes back to the pool (always for reference-containing `T`, so the pool does not root objects).
@@ -397,7 +397,7 @@ Writing the corpus for these types also found a general false positive, now fixe
   ```
 
   If something can throw between creation and hand-off, release it on that path with `try { … Consume(chunk); } catch { chunk.Dispose(); throw; }`, or create it as late as possible.
-- **The buffer becomes a field:** assign it straight to an `[Owns]` field of an `[Owned(AutoDispose = true)]` type.
+- **The buffer becomes a field:** assign it straight to an `[Owns]` field of a partial type that declares `IDisposable` (Patina generates its `Dispose`).
 - **Pass a `PooledList<T>` you keep by `ref`** (`void Fill(ref PooledList<int> xs)`), never by value: a callee that grows a copy returns the array the caller still holds. Patina cannot see through a by-value struct copy into a borrowing parameter. C# does not allow a `using` variable to be passed by `ref` (CS1657), so a list a callee grows is declared plainly and released in `finally`:
 
   ```csharp

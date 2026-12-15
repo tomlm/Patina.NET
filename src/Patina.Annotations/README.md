@@ -24,7 +24,7 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | Attribute | Targets | Meaning |
 | --- | --- | --- |
 | `[Owned]` | class, struct, interface | Values of this type are tracked |
-| `[Owned(AutoDispose = true)]` | partial class or struct | Patina.NET generates `Dispose` from the `[Owns]` fields |
+| `[Owned]` + `: IDisposable` | partial class or struct | With no `Dispose` of your own, Patina.NET generates one from the `[Owns]` fields |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |

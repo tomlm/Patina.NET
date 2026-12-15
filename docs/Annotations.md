@@ -17,7 +17,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | Attribute | Targets | Meaning |
 | --- | --- | --- |
 | `[Owned]` | class, struct, interface | Values of this type are tracked |
-| `[Owned(AutoDispose = true)]` | partial class or struct | Generate disposal from `[Owns]` fields |
+| `[Owned]` + `: IDisposable` | partial class or struct | No `Dispose` of your own: Patina generates one from the `[Owns]` fields ([Generated Dispose](GeneratedDispose.md)) |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is moved |
@@ -217,7 +217,7 @@ No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value
   `Dispose` must do nothing on a `default` value.
 - **Patina.Runtime's owned structs all have one:** `Buffer<T>`, `ValueBuffer<T>`, `PooledList<T>`, `BufferPool<T>`,
   `InstancePool<T>`, `Arena`, and in Patina.Runtime.Native `NativeBuffer<T>`, `NativeBufferPool<T>` and
-  `NativeArena`. An `[Owned(AutoDispose = true)]` struct gets a generated one ([Generated Dispose](GeneratedDispose.md)).
+  `NativeArena`. A mutable struct whose `Dispose` Patina generates gets one too ([Generated Dispose](GeneratedDispose.md)).
 - **A class** can't do this: a method can't empty the caller's variable. For a class moved out of a `using`, PAT009's
   fix releases it in a `finally` instead.
 

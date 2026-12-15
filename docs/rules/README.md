@@ -16,15 +16,15 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT003](PAT003.md): Possible use after move or release | Warning | A value is used after it was moved or released, on some path |  |
 | [PAT004](PAT004.md): Double release | Error | A value is released again after a release on some path | Remove the second release (only when the first is unconditional) |
 | [PAT005](PAT005.md): Owned value escapes to unowned storage | Warning | An owned value escapes to storage that doesn't own it: a non-`[Owns]` field of an ownership-aware type, a static, a collection that is not `[Owns]`, a box, or a lambda that keeps it | Mark the destination field `[Owns]` (or the collection it was added to) · Hand off with `Own.Escape` |
-| [PAT006](PAT006.md): Owned field not released | Warning | An `[Owns]` member isn't released on every path of `Dispose`/`DisposeAsync`, or the type has no `Dispose` | Release the member in `Dispose` · Implement `Dispose` · Let Patina generate `Dispose` (`[Owned(AutoDispose = true)]`) |
+| [PAT006](PAT006.md): Owned field not released | Warning | An `[Owns]` member isn't released on every path of `Dispose`/`DisposeAsync`, or the type has no `Dispose` | Release the member in `Dispose` · Declare `: IDisposable` (Patina generates `Dispose`) · Implement `Dispose` |
 | [PAT007](PAT007.md): Borrowed value released | Warning | A method releases a value it only borrowed | Mark the parameter or field `[Owns]` |
 | [PAT008](PAT008.md): Ownership discarded | Warning | An owned result is discarded, used once as a temporary, or passed to a parameter that only borrows it | Keep the value in `using var <name>` |
 | [PAT009](PAT009.md): Move out of a using variable | Error | A `using` local is moved out of its scope (returned, stored, or handed to a new owner that outlives it); a struct's clearing `x.Move()` is not | Use `x.Move()` (a struct with one); release in a `finally` block instead of `using`, turning hand-offs into `Own.Take(ref x)` |
 | [PAT010](PAT010.md): Implicit copy of owned value | Warning | An owned local is aliased (`var b = a;`) without `Own.Move` | Write `Own.Move(a)` |
 | [PAT011](PAT011.md): Rental returned to a different pool | Error | A rental is returned to a different pool than it came from (`ArrayPool`, or a custom pool using `[Releases]`) | Return the rental to the pool it was rented from |
 | [PAT012](PAT012.md): Owned value moved inside a loop | Error | A value is moved inside a loop but assigned outside it |  |
-| [PAT013](PAT013.md): Async-disposable owned field released synchronously | Info | Generated `Dispose` releases an async-disposable field synchronously | Declare `partial ValueTask DisposeAsync()` |
-| [PAT014](PAT014.md): Generated Dispose cannot be produced | Error | Generated disposal was requested but can't be produced (not partial, no `[Owns]` fields, no base `Dispose(bool)` to chain to) | Make the type (and its containing types) partial |
+| [PAT013](PAT013.md): Async-disposable owned field released synchronously | Info | Generated `Dispose` releases an async-disposable field synchronously | Declare `partial ValueTask DisposeAsync()`, or list `IAsyncDisposable` next to a declared `IDisposable` |
+| [PAT014](PAT014.md): Generated Dispose cannot be produced | Error | Generated disposal was requested (`: IDisposable` with no `Dispose`, a partial `Dispose`, or `[Owns]` on a type with a disposable base) but can't be produced (not partial, nothing to release, no base `Dispose(bool)` to chain to) | Make the type (and its containing types) partial |
 | [PAT015](PAT015.md): Invalid release member | Error | `[Owns(Pool = …)]` or `[Owns(Release = …)]` names a missing or wrongly shaped member |  |
 | [PAT016](PAT016.md): Owned field has no known release method | Warning | An `[Owns]` field's type has no known release method |  |
 | [PAT017](PAT017.md): Forgotten value released | Warning | A value marked with `Own.Forget` is released | Remove the release of a value forgotten on every path |
@@ -55,4 +55,5 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT044](PAT044.md): [NativeObject] struct has a managed field | Error | A `[NativeObject]` struct has a field the GC has to see (a class, string, array...) |  |
 | [PAT045](PAT045.md): Native object held by value | Info | A field holds another native object by value where its handle (`<Name>Ref`) was probably meant |  |
 | [PAT046](PAT046.md): Native object allocated from a managed arena | Error | A `[NativeObject]` struct allocated from a managed `Arena`, whose memory can move |  |
+| [PAT047](PAT047.md): Owned member on an arena-only type | Warning | An `[Owns]` member of an `[ArenaObject]`, or of a `[Recyclable]` type that isn't `IDisposable`: the arena never disposes it |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |
