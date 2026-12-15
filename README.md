@@ -60,6 +60,7 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0) it lets a library declare its contract for consumers. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
+| **[Patina.Testing](src/Patina.Testing)** | For test projects: `AllocationAssert.None(warmUp, measured)`, the run-time check behind `[NoGC]`. |
 
 ## 1. Patina.NET - Ownership analysis 
 
@@ -187,6 +188,28 @@ Exact lengths, no manual returns, zero allocations on the fast path, NativeAOT a
 catch double returns at run time. Patina.Runtime.Native puts the same pools and arenas over native memory.
 **[Patina.Runtime →](src/Patina.Runtime)** · **[Patina.Runtime.Native →](src/Patina.Runtime.Native)**
 
+## 4. [NoGC] - Zero-GC islands
+
+Mark the hot path `[NoGC]`, and Patina proves at build time that it makes no GC heap allocations: no `new` of a class,
+no arrays, no boxing, no strings built at run time, no capturing lambdas, and no call to anything not known to be
+allocation-free. The rest of the app allocates as usual.
+
+```csharp
+[NoGC]
+public static int Count(ReadOnlySpan<byte> utf8, StatsLog log)
+{
+    using var chars = ArrayPool<char>.Shared.New(utf8.Length);               // pools and spans: fine
+    var text = chars.Span[..Encoding.UTF8.GetChars(utf8, chars.Span)];
+    var words = CountWords(text);                                            // inferred allocation-free
+    log.Write($"{words} words");                                             // a handler overload: no string
+    return text.ToString().Length;                                           // PAT051: builds a string
+}
+```
+
+Code in the same project is inferred, so helpers need no attribute; spans, formatting, Utf8, math and Patina's
+allocators are covered by the built-in manifest. `AllocationAssert.None` in Patina.Testing confirms the steady state
+at run time. **[NoGC →](docs/NoGC.md)**
+
 ## Rules and configuration
 
 Patina reports 34 rules (PAT001–PAT035, PAT900); most have code fixes with Fix All.
@@ -228,6 +251,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
 - [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
   constructors
+- [NoGC](docs/NoGC.md): compile-time allocation checking for hot paths, and `AllocationAssert` to confirm it at run time
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
 - [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays

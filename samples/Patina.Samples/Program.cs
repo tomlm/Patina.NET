@@ -55,6 +55,13 @@ internal static class Program
             output.WriteLine($"{Original.WordLengths.Collect(Encoding.UTF8.GetBytes(text)).Length} words");
         }
 
+        foreach (var text in Texts)
+        {
+            var log = new StringBuilder();
+            Original.WordStats.Count(Encoding.UTF8.GetBytes(text), log);
+            output.WriteLine($"word stats: {log}");
+        }
+
         output.WriteLine($"recycled trees: {Original.RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");
         output.WriteLine($"recycled box: the pool's object came back, constructed again: {Original.RecycledTree.BoxTwice("patina")}");
         Original.RouterSample.Run(output);
@@ -81,6 +88,14 @@ internal static class Program
         foreach (var text in Texts)
         {
             output.WriteLine($"{WordLengths.Collect(Encoding.UTF8.GetBytes(text)).Length} words");
+        }
+
+        var statsLog = new StatsLog(capacity: 128);
+        foreach (var text in Texts)
+        {
+            statsLog.Clear();
+            WordStats.Count(Encoding.UTF8.GetBytes(text), statsLog);
+            output.WriteLine($"word stats: {statsLog.Text}");
         }
 
         output.WriteLine($"recycled trees: {RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");

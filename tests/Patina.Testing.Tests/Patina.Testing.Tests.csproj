@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The [NoGC] sample, measured at run time as well as checked at build. -->
+    <Compile Include="..\..\samples\Patina.Samples\Patina\WordStats.cs" Link="Samples\WordStats.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

@@ -106,6 +106,8 @@ dotnet_diagnostic.PAT010.severity = suggestion
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): a small allocation library checked by these rules:
   arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas
   (`Arena`).
+- [Patina.Testing](https://www.nuget.org/packages/Patina.Testing): `AllocationAssert.None`, the run-time check behind `[NoGC]`, for
+  test projects.
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native
   memory (`NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, `INativeAllocator`).
 
