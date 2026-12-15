@@ -106,9 +106,6 @@ public class SnapshotTests
         {
             [Owns] Stream? _body;
             public Custom([Owns] Stream body) { _body = body; }
-
-            [return: Given]
-            public Custom Give() => Own.Take(ref this);
         }
         """));
 

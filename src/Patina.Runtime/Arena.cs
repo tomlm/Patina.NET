@@ -175,20 +175,6 @@ public struct Arena : IArena, IDisposable
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     public readonly ArenaGeneration Generation => State.Generation;
 
-    /// <summary>
-    /// Gives this Arena away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public Arena Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
     /// <summary>Returns every chunk to the pool. Nothing from the arena may be used afterwards. Safe to call twice.</summary>
     public void Dispose()
     {

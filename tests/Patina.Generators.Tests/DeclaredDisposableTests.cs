@@ -139,9 +139,9 @@ public class DeclaredDisposableTests
                     var once = Log.Text;
 
                     Log.Entries.Clear();
-                    var moved = new Frame(new Recorder("a"));
-                    var taken = moved.Give();      // the generated clearing Move
-                    moved.Dispose();               // empty: releases nothing
+                    var given = new Frame(new Recorder("a"));
+                    var taken = Own.Give(given);      // clears 'given'
+                    given.Dispose();                  // empty: releases nothing
                     taken.Dispose();
                     return once + "|" + Log.Text;
                 }

@@ -186,20 +186,6 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     }
 
     /// <summary>
-    /// Gives this NativeArrayPool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public NativeArrayPool<T> Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
-    /// <summary>
     /// Frees the pool's memory. Every array must already be returned: with debug guards on, disposing a pool with
     /// arrays out throws, and without them those arrays point at freed memory. Safe to call twice.
     /// </summary>
@@ -306,20 +292,6 @@ public unsafe struct NativeArray<T> : IDisposable
 
     /// <summary>An element of the slot.</summary>
     public readonly ref T this[int index] => ref Span[index];
-
-    /// <summary>
-    /// Gives this NativeArray away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public NativeArray<T> Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
 
     /// <summary>Returns the slot to its pool. Safe to call twice on the same array; a copy returning it again throws.</summary>
     /// <exception cref="InvalidOperationException">The slot was already returned through a copy of this array.</exception>

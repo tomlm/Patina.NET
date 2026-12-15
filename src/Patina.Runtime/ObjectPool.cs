@@ -140,20 +140,6 @@ public struct ObjectPool<[MoveSafe] T> : IDisposable
     }
 
     /// <summary>
-    /// Gives this ObjectPool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public ObjectPool<T> Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
-    /// <summary>
     /// Lets go of the returned objects the pool holds, for the GC to reclaim. Objects still out are dropped as usual and
     /// then left to the GC. Disposing <see cref="Shared"/> does nothing. Safe to call twice.
     /// </summary>

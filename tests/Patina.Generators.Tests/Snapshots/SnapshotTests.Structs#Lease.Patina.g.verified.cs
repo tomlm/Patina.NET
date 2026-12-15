@@ -13,14 +13,5 @@ partial struct Lease
         __patina_stream?.Dispose();
     }
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
-    [return: global::Patina.Given]
-    public Lease Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
     partial void OnDisposing();
 }

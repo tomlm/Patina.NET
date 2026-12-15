@@ -114,18 +114,6 @@ public unsafe struct NativeObjectPool<T> : IDisposable
     }
 
     /// <summary>
-    /// Gives this pool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does nothing.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public NativeObjectPool<T> Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
-    /// <summary>
     /// Frees the pool's slots. Every object should be disposed first: with debug guards on, disposing a pool with objects
     /// out throws, and without them their handles point at freed memory. Safe to call twice; does nothing for
     /// <see cref="Shared"/>.

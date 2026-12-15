@@ -234,11 +234,7 @@ internal static class DisposeModelBuilder
             Version: typeof(DisposeModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0",
             ReturnToPool: isRecyclable && !(type.BaseType is { } recyclableBase && RecyclableModelBuilder.IsRecyclable(recyclableBase) && IsGenerationTarget(recyclableBase))
                 ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                : null,
-            // A mutable struct with a generated Dispose: a clearing x.Give() ([return: Given]) too, unless it declares a
-            // parameterless Give itself.
-            GenerateGive: isStruct && generateDispose && !type.IsReadOnly
-                          && !type.GetMembers("Give").Any(m => m is IMethodSymbol { Parameters.Length: 0 } && !IsPatinaGenerated(m)));
+                : null);
     }
 
     // ---------------------------------------------------------------------------------------------

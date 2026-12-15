@@ -201,20 +201,6 @@ public struct RentedArray<[MoveSafe] T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
-    /// Gives this RentedArray away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
-    /// </summary>
-    /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Given]
-    public RentedArray<T> Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
-    /// <summary>
     /// Drops the elements when <typeparamref name="T"/> is disposable, in index order, then gives the memory back: a
     /// rental to the pool it came from. Empties this array; safe to call twice on the same value.
     /// </summary>

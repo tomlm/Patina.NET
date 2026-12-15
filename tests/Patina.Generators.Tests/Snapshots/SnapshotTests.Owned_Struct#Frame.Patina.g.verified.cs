@@ -22,14 +22,5 @@ partial struct Frame
         if (this._body is not null) await this._body.DisposeAsync().ConfigureAwait(false);
     }
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
-    [return: global::Patina.Given]
-    public Frame Give()
-    {
-        var given = this;
-        this = default;
-        return given;
-    }
-
     partial void OnDisposing();
 }

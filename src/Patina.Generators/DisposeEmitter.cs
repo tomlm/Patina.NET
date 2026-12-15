@@ -106,17 +106,6 @@ internal static class DisposeEmitter
             }
         }
 
-        if (model.GenerateGive)
-        {
-            Member();
-            w.Line("[return: global::Patina.Given]");
-            w.Open($"public {model.Name} Give()");
-            w.Line("var given = this;");
-            w.Line("this = default;");
-            w.Line("return given;");
-            w.Close();
-        }
-
         if (model.HasFinalizer)
         {
             Member();
@@ -306,7 +295,7 @@ internal static class DisposeEmitter
     /// <summary>The statement that releases one member.</summary>
     /// <summary>
     /// A mutable struct's Dispose clears each member it can as it releases it, which makes a second Dispose (of a copy,
-    /// or by a <c>using</c> after <c>x.Give()</c>) a no-op without the flag a class gets. Native memory is cleared by its
+    /// or by a <c>using</c> after <c>Own.Give(x)</c>) a no-op without the flag a class gets. Native memory is cleared by its
     /// free helper.
     /// </summary>
     private static bool ClearsOnRelease(DisposeTypeModel model, OwnedMemberModel member)
