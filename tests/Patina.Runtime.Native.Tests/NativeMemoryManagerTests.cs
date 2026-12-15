@@ -13,7 +13,7 @@ public class NativeMemoryManagerTests
     public async Task Stream_ReadAsync_Fills_A_Pool_Slot_Through_The_Bridge()
     {
         using var pool = new NativeArrayPool<byte>(capacity: 2, slotLength: 256);
-        using var lease = pool.Rent();
+        using var lease = pool.New();
         using var manager = NativeMemoryManager<byte>.Create();
         manager.Retarget(lease);
 
@@ -130,7 +130,7 @@ public class NativeMemoryManagerTests
         // No asserts in here: xUnit's Assert.Equal allocates.
         static unsafe int Cycle(NativeArrayPool<byte> pool, NativeMemoryManager<byte> manager, MemoryStream stream)
         {
-            using var lease = pool.Rent();
+            using var lease = pool.New();
             manager.Retarget(lease);
             stream.Position = 0;
 

@@ -24,7 +24,7 @@ public class DebugGuardTests
         // Through reflection on the guarded copy: the pool and lease are boxed, so calls mutate the boxes.
         var poolType = s_guarded.Value.GetType("Patina.Runtime.Native.NativeArrayPool`1", throwOnError: true)!.MakeGenericType(typeof(int));
         var pool = Activator.CreateInstance(poolType, 2, 1)!;
-        var lease = poolType.GetMethod("Rent", Type.EmptyTypes)!.Invoke(pool, null)!;
+        var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
         Assert.NotNull(lease);
 
         var error = Assert.Throws<TargetInvocationException>(() => poolType.GetMethod("Dispose")!.Invoke(pool, null));

@@ -80,21 +80,21 @@ public class OwnershipRulesTests
             static int Scoped()
             {
                 using var pool = new NativeArrayPool<int>(capacity: 4, slotLength: 16);
-                using var lease = pool.Rent();
+                using var lease = pool.New();
                 lease.Span.Fill(2);
                 return Sum(lease.Span);
             }
 
             static int Try(NativeArrayPool<int> pool)
             {
-                if (!pool.TryRent(out var lease))
+                if (!pool.TryNew(out var lease))
                     return 0;
 
                 using (lease)
                     return lease.Length;
             }
 
-            static void HandOff(NativeArrayPool<int> pool) => Keep(pool.Rent());
+            static void HandOff(NativeArrayPool<int> pool) => Keep(pool.New());
             static void Keep([Owns] NativeArray<int> lease) => lease.Dispose();
 
             static int FromArena()
@@ -240,17 +240,17 @@ public class OwnershipRulesTests
     [InlineData("PAT001", """
         static void Leak(NativeArrayPool<int> pool)
         {
-            var lease = pool.Rent();
+            var lease = pool.New();
             lease.Span.Fill(1);
         }
         """)]
     [InlineData("PAT008", """
-        static int Discarded(NativeArrayPool<int> pool) => pool.Rent().Length;
+        static int Discarded(NativeArrayPool<int> pool) => pool.New().Length;
         """)]
     [InlineData("PAT002", """
         static void UseAfterReturn(NativeArrayPool<int> pool)
         {
-            var lease = pool.Rent();
+            var lease = pool.New();
             lease.Dispose();
             lease.Span.Fill(1);
         }
@@ -258,7 +258,7 @@ public class OwnershipRulesTests
     [InlineData("PAT004", """
         static void ReturnedTwice(NativeArrayPool<int> pool)
         {
-            var lease = pool.Rent();
+            var lease = pool.New();
             lease.Dispose();
             lease.Dispose();
         }
@@ -266,7 +266,7 @@ public class OwnershipRulesTests
     [InlineData("PAT010", """
         static void Copied(NativeArrayPool<int> pool)
         {
-            using var lease = pool.Rent();
+            using var lease = pool.New();
             var copy = lease;
         }
         """)]
@@ -274,7 +274,7 @@ public class OwnershipRulesTests
         static void PoolLeak()
         {
             var pool = new NativeArrayPool<int>(4);
-            pool.Rent().Dispose();
+            pool.New().Dispose();
         }
         """)]
     [InlineData("PAT001", """
@@ -284,12 +284,12 @@ public class OwnershipRulesTests
             arena.New<long>() = 1;
         }
         """)]
-    // A lease outlives its pool: NativeArrayPool<T>.Rent() is [return: AllocatedFrom].
+    // A lease outlives its pool: NativeArrayPool<T>.New() is [return: AllocatedFrom].
     [InlineData("PAT025", """
         static void PoolFirst()
         {
             var pool = new NativeArrayPool<int>(4);
-            var lease = pool.Rent();
+            var lease = pool.New();
             pool.Dispose();
             lease.Dispose();
         }
@@ -298,7 +298,7 @@ public class OwnershipRulesTests
         static NativeArray<int> Escapes()
         {
             using var pool = new NativeArrayPool<int>(4);
-            return pool.Rent();
+            return pool.New();
         }
         """)]
     // Arena memory used after Reset(): Arena.Reset() is [InvalidatesBorrows].

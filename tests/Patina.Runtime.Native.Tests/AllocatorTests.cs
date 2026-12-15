@@ -184,9 +184,9 @@ public unsafe class AllocatorTests
     {
         using var pool = new NativeArrayPool<int>(capacity: 2);
         var block = pool.Allocate(4, 4);
-        using var lease = pool.Rent();
+        using var lease = pool.New();
         Assert.Equal(2, pool.InUse);
-        Assert.False(pool.TryRent(out _));
+        Assert.False(pool.TryNew(out _));
         Assert.Throws<InvalidOperationException>(() => pool.Allocate(4, 4));
         pool.Free(block);
         Assert.Equal(1, pool.InUse);

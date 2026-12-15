@@ -6,7 +6,7 @@ using Patina;
 namespace Patina.Runtime.Native;
 
 /// <summary>
-/// A fixed number of fixed-length slots of <typeparamref name="T"/> in native memory. <see cref="Rent(int)"/> lends a slot
+/// A fixed number of fixed-length slots of <typeparamref name="T"/> in native memory. <see cref="New(int)"/> lends a slot
 /// as a <see cref="NativeArray{T}"/>, and disposing it returns the slot. Nothing it does touches the GC heap.
 /// </summary>
 /// <remarks>
@@ -15,8 +15,8 @@ namespace Patina.Runtime.Native;
 /// the struct would alias that memory; pass it by <c>ref</c> (Patina reports copies, PAT010).
 /// </para>
 /// <para>
-/// Its shape follows a limited <c>ArrayPool&lt;T&gt;</c> (<c>WithLimit</c>): <see cref="Rent(int)"/> throws when every slot
-/// is out and <see cref="TryRent(int, out NativeArray{T})"/> returns false. The limit is the <see cref="Capacity"/> it was
+/// Its shape follows a limited <c>ArrayPool&lt;T&gt;</c> (<c>WithLimit</c>): <see cref="New(int)"/> throws when every slot
+/// is out and <see cref="TryNew(int, out NativeArray{T})"/> returns false. The limit is the <see cref="Capacity"/> it was
 /// created with, since its slots are allocated up front.
 /// </para>
 /// <para>
@@ -64,16 +64,16 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// <summary>The slots still free.</summary>
     public readonly int Available => _state == null ? 0 : _state->FreeCount;
 
-    /// <summary>Takes a free slot, zeroed, as an array of the whole slot. Throws when every slot is in use; use <see cref="TryRent(out NativeArray{T})"/> to handle that.</summary>
+    /// <summary>Takes a free slot, zeroed, as an array of the whole slot. Throws when every slot is in use; use <see cref="TryNew(out NativeArray{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     // AllocatedFrom: the lease is owned, and Patina reports it outliving this pool (PAT025).
     [return: AllocatedFrom]
-    public readonly NativeArray<T> Rent() => Rent(SlotLength);
+    public readonly NativeArray<T> New() => New(SlotLength);
 
     /// <summary>
     /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as an array. Throws when every
-    /// slot is in use (the pool's limit is its <see cref="Capacity"/>); use <see cref="TryRent(int, out NativeArray{T})"/>
+    /// slot is in use (the pool's limit is its <see cref="Capacity"/>); use <see cref="TryNew(int, out NativeArray{T})"/>
     /// to handle that. What Keen#'s <c>new(pool) T[n]</c> lowers to.
     /// </summary>
     /// <param name="length">The elements the array exposes, from 0 to <see cref="SlotLength"/>.</param>
@@ -81,9 +81,9 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [return: AllocatedFrom]
-    public readonly NativeArray<T> Rent(int length)
+    public readonly NativeArray<T> New(int length)
     {
-        if (!TryRent(length, out var lease))
+        if (!TryNew(length, out var lease))
         {
             ThrowExhausted(Capacity);
         }
@@ -93,7 +93,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 
     /// <summary>Takes a free slot, zeroed, as an array of the whole slot, or returns false when every slot is in use.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryRent([OwnsWhen(true)] out NativeArray<T> lease) => TryRent(SlotLength, out lease);
+    public readonly bool TryNew([OwnsWhen(true)] out NativeArray<T> lease) => TryNew(SlotLength, out lease);
 
     /// <summary>
     /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as an array, or returns false when
@@ -101,7 +101,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryRent(int length, [OwnsWhen(true)] out NativeArray<T> lease)
+    public readonly bool TryNew(int length, [OwnsWhen(true)] out NativeArray<T> lease)
     {
         ThrowIfDisposed();
         var state = _state;
@@ -234,7 +234,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 }
 
 /// <summary>
-/// An array in a slot of a <see cref="NativeArrayPool{T}"/>, from <see cref="NativeArrayPool{T}.Rent(int)"/>. It remembers
+/// An array in a slot of a <see cref="NativeArrayPool{T}"/>, from <see cref="NativeArrayPool{T}.New(int)"/>. It remembers
 /// its pool, so disposing it returns the slot wherever it has been moved to. Returning a slot twice throws.
 /// </summary>
 /// <remarks>
