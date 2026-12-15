@@ -5,15 +5,15 @@ using System.Collections.Generic;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// The array-like surface of <see cref="OwnedBuffer{T}"/> and <see cref="DisposingArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
-/// <see cref="Pool{T}.New(int)"/>, what <c>new T[n]</c> calls when a pool serves <c>T[]</c> (rule 8).
+/// The array-like surface of <see cref="Buffer{T}"/> and <see cref="DisposingArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
+/// <see cref="BufferPool{T}.New(int)"/>, what <c>new T[n]</c> calls when a pool serves <c>T[]</c> (rule 8).
 /// </summary>
 public class ArrayLikeTests
 {
     [Fact]
     public void New_Gives_A_GC_Array_Of_Zeroed_Elements_Of_The_Requested_Length()
     {
-        using var array = OwnedBuffer<int>.Allocate(10);
+        using var array = Buffer<int>.Allocate(10);
         Assert.True(array.IsAllocated);
         Assert.Equal(10, array.Length);
         Assert.Equal(10, array.Span.Length);
@@ -24,7 +24,7 @@ public class ArrayLikeTests
     [Fact]
     public void Reads_Like_An_Array()
     {
-        using var array = OwnedBuffer<int>.Allocate(5);
+        using var array = Buffer<int>.Allocate(5);
         for (var i = 0; i < array.Length; i++)
         {
             array[i] = i * 10;
@@ -55,7 +55,7 @@ public class ArrayLikeTests
     [Fact]
     public void Indexing_Past_The_Length_Throws_Even_When_The_Pool_Buffer_Is_Longer()
     {
-        using var pool = new Pool<byte>(capacity: 1, slotLength: 16);
+        using var pool = new BufferPool<byte>(capacity: 1, slotLength: 16);
         var array = pool.New(3); // the slot holds 16
         try
         {
@@ -80,18 +80,18 @@ public class ArrayLikeTests
     [Fact]
     public void Dispose_Empties_The_Array_And_Is_Safe_Twice()
     {
-        var array = OwnedBuffer<int>.Allocate(4);
+        var array = Buffer<int>.Allocate(4);
         array.Dispose();
         Assert.False(array.IsAllocated);
         Assert.Equal(0, array.Length);
         array.Dispose();
-        Assert.False(default(OwnedBuffer<int>).IsAllocated);
+        Assert.False(default(Buffer<int>).IsAllocated);
     }
 
     [Fact]
     public void Is_An_IMemoryOwner()
     {
-        IMemoryOwner<char> owner = OwnedBuffer<char>.Allocate(3);
+        IMemoryOwner<char> owner = Buffer<char>.Allocate(3);
         using (owner)
         {
             owner.Memory.Span[0] = 'k';
@@ -103,7 +103,7 @@ public class ArrayLikeTests
     [Fact]
     public void Pool_New_With_A_Length_Hands_Out_That_Many_Elements()
     {
-        using var pool = new Pool<int>(capacity: 2, slotLength: 8);
+        using var pool = new BufferPool<int>(capacity: 2, slotLength: 8);
         using var lease = pool.New(5);
         Assert.Equal(5, lease.Length);
         Assert.Equal(5, lease.Span.Length);
@@ -116,7 +116,7 @@ public class ArrayLikeTests
     [Fact]
     public void A_Pool_Backed_Array_Returns_Its_Buffer_To_The_Pool()
     {
-        using var pool = new Pool<int>(capacity: 1, slotLength: 8);
+        using var pool = new BufferPool<int>(capacity: 1, slotLength: 8);
         var array = pool.New(6);
         Assert.Equal(1, pool.InUse);
         Assert.Equal(6, array.Length);
@@ -131,7 +131,7 @@ public class ArrayLikeTests
     [Fact]
     public void A_Copy_Of_A_Pool_Backed_Array_Cannot_Return_It_Twice()
     {
-        using var pool = new Pool<int>(capacity: 2, slotLength: 4);
+        using var pool = new BufferPool<int>(capacity: 2, slotLength: 4);
         var array = pool.New(4);
         var copy = array;
         array.Dispose();
@@ -156,8 +156,8 @@ public class ArrayLikeTests
     [Fact]
     public void A_Disposing_Array_Of_Structs_Drops_Them_Without_Boxing()
     {
-        using var pool = new Pool<byte>(capacity: 3, slotLength: 4);
-        var array = DisposingArray<OwnedBuffer<byte>>.Allocate(2);
+        using var pool = new BufferPool<byte>(capacity: 3, slotLength: 4);
+        var array = DisposingArray<Buffer<byte>>.Allocate(2);
         array[0] = pool.New();
         array[1] = pool.New();
         Assert.Equal(2, pool.InUse);
@@ -169,7 +169,7 @@ public class ArrayLikeTests
     public void A_Disposing_Array_Can_Come_From_A_Pool()
     {
         var log = new List<string>();
-        using var pool = new Pool<Probe>(capacity: 1, slotLength: 4);
+        using var pool = new BufferPool<Probe>(capacity: 1, slotLength: 4);
         var array = new DisposingArray<Probe>(pool.New(2));
         array[1] = new Probe(log, "b");
         Assert.Equal(2, array.Length);

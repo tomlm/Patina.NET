@@ -18,14 +18,14 @@ namespace Patina.Runtime.Native;
 /// Not thread-safe: create and dispose leases on one thread, or synchronize around the pool.
 /// </para>
 /// <para>
-/// As an <see cref="IAllocator"/> it hands out whole slots as raw blocks: a request must fit in a slot
+/// As an <see cref="INativeAllocator"/> it hands out whole slots as raw blocks: a request must fit in a slot
 /// (<see cref="SlotBytes"/> bytes, 16-byte aligned), and <see cref="Free"/> finds the slot from the block's address.
 /// Raw blocks and leases share the same slots, so <see cref="InUse"/> counts both.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The element type of a slot.</typeparam>
 [Owned]
-public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
+public unsafe struct NativeBufferPool<T> : IBufferPool<T>, INativeAllocator, IDisposable
     where T : unmanaged
 {
     [Owns]
@@ -34,7 +34,7 @@ public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
     /// <summary>Creates a pool of <paramref name="capacity"/> slots, each <paramref name="slotLength"/> elements long.</summary>
     /// <param name="capacity">The number of slots; the most leases that can be out at once.</param>
     /// <param name="slotLength">The elements in each slot: 1 for one value, or a buffer size such as 4096.</param>
-    public NativePool(int capacity, int slotLength = 1)
+    public NativeBufferPool(int capacity, int slotLength = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slotLength);
@@ -97,7 +97,7 @@ public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
-    public readonly Span<T> Rent(int length, out PoolToken token)
+    public readonly Span<T> Rent(int length, out BufferPoolToken token)
     {
         ThrowIfDisposed();
         var state = _state;
@@ -115,13 +115,13 @@ public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
         var data = (T*)PoolState.SlotAddress(state, slot);
         var span = new Span<T>(data, length);
         span.Clear();
-        token = new PoolToken(slot, generation: 0);
+        token = new BufferPoolToken(slot, generation: 0);
         return span;
     }
 
     /// <summary>Gives back a slot from <see cref="Rent"/>. The default token is ignored; returning a slot twice throws.</summary>
     /// <exception cref="InvalidOperationException">The slot was already returned.</exception>
-    public readonly void Return(PoolToken token)
+    public readonly void Return(BufferPoolToken token)
     {
         if (!token.IsAllocated)
         {
@@ -150,7 +150,7 @@ public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
     public readonly void* Allocate(nuint size, nuint alignment)
     {
         ThrowIfDisposed();
-        Allocator.ThrowIfNotPowerOfTwo(alignment);
+        NativeAllocator.ThrowIfNotPowerOfTwo(alignment);
         var state = _state;
         if (size > (nuint)state->SlotBytes || alignment > PoolState.SlotAlignment)
         {
@@ -211,31 +211,31 @@ public unsafe struct NativePool<T> : IBufferPool<T>, IAllocator, IDisposable
         }
     }
 
-    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(NativePool<T>));
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(NativeBufferPool<T>));
 
     // Panics: formatting the message allocates, which is fine on the way out.
     private static void ThrowExhausted(int capacity)
-        => throw new InvalidOperationException($"All {capacity} slots of the NativePool<{typeof(T).Name}> are in use.");
+        => throw new InvalidOperationException($"All {capacity} slots of the NativeBufferPool<{typeof(T).Name}> are in use.");
 
     private static void ThrowNotFromThisPool()
-        => throw new ArgumentException($"The token doesn't name a slot of this NativePool<{typeof(T).Name}>.", "token");
+        => throw new ArgumentException($"The token doesn't name a slot of this NativeBufferPool<{typeof(T).Name}>.", "token");
 
     private static void ThrowLengthOutOfRange(int length, int slotLength)
         => throw new ArgumentOutOfRangeException(
-            nameof(length), length, $"A NativePool<{typeof(T).Name}> hands out buffers of up to {slotLength} elements.");
+            nameof(length), length, $"A NativeBufferPool<{typeof(T).Name}> hands out buffers of up to {slotLength} elements.");
 
     private static void ThrowDoesNotFit(nuint size, nuint alignment, int slotBytes)
         => throw new ArgumentException(
-            $"A block of {size} bytes aligned to {alignment} doesn't fit a {slotBytes}-byte, 16-aligned slot of the NativePool<{typeof(T).Name}>.",
+            $"A block of {size} bytes aligned to {alignment} doesn't fit a {slotBytes}-byte, 16-aligned slot of the NativeBufferPool<{typeof(T).Name}>.",
             nameof(size));
 
     private static void ThrowLeasesOutstanding(int outstanding)
         => throw new InvalidOperationException(
-            $"A NativePool<{typeof(T).Name}> was disposed with {outstanding} lease(s) still out. Return every lease before disposing its pool.");
+            $"A NativeBufferPool<{typeof(T).Name}> was disposed with {outstanding} lease(s) still out. Return every lease before disposing its pool.");
 }
 
 /// <summary>
-/// A slot taken from a <see cref="NativePool{T}"/> by <see cref="NativePool{T}.New"/>. It remembers its pool, so disposing it returns the slot wherever the
+/// A slot taken from a <see cref="NativeBufferPool{T}"/> by <see cref="NativeBufferPool{T}.New"/>. It remembers its pool, so disposing it returns the slot wherever the
 /// lease has been moved to. Returning a slot twice throws.
 /// </summary>
 /// <remarks>

@@ -11,8 +11,8 @@ namespace Patina.Runtime;
 /// from and wherever it has been moved to:
 /// <list type="bullet">
 ///   <item><see cref="Rent"/>: rented from <see cref="ArrayPool{T}.Shared"/>, the one-line form of rent/try/finally/return
-///   (<c>using var buffer = OwnedBuffer&lt;byte&gt;.Rent(size);</c>);</item>
-///   <item><see cref="Pool{T}.New(int)"/>: a slot of a bounded <see cref="Pool{T}"/>, returned to that pool;</item>
+///   (<c>using var buffer = Buffer&lt;byte&gt;.Rent(size);</c>);</item>
+///   <item><see cref="BufferPool{T}.New(int)"/>: a slot of a bounded <see cref="BufferPool{T}"/>, returned to that pool;</item>
 ///   <item><see cref="Allocate"/>: an ordinary GC array, which disposing simply lets go of.</item>
 /// </list>
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
@@ -38,7 +38,7 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">The element type.</typeparam>
 [Owned]
-public struct OwnedBuffer<T> : IMemoryOwner<T>
+public struct Buffer<T> : IMemoryOwner<T>
 {
     [Owns]
     private T[]? _array;
@@ -52,7 +52,7 @@ public struct OwnedBuffer<T> : IMemoryOwner<T>
     private Source _source;
     private bool _clearOnReturn;
 
-    internal OwnedBuffer(PoolState<T> pool, [Owns] T[] array, int length, int slot, int generation)
+    internal Buffer(PoolState<T> pool, [Owns] T[] array, int length, int slot, int generation)
     {
         _pool = pool;
         _array = array;
@@ -62,7 +62,7 @@ public struct OwnedBuffer<T> : IMemoryOwner<T>
         _source = Source.Pool;
     }
 
-    private OwnedBuffer([Owns] T[] array, int length, Source source, bool clearOnReturn)
+    private Buffer([Owns] T[] array, int length, Source source, bool clearOnReturn)
     {
         _array = array;
         _length = length;
@@ -72,24 +72,24 @@ public struct OwnedBuffer<T> : IMemoryOwner<T>
 
     /// <summary>
     /// Rents <paramref name="length"/> zeroed elements from <see cref="ArrayPool{T}.Shared"/>, for a buffer whose size
-    /// varies (a request body, a line of text) where a <see cref="Pool{T}"/>'s fixed slot length doesn't fit.
+    /// varies (a request body, a line of text) where a <see cref="BufferPool{T}"/>'s fixed slot length doesn't fit.
     /// <see cref="Length"/> is exactly <paramref name="length"/>, though the rented array may be longer; disposing the
     /// buffer returns the array to the shared pool. Zero rents nothing.
     /// </summary>
     /// <param name="length">The number of elements.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Types with references are always cleared.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static OwnedBuffer<T> Rent(int length, bool clearOnReturn = false)
+    public static Buffer<T> Rent(int length, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            return new OwnedBuffer<T>(Array.Empty<T>(), 0, Source.Heap, clearOnReturn: false);
+            return new Buffer<T>(Array.Empty<T>(), 0, Source.Heap, clearOnReturn: false);
         }
 
         var array = Rental<T>.Rent(length);
         array.AsSpan(0, length).Clear();
-        return new OwnedBuffer<T>(array, length, Source.Shared, clearOnReturn);
+        return new Buffer<T>(array, length, Source.Shared, clearOnReturn);
     }
 
     /// <summary>
@@ -98,10 +98,10 @@ public struct OwnedBuffer<T> : IMemoryOwner<T>
     /// reclaims it.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static OwnedBuffer<T> Allocate(int length)
+    public static Buffer<T> Allocate(int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new OwnedBuffer<T>(length == 0 ? Array.Empty<T>() : new T[length], length, Source.Heap, clearOnReturn: false);
+        return new Buffer<T>(length == 0 ? Array.Empty<T>() : new T[length], length, Source.Heap, clearOnReturn: false);
     }
 
     /// <summary>Whether the buffer holds memory (false for a default or disposed buffer).</summary>

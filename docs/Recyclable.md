@@ -100,10 +100,10 @@ goes nowhere):
 [Recyclable]
 public sealed partial class Message
 {
-    [Owns] private OwnedBuffer<byte> _body;
+    [Owns] private Buffer<byte> _body;
     public readonly int Id;
 
-    public Message(int id, int length) { Id = id; _body = OwnedBuffer<byte>.Rent(length); }
+    public Message(int id, int length) { Id = id; _body = Buffer<byte>.Rent(length); }
 }
 
 using (var message = InstancePool<Message>.Shared.New(1, 64))

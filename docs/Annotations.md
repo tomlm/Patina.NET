@@ -340,9 +340,9 @@ drops nothing, and an owned struct is disposed in place, without boxing. It work
 locals alike:
 
 ```csharp
-[Owns] private OwnedBuffer<byte> _frame;
+[Owns] private Buffer<byte> _frame;
 
-public void Resize(int size) => Own.Replace(ref _frame, OwnedBuffer<byte>.Rent(size));
+public void Resize(int size) => Own.Replace(ref _frame, Buffer<byte>.Rent(size));
 ```
 
 Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review

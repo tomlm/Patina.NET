@@ -4,25 +4,25 @@ using System.Runtime.CompilerServices;
 namespace Patina.Runtime.Native;
 
 /// <summary>
-/// Typed allocation: over any <see cref="IAllocator"/> (raw native memory, freed one block at a time or all at once), and
+/// Typed allocation: over any <see cref="INativeAllocator"/> (raw native memory, freed one block at a time or all at once), and
 /// over any <see cref="IArena"/> for Keen#'s native classes (<see cref="NewObject{T, TArena}"/>).
 /// </summary>
 /// <remarks>
 /// <code>
 /// var heap = new NativeHeap();
-/// Point* p = Allocator.New&lt;Point, NativeHeap&gt;(ref heap);   // a zeroed Point from the native heap
+/// Point* p = NativeAllocator.New&lt;Point, NativeHeap&gt;(ref heap);   // a zeroed Point from the native heap
 /// p->X = 3;
-/// Allocator.Drop(ref heap, p);                                  // end of p's scope
+/// NativeAllocator.Free(ref heap, p);                                  // end of p's scope
 /// </code>
 /// The allocator is passed by <c>ref</c> and constrained by generic, so a struct allocator is neither copied nor
 /// boxed and the calls are specialized per allocator type. From C#, assign through the pointer; for a Keen# native class
 /// the compiler runs the constructor on the zeroed struct <see cref="NewObject{T, TArena}"/> returns.
 /// </remarks>
-public static unsafe class Allocator
+public static unsafe class NativeAllocator
 {
     /// <summary>
     /// Allocates one <typeparamref name="T"/>, zeroed and aligned for <typeparamref name="T"/>, from
-    /// <paramref name="allocator"/>. Free it with <see cref="Drop{T, TAlloc}"/> on the same allocator; it must not
+    /// <paramref name="allocator"/>. Free it with <see cref="Free{T, TAlloc}"/> on the same allocator; it must not
     /// outlive the allocator: for an <c>[ArenaObject]</c> struct (a Keen# native class), Patina reports a pointer that
     /// leaves the allocator's region (PAT032).
     /// </summary>
@@ -30,7 +30,7 @@ public static unsafe class Allocator
     [return: Patina.RegionOf(nameof(allocator))]
     public static T* New<T, TAlloc>(ref TAlloc allocator)
         where T : unmanaged
-        where TAlloc : IAllocator
+        where TAlloc : INativeAllocator
         => (T*)allocator.Allocate((nuint)sizeof(T), AlignOf<T>());
 
     /// <summary>
@@ -75,9 +75,9 @@ public static unsafe class Allocator
     /// individually (an <see cref="NativeArena"/>) this does nothing and the memory goes back with the allocator.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Drop<T, TAlloc>(ref TAlloc allocator, T* value)
+    public static void Free<T, TAlloc>(ref TAlloc allocator, T* value)
         where T : unmanaged
-        where TAlloc : IAllocator
+        where TAlloc : INativeAllocator
         => allocator.Free(value);
 
     /// <summary>

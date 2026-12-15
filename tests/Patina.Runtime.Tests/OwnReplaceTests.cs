@@ -44,8 +44,8 @@ public class OwnReplaceTests
     [Fact]
     public void An_Owned_Struct_Is_Disposed_In_Place_And_A_Default_One_Drops_Nothing()
     {
-        using var pool = new Pool<int>(capacity: 2);
-        var slot = default(OwnedBuffer<int>);
+        using var pool = new BufferPool<int>(capacity: 2);
+        var slot = default(Buffer<int>);
         Own.Replace(ref slot, pool.New());
         Assert.Equal(1, pool.InUse);
         Own.Replace(ref slot, pool.New());

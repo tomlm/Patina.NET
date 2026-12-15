@@ -184,10 +184,10 @@ public class RuntimeTypesTests
         """));
 
     [Fact]
-    public Task OwnedBuffer_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Buffer_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
         static int Count(Stream stream)
         {
-            using var buffer = OwnedBuffer<byte>.Rent(81920);
+            using var buffer = Buffer<byte>.Rent(81920);
             int count = 0, read;
             while ((read = stream.Read(buffer.Span)) > 0)
             {
@@ -199,7 +199,7 @@ public class RuntimeTypesTests
 
         static async Task<int> CountAsync(Stream stream)
         {
-            using var buffer = OwnedBuffer<byte>.Rent(81920);
+            using var buffer = Buffer<byte>.Rent(81920);
             int total = 0, read;
             while ((read = await stream.ReadAsync(buffer.Memory)) > 0)
             {
@@ -209,18 +209,18 @@ public class RuntimeTypesTests
             return total;
         }
 
-        static void Consume([Owns] OwnedBuffer<byte> chunk) => chunk.Dispose();
+        static void Consume([Owns] Buffer<byte> chunk) => chunk.Dispose();
 
         static void HandOff(int n)
         {
-            var chunk = OwnedBuffer<byte>.Rent(n);
+            var chunk = Buffer<byte>.Rent(n);
             chunk.Span.Fill(1);
             Consume(chunk);
         }
 
         static void HandOffWithCleanup(Stream stream, int n)
         {
-            var chunk = OwnedBuffer<byte>.Rent(n);
+            var chunk = Buffer<byte>.Rent(n);
             try
             {
                 stream.ReadExactly(chunk.Span);
@@ -235,9 +235,9 @@ public class RuntimeTypesTests
         }
 
         [return: Owned]
-        static OwnedBuffer<byte> Make(int n)
+        static Buffer<byte> Make(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             buffer.Span.Clear();
             return buffer;
         }
@@ -246,38 +246,38 @@ public class RuntimeTypesTests
 
         static void Move(int n)
         {
-            var a = OwnedBuffer<byte>.Rent(n);
+            var a = Buffer<byte>.Rent(n);
             var b = Own.Move(a);
             b.Dispose();
         }
         """));
 
     [Fact]
-    public Task OwnedBuffer_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Consume([Owns] OwnedBuffer<byte> chunk) => chunk.Dispose();
+    public Task Buffer_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
+        static void Consume([Owns] Buffer<byte> chunk) => chunk.Dispose();
 
         static void Leak(int n)
         {
-            var {|PAT001:buffer|} = OwnedBuffer<byte>.Rent(n);
+            var {|PAT001:buffer|} = Buffer<byte>.Rent(n);
             buffer.Span.Fill(0);
         }
 
         static async Task LeakAcrossAwait(Stream s)
         {
-            var {|PAT001:buffer|} = OwnedBuffer<byte>.Rent(16);
+            var {|PAT001:buffer|} = Buffer<byte>.Rent(16);
             await s.ReadAsync(buffer.Memory);
         }
 
         static void UseAfterHandOff(int n)
         {
-            var chunk = OwnedBuffer<byte>.Rent(n);
+            var chunk = Buffer<byte>.Rent(n);
             Consume(chunk);
             {|PAT002:chunk|}.Span[0] = 1;
         }
 
         static void MemoryAfterDispose(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             Memory<byte> memory = buffer.Memory;
             buffer.Dispose();
             {|PAT002:memory|}.Span[0] = 1;
@@ -285,27 +285,27 @@ public class RuntimeTypesTests
 
         static void Twice(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             buffer.Dispose();
             {|PAT004:buffer|}.Dispose();
         }
 
         static void Copy(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             var copy = {|PAT010:buffer|};
             copy.Dispose();
         }
 
         static void OutOfUsing(int n)
         {
-            using var buffer = OwnedBuffer<byte>.Rent(n);
+            using var buffer = Buffer<byte>.Rent(n);
             Consume(Own.Move({|PAT009:buffer|}));
         }
 
         static Memory<byte> ReturnsView(int n)
         {
-            using var {|PAT021:buffer|} = OwnedBuffer<byte>.Rent(n);
+            using var {|PAT021:buffer|} = Buffer<byte>.Rent(n);
             return buffer.Memory;
         }
 
@@ -313,53 +313,53 @@ public class RuntimeTypesTests
 
         static void StoresView(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             s_last = buffer.Segment;
             {|PAT021:buffer|}.Dispose();
         }
 
         static void RunsLater(int n)
         {
-            var buffer = OwnedBuffer<byte>.Rent(n);
+            var buffer = Buffer<byte>.Rent(n);
             Task.Run(() => buffer.Span.Fill(1));
             {|PAT021:buffer|}.Dispose();
         }
         """));
 
     [Fact]
-    public Task OwnedBuffer_Fields() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Buffer_Fields() => VerifyAnalyzerAsync(Code.Members("""
         }
 
         [Owned(AutoDispose = true)]
         sealed partial class Generated
         {
-            [Owns] private OwnedBuffer<byte> _scratch = OwnedBuffer<byte>.Rent(4096);
+            [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
         }
 
         sealed class HandWritten : IDisposable
         {
-            [Owns] private OwnedBuffer<byte> _scratch = OwnedBuffer<byte>.Rent(4096);
+            [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
             public void Dispose() => _scratch.Dispose();
         }
 
         sealed class Forgotten : IDisposable
         {
-            [Owns] private OwnedBuffer<byte> {|PAT006:_scratch|} = OwnedBuffer<byte>.Rent(4096);
+            [Owns] private Buffer<byte> {|PAT006:_scratch|} = Buffer<byte>.Rent(4096);
             public void Dispose() { }
         }
 
         sealed class Swapping : IDisposable
         {
-            [Owns] private OwnedBuffer<byte> _current = OwnedBuffer<byte>.Rent(4096);
+            [Owns] private Buffer<byte> _current = Buffer<byte>.Rent(4096);
 
             [return: Owned]
-            public OwnedBuffer<byte> Detach() => Own.Take(ref _current);
+            public Buffer<byte> Detach() => Own.Take(ref _current);
 
             public void Replace(int n)
             {
                 var old = Own.Take(ref _current);
                 old.Dispose();
-                _current = OwnedBuffer<byte>.Rent(n);
+                _current = Buffer<byte>.Rent(n);
             }
 
             public void Dispose() => _current.Dispose();
@@ -367,26 +367,26 @@ public class RuntimeTypesTests
 
         sealed class ReplacingInOneCall : IDisposable
         {
-            [Owns] private OwnedBuffer<byte> _current = OwnedBuffer<byte>.Rent(4096);
+            [Owns] private Buffer<byte> _current = Buffer<byte>.Rent(4096);
 
-            public void Replace(int n) => Own.Replace(ref _current, OwnedBuffer<byte>.Rent(n));
+            public void Replace(int n) => Own.Replace(ref _current, Buffer<byte>.Rent(n));
 
-            public void Swap([Owns] OwnedBuffer<byte> next) => Own.Replace(ref _current, next);
+            public void Swap([Owns] Buffer<byte> next) => Own.Replace(ref _current, next);
 
             public void Dispose() => _current.Dispose();
         }
 
         sealed class Storing
         {
-            private static OwnedBuffer<byte> s_cache;
-            public void Keep(int n) => s_cache = {|PAT005:OwnedBuffer<byte>.Rent(n)|};
+            private static Buffer<byte> s_cache;
+            public void Keep(int n) => s_cache = {|PAT005:Buffer<byte>.Rent(n)|};
         """));
 
     [Fact]
     public Task Own_Replace_Moves_Its_Value_In() => VerifyAnalyzerAsync(Code.Members("""
-        static void Store(ref OwnedBuffer<byte> slot, int n)
+        static void Store(ref Buffer<byte> slot, int n)
         {
-            var next = OwnedBuffer<byte>.Rent(n);
+            var next = Buffer<byte>.Rent(n);
             Own.Replace(ref slot, next);
             {|PAT002:next|}.Span.Clear();
         }
@@ -513,7 +513,7 @@ public class RuntimeTypesTests
         static void Grow(PooledList<int> copy) => copy.Add(1);
         static void GrowIn(in PooledList<int> copy) { }
         static void GrowRef(ref PooledList<int> list) => list.Add(1);
-        static int Read(OwnedBuffer<byte> copy) => copy.Length;
+        static int Read(Buffer<byte> copy) => copy.Length;
         static void Take([Owns] PooledList<int> list) => list.Dispose();
         static int Count(object any) => any.GetHashCode();
 
@@ -544,7 +544,7 @@ public class RuntimeTypesTests
             PooledList<int> ys = [2];
             Take(ys);                      // a hand-off, not a copy
 
-            using var buffer = OwnedBuffer<byte>.Rent(4);
+            using var buffer = Buffer<byte>.Rent(4);
             Read(buffer);                  // only readonly members besides Dispose
         }
 

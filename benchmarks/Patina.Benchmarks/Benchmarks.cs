@@ -43,7 +43,7 @@ public class ScratchBenchmarks
     }
 }
 
-/// <summary>Rent/try/finally/return against <see cref="OwnedBuffer{T}"/>, and against a plain allocation.</summary>
+/// <summary>Rent/try/finally/return against <see cref="Buffer{T}"/>, and against a plain allocation.</summary>
 [MemoryDiagnoser]
 public class RentalBenchmarks
 {
@@ -75,9 +75,9 @@ public class RentalBenchmarks
     }
 
     [Benchmark]
-    public int OwnedBuffer()
+    public int Buffer()
     {
-        using var buffer = OwnedBuffer<byte>.Rent(Length);
+        using var buffer = Buffer<byte>.Rent(Length);
         var span = buffer.Span;
         span.Fill(1);
         return span[^1];

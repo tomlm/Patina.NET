@@ -58,8 +58,8 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, a `Dispose` generator, and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies) it lets a library declare its contract for consumers. |
-| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: buffers (`ValueBuffer<T>`, `OwnedBuffer<T>`, `PooledList<T>`), pools (`Pool<T>`, `InstancePool<T>`), arenas (`Arena`) and owned arrays (`DisposingArray<T>`). |
-| **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativePool<T>`, `NativeArena`, `NativeHeap`, and the low-level `IAllocator` layer. |
+| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: buffers (`ValueBuffer<T>`, `Buffer<T>`, `PooledList<T>`), pools (`BufferPool<T>`, `InstancePool<T>`), arenas (`Arena`) and owned arrays (`DisposingArray<T>`). |
+| **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeBufferPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 
 ## 1. Patina.NET - Ownership analysis 
 
@@ -178,13 +178,13 @@ hand-rolled pool, with owned types the analyzer checks like any other:
 using var chars = new ValueBuffer<char>(utf8.Length);   // inline up to 512 bytes, rented above
 int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 
-using var buffer = OwnedBuffer<byte>.Rent(81920);       // exactly 81920 usable bytes; works across await
+using var buffer = Buffer<byte>.Rent(81920);       // exactly 81920 usable bytes; works across await
 while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
 
 using PooledList<int> ids = [1, 2, 3];                  // growable; growth returns the old array
 
-using var pool = new Pool<byte>(capacity: 64, slotLength: 4096);
-using var slot = pool.New();                            // a pooled OwnedBuffer<byte>; can't outlive the pool (PAT025)
+using var pool = new BufferPool<byte>(capacity: 64, slotLength: 4096);
+using var slot = pool.New();                            // a pooled Buffer<byte>; can't outlive the pool (PAT025)
 
 using var arena = new Arena();                          // values and objects freed all at once by Reset()
 Span<int> scratch = arena.NewArray<int>(256);

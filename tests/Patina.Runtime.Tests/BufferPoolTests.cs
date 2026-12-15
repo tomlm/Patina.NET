@@ -14,7 +14,7 @@ public class PoolTests
         dirty.AsSpan().Fill(7);
         System.Buffers.ArrayPool<byte>.Shared.Return(dirty);
 
-        var lease = OwnedBuffer<byte>.Rent(10);
+        var lease = Buffer<byte>.Rent(10);
         Assert.True(lease.IsAllocated);
         Assert.Equal(10, lease.Length);
         Assert.Equal(10, lease.Memory.Length);
@@ -27,7 +27,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Lease_Of_References_Is_Cleared_On_Return_So_The_Pool_Keeps_Nothing_Alive()
     {
-        var lease = OwnedBuffer<object?>.Rent(4);
+        var lease = Buffer<object?>.Rent(4);
         Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray<object?>(lease.Memory, out var segment));
         var array = segment.Array!;
         lease[0] = new object();
@@ -41,7 +41,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Buffer_Of_References_Clears_Them_On_Return()
     {
-        var owned = OwnedBuffer<object?>.Rent(2);
+        var owned = Buffer<object?>.Rent(2);
         Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray<object?>(owned.Memory, out var segment));
         var array = segment.Array!;
         owned[1] = new object();
@@ -52,7 +52,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Buffer_Reads_Like_An_Array()
     {
-        var array = OwnedBuffer<byte>.Rent(3);
+        var array = Buffer<byte>.Rent(3);
         Assert.Equal(3, array.Length);
         array[2] = 9;
         Assert.Equal(9, array.Span[2]);
@@ -63,7 +63,7 @@ public class PoolTests
     [Fact]
     public void New_Hands_Out_Zeroed_Buffers_Of_The_Slot_Length()
     {
-        using var pool = new Pool<int>(capacity: 2, slotLength: 8);
+        using var pool = new BufferPool<int>(capacity: 2, slotLength: 8);
         using var lease = pool.New();
         Assert.True(lease.IsAllocated);
         Assert.Equal(8, lease.Length);
@@ -77,7 +77,7 @@ public class PoolTests
     [Fact]
     public void Disposing_A_Lease_Returns_Its_Buffer_Zeroed_For_The_Next_Renter()
     {
-        using var pool = new Pool<long>(capacity: 1, slotLength: 4);
+        using var pool = new BufferPool<long>(capacity: 1, slotLength: 4);
         var first = pool.New();
         first.Span.Fill(7);
         first.Dispose();
@@ -90,7 +90,7 @@ public class PoolTests
     [Fact]
     public void Returned_Arrays_Are_Reused()
     {
-        using var pool = new Pool<byte>(capacity: 1, slotLength: 100);
+        using var pool = new BufferPool<byte>(capacity: 1, slotLength: 100);
         var first = pool.New();
         var memory = first.Memory;
         first.Dispose();
@@ -103,7 +103,7 @@ public class PoolTests
     [Fact]
     public void Single_Value_Pool_Exposes_Value_By_Reference()
     {
-        using var pool = new Pool<Point>(capacity: 4);
+        using var pool = new BufferPool<Point>(capacity: 4);
         using var lease = pool.New();
         lease.Value.X = 3;
         lease.Value.Y = 4;
@@ -114,7 +114,7 @@ public class PoolTests
     [Fact]
     public void Buffers_Do_Not_Overlap()
     {
-        using var pool = new Pool<byte>(capacity: 3, slotLength: 5);
+        using var pool = new BufferPool<byte>(capacity: 3, slotLength: 5);
         using var a = pool.New();
         using var b = pool.New();
         using var c = pool.New();
@@ -129,7 +129,7 @@ public class PoolTests
     [Fact]
     public void Reference_Types_Are_Allowed_And_Cleared_On_Return()
     {
-        using var pool = new Pool<string>(capacity: 1, slotLength: 2);
+        using var pool = new BufferPool<string>(capacity: 1, slotLength: 2);
         var lease = pool.New();
         lease[0] = "kept alive only by the lease";
         var memory = lease.Memory;
@@ -141,7 +141,7 @@ public class PoolTests
     public async Task Memory_Works_With_Memory_Based_Apis_Directly()
     {
         var data = new byte[] { 1, 2, 3, 4, 5 };
-        using var pool = new Pool<byte>(capacity: 1, slotLength: 16);
+        using var pool = new BufferPool<byte>(capacity: 1, slotLength: 16);
         using var lease = pool.New();
         using var stream = new MemoryStream(data);
         var read = await stream.ReadAsync(lease.Memory);
@@ -152,7 +152,7 @@ public class PoolTests
     [Fact]
     public void Exhausted_Pool_Throws_From_New_And_Fails_TryNew()
     {
-        using var pool = new Pool<int>(capacity: 1);
+        using var pool = new BufferPool<int>(capacity: 1);
         using var held = pool.New();
         Assert.False(pool.TryNew(out var none));
         Assert.False(none.IsAllocated);
@@ -163,7 +163,7 @@ public class PoolTests
     [Fact]
     public void Returning_A_Buffer_Twice_Through_A_Copy_Throws()
     {
-        using var pool = new Pool<int>(capacity: 2);
+        using var pool = new BufferPool<int>(capacity: 2);
         var lease = pool.New();
         var copy = lease;
         lease.Dispose();
@@ -175,7 +175,7 @@ public class PoolTests
     [Fact]
     public void A_Stale_Copy_Cannot_Return_The_Slot_After_Someone_Else_Takes_It()
     {
-        using var pool = new Pool<int>(capacity: 1);
+        using var pool = new BufferPool<int>(capacity: 1);
         var lease = pool.New();
         var copy = lease;
         lease.Dispose();
@@ -189,7 +189,7 @@ public class PoolTests
     [Fact]
     public void Default_And_Disposed_Pools_Report_Nothing_And_Refuse_New()
     {
-        var pool = new Pool<int>(capacity: 2);
+        var pool = new BufferPool<int>(capacity: 2);
         var copy = pool;
         pool.Dispose();
         pool.Dispose();
@@ -200,7 +200,7 @@ public class PoolTests
         Assert.Throws<ObjectDisposedException>(() => pool.TryNew(out _));
         Assert.Throws<ObjectDisposedException>(() => copy.TryNew(out _));
 
-        var lease = default(OwnedBuffer<int>);
+        var lease = default(Buffer<int>);
         Assert.False(lease.IsAllocated);
         Assert.True(lease.Span.IsEmpty);
         Assert.True(lease.Memory.IsEmpty);
@@ -211,7 +211,7 @@ public class PoolTests
     [Fact]
     public void A_Lease_Returned_After_Its_Pool_Is_Disposed_Is_Dropped()
     {
-        var pool = new Pool<int>(capacity: 1);
+        var pool = new BufferPool<int>(capacity: 1);
         var lease = pool.New();
         pool.Dispose(); // guards are off in this assembly
         lease.Dispose();
@@ -221,14 +221,14 @@ public class PoolTests
     [Fact]
     public void Invalid_Sizes_Throw()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Pool<int>(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Pool<int>(1, slotLength: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BufferPool<int>(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new BufferPool<int>(1, slotLength: 0));
     }
 
     [Fact]
     public void New_And_Dispose_Make_No_GC_Allocations_After_Warm_Up()
     {
-        using var pool = new Pool<int>(capacity: 16, slotLength: 64);
+        using var pool = new BufferPool<int>(capacity: 16, slotLength: 64);
         Cycle(pool);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 1000; i++)
@@ -238,7 +238,7 @@ public class PoolTests
 
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
 
-        static void Cycle(Pool<int> pool)
+        static void Cycle(BufferPool<int> pool)
         {
             using var a = pool.New();
             using var b = pool.New();
@@ -252,8 +252,8 @@ public class PoolTests
     {
         // More leases out at once than ArrayPool<T>.Shared would keep per core: the private pool keeps them all.
         const int Capacity = 512;
-        using var pool = new Pool<byte>(capacity: Capacity, slotLength: 240);
-        var leases = new OwnedBuffer<byte>[Capacity];
+        using var pool = new BufferPool<byte>(capacity: Capacity, slotLength: 240);
+        var leases = new Buffer<byte>[Capacity];
         Cycle(pool, leases);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 20; i++)
@@ -263,7 +263,7 @@ public class PoolTests
 
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
 
-        static void Cycle(Pool<byte> pool, OwnedBuffer<byte>[] leases)
+        static void Cycle(BufferPool<byte> pool, Buffer<byte>[] leases)
         {
             for (var i = 0; i < leases.Length; i++)
             {
@@ -280,7 +280,7 @@ public class PoolTests
     [Fact]
     public void Rent_And_Return_By_Token_Take_And_Give_Back_A_Zeroed_Buffer()
     {
-        using var pool = new Pool<int>(capacity: 2, slotLength: 8);
+        using var pool = new BufferPool<int>(capacity: 2, slotLength: 8);
         var span = pool.Rent(5, out var token);
         Assert.Equal(5, span.Length);
         Assert.All(span.ToArray(), x => Assert.Equal(0, x));
@@ -299,7 +299,7 @@ public class PoolTests
     [Fact]
     public void Returning_A_Token_Twice_Throws_And_Bad_Lengths_Are_Refused()
     {
-        using var pool = new Pool<int>(capacity: 1, slotLength: 4);
+        using var pool = new BufferPool<int>(capacity: 1, slotLength: 4);
         pool.Rent(4, out var token);
         Assert.Throws<InvalidOperationException>(() => pool.Rent(1, out _));
         pool.Return(token);
@@ -326,7 +326,7 @@ public class PoolTests
             }
         }
 
-        var pool = new Pool<byte>(capacity: 1, slotLength: 16);
+        var pool = new BufferPool<byte>(capacity: 1, slotLength: 16);
         try
         {
             Assert.Equal(11, Fill(ref pool, 10));
@@ -341,7 +341,7 @@ public class PoolTests
     [Fact]
     public void Rent_And_Return_Make_No_GC_Allocations_After_Warm_Up()
     {
-        using var pool = new Pool<byte>(capacity: 4, slotLength: 64);
+        using var pool = new BufferPool<byte>(capacity: 4, slotLength: 64);
         var warm = pool.Rent(64, out var warmToken);
         warm.Clear();
         pool.Return(warmToken);
@@ -358,7 +358,7 @@ public class PoolTests
         Assert.Equal(0, pool.InUse);
     }
 
-    private static OwnedBuffer<int> NewFrom(Pool<int> pool) => pool.New();
+    private static Buffer<int> NewFrom(BufferPool<int> pool) => pool.New();
 
     private struct Point
     {

@@ -12,7 +12,7 @@ public class NativeMemoryManagerTests
     [Fact]
     public async Task Stream_ReadAsync_Fills_A_Pool_Slot_Through_The_Bridge()
     {
-        using var pool = new NativePool<byte>(capacity: 2, slotLength: 256);
+        using var pool = new NativeBufferPool<byte>(capacity: 2, slotLength: 256);
         using var lease = pool.New();
         using var manager = NativeMemoryManager<byte>.Create();
         manager.Retarget(lease);
@@ -111,7 +111,7 @@ public class NativeMemoryManagerTests
     [Fact]
     public void Reuse_After_Creation_Makes_No_GC_Allocations()
     {
-        using var pool = new NativePool<byte>(capacity: 2, slotLength: 64);
+        using var pool = new NativeBufferPool<byte>(capacity: 2, slotLength: 64);
         using var manager = NativeMemoryManager<byte>.Create();
         using var stream = new MemoryStream(s_data);
         Cycle(pool, manager, stream);
@@ -128,7 +128,7 @@ public class NativeMemoryManagerTests
         Assert.Equal(before, after);
 
         // No asserts in here: xUnit's Assert.Equal allocates.
-        static unsafe int Cycle(NativePool<byte> pool, NativeMemoryManager<byte> manager, MemoryStream stream)
+        static unsafe int Cycle(NativeBufferPool<byte> pool, NativeMemoryManager<byte> manager, MemoryStream stream)
         {
             using var lease = pool.New();
             manager.Retarget(lease);

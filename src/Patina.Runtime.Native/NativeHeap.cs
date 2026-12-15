@@ -19,7 +19,7 @@ namespace Patina.Runtime.Native;
 /// freed on a different thread from the one that allocated it.
 /// </para>
 /// </remarks>
-public readonly unsafe struct NativeHeap : IAllocator
+public readonly unsafe struct NativeHeap : INativeAllocator
 {
     /// <summary>Always true: every block is freed individually.</summary>
     public bool FreesIndividually => true;
@@ -27,7 +27,7 @@ public readonly unsafe struct NativeHeap : IAllocator
     /// <inheritdoc/>
     public void* Allocate(nuint size, nuint alignment)
     {
-        Allocator.ThrowIfNotPowerOfTwo(alignment);
+        NativeAllocator.ThrowIfNotPowerOfTwo(alignment);
         var block = NativeMemory.AlignedAlloc(size == 0 ? 1 : size, alignment);
         NativeMemory.Clear(block, size);
         return block;

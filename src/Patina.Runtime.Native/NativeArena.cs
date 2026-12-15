@@ -12,7 +12,7 @@ namespace Patina.Runtime.Native;
 /// <remarks>
 /// <para>
 /// Allocations are handed out as <c>ref</c> and <see cref="Span{T}"/> borrows into the arena, zeroed and aligned to
-/// 16 bytes (or more, through <see cref="IAllocator"/>). They are not freed one by one.
+/// 16 bytes (or more, through <see cref="INativeAllocator"/>). They are not freed one by one.
 /// </para>
 /// <para>
 /// The hot path is a pointer bump: one capacity check, then the pointer moves, as in Rust's <c>bumpalo</c>. Memory
@@ -26,17 +26,17 @@ namespace Patina.Runtime.Native;
 /// <see cref="Reset"/>. Not thread-safe.
 /// </para>
 /// <para>
-/// As an <see cref="IAllocator"/> it hands out raw blocks at any power-of-two alignment, and
+/// As an <see cref="INativeAllocator"/> it hands out raw blocks at any power-of-two alignment, and
 /// <see cref="Free"/> does nothing: blocks go back at <see cref="Reset"/> or <see cref="Dispose"/>.
 /// </para>
 /// <para>
 /// As an <see cref="IArena"/> it is interchangeable with Patina.Runtime's managed <see cref="Arena"/> in generic Keen#
 /// code: a <c>.ks</c> class allocated from it is an unmanaged struct in native memory, from <see cref="New{T}"/> (through
-/// <see cref="Allocator.NewObject{T, TArena}"/>). It doesn't hand out managed objects (<see cref="NewObject{T}"/> throws).
+/// <see cref="NativeAllocator.NewObject{T, TArena}"/>). It doesn't hand out managed objects (<see cref="NewObject{T}"/> throws).
 /// </para>
 /// </remarks>
 [Owned]
-public unsafe struct NativeArena : IArena, IAllocator, IDisposable
+public unsafe struct NativeArena : IArena, INativeAllocator, IDisposable
 {
     /// <summary>The default size of the first chunk: 64 KiB.</summary>
     public const int DefaultChunkSize = 64 * 1024;
@@ -87,7 +87,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly ref T New<T>()
         where T : unmanaged
-        => ref *(T*)Bump((nuint)sizeof(T), Allocator.AlignOf<T>());
+        => ref *(T*)Bump((nuint)sizeof(T), NativeAllocator.AlignOf<T>());
 
     /// <summary>Allocates <paramref name="count"/> zeroed elements of <typeparamref name="T"/>.</summary>
     public readonly Span<T> NewArray<T>(int count)
@@ -100,7 +100,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
             return default;
         }
 
-        return new Span<T>(Bump(checked((nuint)count * (nuint)sizeof(T)), Allocator.AlignOf<T>()), count);
+        return new Span<T>(Bump(checked((nuint)count * (nuint)sizeof(T)), NativeAllocator.AlignOf<T>()), count);
     }
 
     /// <summary>
@@ -181,7 +181,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
     /// <summary>
     /// The arena's current generation, which every <see cref="Reset"/>, <see cref="Trim"/> and <see cref="Dispose"/> moves
     /// on: what the debug-build check on native classes compares against (<see cref="ArenaGeneration"/>, in a header
-    /// word after each struct; <see cref="Allocator.NewObjectWithGeneration{T, TArena}"/>).
+    /// word after each struct; <see cref="NativeAllocator.NewObjectWithGeneration{T, TArena}"/>).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     public readonly ArenaGeneration Generation
@@ -195,7 +195,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
 
     /// <summary>
     /// Not supported: a native arena holds unmanaged values only, and a <c>.ks</c> class allocated from it is a struct in
-    /// native memory (<see cref="Allocator.NewObject{T, TArena}"/>), not a managed object. Use Patina.Runtime's
+    /// native memory (<see cref="NativeAllocator.NewObject{T, TArena}"/>), not a managed object. Use Patina.Runtime's
     /// <see cref="Arena"/> for managed objects.
     /// </summary>
     /// <exception cref="NotSupportedException">Always.</exception>
@@ -214,7 +214,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly void* Allocate(nuint size, nuint alignment)
     {
-        Allocator.ThrowIfNotPowerOfTwo(alignment);
+        NativeAllocator.ThrowIfNotPowerOfTwo(alignment);
         return Bump(size, alignment);
     }
 
@@ -225,7 +225,7 @@ public unsafe struct NativeArena : IArena, IAllocator, IDisposable
 
     /// <summary>
     /// The hot path: when the current chunk has room and the alignment is the arena's own, bump the pointer and zero
-    /// the block. With a constant size (as from <c>Allocator.New&lt;T&gt;</c>) the JIT folds the size arithmetic and
+    /// the block. With a constant size (as from <c>NativeAllocator.New&lt;T&gt;</c>) the JIT folds the size arithmetic and
     /// unrolls the zeroing.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -39,16 +39,6 @@ public interface IRecyclable<[MoveSafe] TSelf>
     object? Home { get; set; }
 }
 
-/// <summary>
-/// The parameter of the blank constructor behind <see cref="IRecyclable{TSelf}.CreateBlank"/> in the classes the Keen#
-/// compiler lowers: it tells that constructor apart from the class's own, so a blank object is created without running
-/// any constructor of the source. <see cref="RecyclableAttribute"/>'s generated code doesn't need it: it creates blank
-/// objects with <c>RuntimeHelpers.GetUninitializedObject</c>.
-/// </summary>
-public readonly struct RecycleTag
-{
-}
-
 /// <summary>The slot each class gets in an arena's table of object lists: one number per class, process-wide.</summary>
 internal static class ArenaObjectSlot
 {

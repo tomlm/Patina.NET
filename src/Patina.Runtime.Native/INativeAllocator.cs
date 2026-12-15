@@ -2,13 +2,13 @@ namespace Patina.Runtime.Native;
 
 /// <summary>
 /// A source of raw native memory: the one shape every Keen# allocator kind (heap, arena, pool) presents, so
-/// <c>new(x) T()</c> has a single lowering target, <see cref="Allocator.New{T, TAlloc}(ref TAlloc)"/>.
+/// <c>new(x) T()</c> has a single lowering target, <see cref="NativeAllocator.New{T, TAlloc}(ref TAlloc)"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Use it through a constrained generic and pass the allocator by <c>ref</c>
-/// (<c>void M&lt;TAlloc&gt;(ref TAlloc alloc) where TAlloc : IAllocator</c>). For a struct allocator the JIT then
-/// specializes the code: no boxing, no interface dispatch. Converting a struct allocator to <see cref="IAllocator"/>
+/// (<c>void M&lt;TAlloc&gt;(ref TAlloc alloc) where TAlloc : INativeAllocator</c>). For a struct allocator the JIT then
+/// specializes the code: no boxing, no interface dispatch. Converting a struct allocator to <see cref="INativeAllocator"/>
 /// boxes it, which is a GC allocation and, for an owned allocator, a copy that aliases its memory.
 /// </para>
 /// <para>
@@ -16,7 +16,7 @@ namespace Patina.Runtime.Native;
 /// <see cref="Free"/> on that same allocator, at most once.
 /// </para>
 /// </remarks>
-public unsafe interface IAllocator
+public unsafe interface INativeAllocator
 {
     /// <summary>
     /// Whether <see cref="Free"/> gives a block's memory back. False for an allocator that frees everything at once

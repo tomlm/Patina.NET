@@ -15,20 +15,20 @@ public unsafe class ArenaGenerationTests
         var arena = new NativeArena();
         try
         {
-            var node = Allocator.NewObjectWithGeneration<Node, NativeArena>(ref arena);
+            var node = NativeAllocator.NewObjectWithGeneration<Node, NativeArena>(ref arena);
             Assert.Equal(0, (nint)node % sizeof(long));
             Assert.Equal(0L, node->Value);
-            Assert.Equal(arena.Generation, Allocator.GenerationOf(node));
-            Allocator.GenerationOf(node).ThrowIfStale("Node");
+            Assert.Equal(arena.Generation, NativeAllocator.GenerationOf(node));
+            NativeAllocator.GenerationOf(node).ThrowIfStale("Node");
 
             node->Value = 42;
             node->Count = 7;
-            var second = Allocator.NewObjectWithGeneration<Node, NativeArena>(ref arena);
+            var second = NativeAllocator.NewObjectWithGeneration<Node, NativeArena>(ref arena);
             Assert.Equal(42L, node->Value);   // the generation word doesn't overlap the next struct
             Assert.Equal(7, node->Count);
-            Assert.True(Allocator.GenerationOf(second).IsCurrent);
+            Assert.True(NativeAllocator.GenerationOf(second).IsCurrent);
 
-            var before = Allocator.GenerationOf(node);
+            var before = NativeAllocator.GenerationOf(node);
             arena.Reset();
             Assert.False(before.IsCurrent);
             Assert.Throws<StaleArenaObjectException>(() => before.ThrowIfStale("Node"));
@@ -45,7 +45,7 @@ public unsafe class ArenaGenerationTests
         static Node* Make<TArena>(ref TArena arena, long value)
             where TArena : struct, IArena
         {
-            var node = Allocator.NewObject<Node, TArena>(ref arena);
+            var node = NativeAllocator.NewObject<Node, TArena>(ref arena);
             node->Value = value;
             return node;
         }

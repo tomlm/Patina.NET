@@ -33,13 +33,13 @@ public class OwnershipRulesTests
 
             static int Scoped()
             {
-                using var pool = new Pool<int>(capacity: 4, slotLength: 16);
+                using var pool = new BufferPool<int>(capacity: 4, slotLength: 16);
                 using var lease = pool.New();
                 lease.Span.Fill(2);
                 return Sum(lease.Span);
             }
 
-            static int Try(Pool<int> pool)
+            static int Try(BufferPool<int> pool)
             {
                 if (!pool.TryNew(out var lease))
                     return 0;
@@ -48,8 +48,8 @@ public class OwnershipRulesTests
                     return lease.Memory.Length;
             }
 
-            static void HandOff(Pool<int> pool) => Keep(pool.New());
-            static void Keep([Owns] OwnedBuffer<int> lease) => lease.Dispose();
+            static void HandOff(BufferPool<int> pool) => Keep(pool.New());
+            static void Keep([Owns] Buffer<int> lease) => lease.Dispose();
 
             static int FromArena()
             {
@@ -76,13 +76,13 @@ public class OwnershipRulesTests
 
             static int Scoped()
             {
-                using var pool = new NativePool<int>(capacity: 4, slotLength: 16);
+                using var pool = new NativeBufferPool<int>(capacity: 4, slotLength: 16);
                 using var lease = pool.New();
                 lease.Span.Fill(2);
                 return Sum(lease.Span);
             }
 
-            static int Try(NativePool<int> pool)
+            static int Try(NativeBufferPool<int> pool)
             {
                 if (!pool.TryNew(out var lease))
                     return 0;
@@ -91,7 +91,7 @@ public class OwnershipRulesTests
                     return lease.Length;
             }
 
-            static void HandOff(NativePool<int> pool) => Keep(pool.New());
+            static void HandOff(NativeBufferPool<int> pool) => Keep(pool.New());
             static void Keep([Owns] NativeBuffer<int> lease) => lease.Dispose();
 
             static int FromArena()
@@ -110,12 +110,12 @@ public class OwnershipRulesTests
     public async Task Allocating_Through_IAllocator_Is_Quiet()
     {
         var diagnostics = await AnalyzeAsync("""
-            static unsafe long Churn<TAlloc>(ref TAlloc allocator) where TAlloc : IAllocator
+            static unsafe long Churn<TAlloc>(ref TAlloc allocator) where TAlloc : INativeAllocator
             {
-                long* value = Allocator.New<long, TAlloc>(ref allocator);
+                long* value = NativeAllocator.New<long, TAlloc>(ref allocator);
                 *value = 5;
                 var result = *value;
-                Allocator.Drop(ref allocator, value);
+                NativeAllocator.Free(ref allocator, value);
                 return result;
             }
 
@@ -123,7 +123,7 @@ public class OwnershipRulesTests
             {
                 var heap = new NativeHeap();
                 var arena = new NativeArena();
-                var pool = new NativePool<long>(capacity: 2);
+                var pool = new NativeBufferPool<long>(capacity: 2);
                 try
                 {
                     return Churn(ref heap) + Churn(ref arena) + Churn(ref pool);
@@ -141,17 +141,17 @@ public class OwnershipRulesTests
 
     [Theory]
     [InlineData("PAT001", """
-        static void Leak(Pool<int> pool)
+        static void Leak(BufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Span.Fill(1);
         }
         """)]
     [InlineData("PAT008", """
-        static int Discarded(Pool<int> pool) => pool.New().Length;
+        static int Discarded(BufferPool<int> pool) => pool.New().Length;
         """)]
     [InlineData("PAT002", """
-        static void UseAfterReturn(Pool<int> pool)
+        static void UseAfterReturn(BufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -159,7 +159,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT004", """
-        static void ReturnedTwice(Pool<int> pool)
+        static void ReturnedTwice(BufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -167,7 +167,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT010", """
-        static void Copied(Pool<int> pool)
+        static void Copied(BufferPool<int> pool)
         {
             using var lease = pool.New();
             var copy = lease;
@@ -176,7 +176,7 @@ public class OwnershipRulesTests
     [InlineData("PAT001", """
         static void PoolLeak()
         {
-            var pool = new Pool<int>(4);
+            var pool = new BufferPool<int>(4);
             pool.New().Dispose();
         }
         """)]
@@ -187,20 +187,20 @@ public class OwnershipRulesTests
             arena.New<long>() = 1;
         }
         """)]
-    // A lease outlives its pool: Pool<T>.New() is [return: AllocatedFrom].
+    // A lease outlives its pool: BufferPool<T>.New() is [return: AllocatedFrom].
     [InlineData("PAT025", """
         static void PoolFirst()
         {
-            var pool = new Pool<int>(4);
+            var pool = new BufferPool<int>(4);
             var lease = pool.New();
             pool.Dispose();
             lease.Dispose();
         }
         """)]
     [InlineData("PAT025", """
-        static OwnedBuffer<int> Escapes()
+        static Buffer<int> Escapes()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new BufferPool<int>(4);
             return pool.New();
         }
         """)]
@@ -232,17 +232,17 @@ public class OwnershipRulesTests
 
     [Theory]
     [InlineData("PAT001", """
-        static void Leak(NativePool<int> pool)
+        static void Leak(NativeBufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Span.Fill(1);
         }
         """)]
     [InlineData("PAT008", """
-        static int Discarded(NativePool<int> pool) => pool.New().Length;
+        static int Discarded(NativeBufferPool<int> pool) => pool.New().Length;
         """)]
     [InlineData("PAT002", """
-        static void UseAfterReturn(NativePool<int> pool)
+        static void UseAfterReturn(NativeBufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -250,7 +250,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT004", """
-        static void ReturnedTwice(NativePool<int> pool)
+        static void ReturnedTwice(NativeBufferPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -258,7 +258,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT010", """
-        static void Copied(NativePool<int> pool)
+        static void Copied(NativeBufferPool<int> pool)
         {
             using var lease = pool.New();
             var copy = lease;
@@ -267,7 +267,7 @@ public class OwnershipRulesTests
     [InlineData("PAT001", """
         static void PoolLeak()
         {
-            var pool = new NativePool<int>(4);
+            var pool = new NativeBufferPool<int>(4);
             pool.New().Dispose();
         }
         """)]
@@ -278,11 +278,11 @@ public class OwnershipRulesTests
             arena.New<long>() = 1;
         }
         """)]
-    // A lease outlives its pool: Pool<T>.New() is [return: AllocatedFrom].
+    // A lease outlives its pool: BufferPool<T>.New() is [return: AllocatedFrom].
     [InlineData("PAT025", """
         static void PoolFirst()
         {
-            var pool = new NativePool<int>(4);
+            var pool = new NativeBufferPool<int>(4);
             var lease = pool.New();
             pool.Dispose();
             lease.Dispose();
@@ -291,7 +291,7 @@ public class OwnershipRulesTests
     [InlineData("PAT025", """
         static NativeBuffer<int> Escapes()
         {
-            using var pool = new NativePool<int>(4);
+            using var pool = new NativeBufferPool<int>(4);
             return pool.New();
         }
         """)]
@@ -338,8 +338,8 @@ public class OwnershipRulesTests
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "netstandard.dll")
-            .Append(typeof(Pool<>).Assembly.Location)
-            .Append(typeof(NativePool<>).Assembly.Location)
+            .Append(typeof(BufferPool<>).Assembly.Location)
+            .Append(typeof(NativeBufferPool<>).Assembly.Location)
             .Append(typeof(OwnedAttribute).Assembly.Location)
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
 

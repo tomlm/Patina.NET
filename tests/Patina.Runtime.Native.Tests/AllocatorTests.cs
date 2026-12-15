@@ -42,31 +42,31 @@ public unsafe class AllocatorTests
     {
         Assert.Throws<ArgumentException>(() => { var heap = new NativeHeap(); heap.Allocate(8, (nuint)alignment); });
         Assert.Throws<ArgumentException>(() => { using var arena = new NativeArena(); arena.Allocate(8, (nuint)alignment); });
-        Assert.Throws<ArgumentException>(() => { using var pool = new NativePool<long>(1); pool.Allocate(8, (nuint)alignment); });
+        Assert.Throws<ArgumentException>(() => { using var pool = new NativeBufferPool<long>(1); pool.Allocate(8, (nuint)alignment); });
     }
 
     [Fact]
     public void AlignOf_Matches_The_Runtime_Layout()
     {
-        Assert.Equal(1u, Allocator.AlignOf<byte>());
-        Assert.Equal(2u, Allocator.AlignOf<short>());
-        Assert.Equal(4u, Allocator.AlignOf<int>());
-        Assert.Equal(8u, Allocator.AlignOf<long>());
-        Assert.Equal(4u, Allocator.AlignOf<Point>());
-        Assert.Equal((nuint)sizeof(nint), Allocator.AlignOf<Mixed>());
+        Assert.Equal(1u, NativeAllocator.AlignOf<byte>());
+        Assert.Equal(2u, NativeAllocator.AlignOf<short>());
+        Assert.Equal(4u, NativeAllocator.AlignOf<int>());
+        Assert.Equal(8u, NativeAllocator.AlignOf<long>());
+        Assert.Equal(4u, NativeAllocator.AlignOf<Point>());
+        Assert.Equal((nuint)sizeof(nint), NativeAllocator.AlignOf<Mixed>());
     }
 
     [Fact]
     public void New_And_Drop_Through_NativeHeap()
     {
         var heap = new NativeHeap();
-        var p = Allocator.New<Point, NativeHeap>(ref heap);
+        var p = NativeAllocator.New<Point, NativeHeap>(ref heap);
         Assert.Equal(default, *p);
         p->X = 3;
         p->Y = 4;
         Assert.Equal(7, p->X + p->Y);
-        Allocator.Drop(ref heap, p);
-        Allocator.Drop(ref heap, (Point*)null);
+        NativeAllocator.Free(ref heap, p);
+        NativeAllocator.Free(ref heap, (Point*)null);
     }
 
     [Fact]
@@ -88,9 +88,9 @@ public unsafe class AllocatorTests
             arena.Free(a); // a no-op: nothing is given back until Reset
             Assert.Equal(allocated, arena.Allocated);
 
-            var x = Allocator.New<long, NativeArena>(ref arena);
+            var x = NativeAllocator.New<long, NativeArena>(ref arena);
             *x = 42;
-            Allocator.Drop(ref arena, x);
+            NativeAllocator.Free(ref arena, x);
             Assert.Equal(42, *x); // still arena memory until Reset
 
             arena.Reset();
@@ -133,7 +133,7 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Through_The_Interface_Hands_Out_Whole_Zeroed_Slots()
     {
-        var pool = new NativePool<int>(capacity: 2, slotLength: 5);
+        var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 5);
         try
         {
             Assert.True(pool.FreesIndividually);
@@ -145,11 +145,11 @@ public unsafe class AllocatorTests
             pool.Free(a);
             Assert.Equal(0, pool.InUse);
 
-            var p = Allocator.New<Point, NativePool<int>>(ref pool);
+            var p = NativeAllocator.New<Point, NativeBufferPool<int>>(ref pool);
             Assert.True((byte*)p == a); // the same slot, zeroed again
             Assert.Equal(default, *p);
             Assert.All(new Span<byte>(p, 32).ToArray(), v => Assert.Equal(0, v));
-            Allocator.Drop(ref pool, p);
+            NativeAllocator.Free(ref pool, p);
             Assert.Equal(0, pool.InUse);
         }
         finally
@@ -161,7 +161,7 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Rejects_Requests_That_Do_Not_Fit_A_Slot()
     {
-        using var pool = new NativePool<int>(capacity: 2, slotLength: 4);
+        using var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 4);
         Assert.Throws<ArgumentException>(() => pool.Allocate(17, 16));
         Assert.Throws<ArgumentException>(() => pool.Allocate(16, 32));
         Assert.Equal(0, pool.InUse);
@@ -170,7 +170,7 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Free_Checks_The_Block_And_Catches_Double_Free()
     {
-        using var pool = new NativePool<long>(capacity: 2, slotLength: 2);
+        using var pool = new NativeBufferPool<long>(capacity: 2, slotLength: 2);
         var a = (byte*)pool.Allocate(16, 8);
         Assert.Throws<ArgumentException>(() => pool.Free(a + 8));
         Assert.Throws<ArgumentException>(() => { long local = 0; pool.Free(&local); });
@@ -182,7 +182,7 @@ public unsafe class AllocatorTests
     [Fact]
     public void Pool_Raw_Blocks_And_Leases_Share_Slots()
     {
-        using var pool = new NativePool<int>(capacity: 2);
+        using var pool = new NativeBufferPool<int>(capacity: 2);
         var block = pool.Allocate(4, 4);
         using var lease = pool.New();
         Assert.Equal(2, pool.InUse);
@@ -197,7 +197,7 @@ public unsafe class AllocatorTests
     {
         var heap = new NativeHeap();
         var arena = new NativeArena(chunkSize: 4096);
-        var pool = new NativePool<Point>(capacity: 4);
+        var pool = new NativeBufferPool<Point>(capacity: 4);
         try
         {
             Cycle(ref heap, ref arena, ref pool);
@@ -216,7 +216,7 @@ public unsafe class AllocatorTests
             arena.Dispose();
         }
 
-        static void Cycle(ref NativeHeap heap, ref NativeArena arena, ref NativePool<Point> pool)
+        static void Cycle(ref NativeHeap heap, ref NativeArena arena, ref NativeBufferPool<Point> pool)
         {
             Churn(ref heap);
             Churn(ref arena);
@@ -227,18 +227,18 @@ public unsafe class AllocatorTests
 
     // What the compiler emits for code generic over its allocator: specialized per struct, no boxing.
     private static void Churn<TAlloc>(ref TAlloc allocator)
-        where TAlloc : IAllocator
+        where TAlloc : INativeAllocator
     {
-        var p = Allocator.New<Point, TAlloc>(ref allocator);
+        var p = NativeAllocator.New<Point, TAlloc>(ref allocator);
         p->X = 1;
-        var q = Allocator.New<Point, TAlloc>(ref allocator);
+        var q = NativeAllocator.New<Point, TAlloc>(ref allocator);
         q->Y = p->X;
-        Allocator.Drop(ref allocator, q);
-        Allocator.Drop(ref allocator, p);
+        NativeAllocator.Free(ref allocator, q);
+        NativeAllocator.Free(ref allocator, p);
     }
 
     private static void* UseAllocator<TAlloc>(ref TAlloc allocator, nuint size, nuint alignment)
-        where TAlloc : IAllocator
+        where TAlloc : INativeAllocator
         => allocator.Allocate(size, alignment);
 
     private struct Point

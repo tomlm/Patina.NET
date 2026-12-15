@@ -55,8 +55,8 @@ public interface IArena
 }
 
 /// <summary>
-/// A pool of buffers, each returned on its own: Patina.Runtime's <see cref="Pool{T}"/> (managed) and Patina.Runtime.Native's
-/// <c>NativePool&lt;T&gt;</c>. Keen#'s <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to <see cref="Rent"/>, and the
+/// A pool of buffers, each returned on its own: Patina.Runtime's <see cref="BufferPool{T}"/> (managed) and Patina.Runtime.Native's
+/// <c>NativeBufferPool&lt;T&gt;</c>. Keen#'s <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to <see cref="Rent"/>, and the
 /// compiler writes the <see cref="Return"/> at the end of the block, on every path out of it.
 /// </summary>
 /// <remarks>
@@ -80,20 +80,20 @@ public interface IBufferPool<T>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="InvalidOperationException">Every buffer is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    Span<T> Rent(int length, out PoolToken token);
+    Span<T> Rent(int length, out BufferPoolToken token);
 
     /// <summary>Gives back a buffer from <see cref="Rent"/>. The default token is ignored.</summary>
     /// <exception cref="InvalidOperationException">The buffer was already returned.</exception>
-    void Return(PoolToken token);
+    void Return(BufferPoolToken token);
 }
 
 /// <summary>
 /// What <see cref="IBufferPool{T}.Rent"/> hands out beside the span: which buffer to return. A copy returning the same
 /// buffer again throws, as a lease's does.
 /// </summary>
-public readonly struct PoolToken
+public readonly struct BufferPoolToken
 {
-    internal PoolToken(int slot, int generation)
+    internal BufferPoolToken(int slot, int generation)
     {
         Slot = slot + 1;
         Generation = generation;

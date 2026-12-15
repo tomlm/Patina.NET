@@ -9,7 +9,7 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// A bounded pool of fixed-length <typeparamref name="T"/> buffers, backed by .NET's <see cref="ArrayPool{T}"/>.
-/// <see cref="New()"/> hands out a buffer (a slot) as an <see cref="OwnedBuffer{T}"/>, a lease that returns it when disposed.
+/// <see cref="New()"/> hands out a buffer (a slot) as a <see cref="Buffer{T}"/>, a lease that returns it when disposed.
 /// After warm-up, taking and returning leases makes no GC allocations. It is Keen#'s managed default backing.
 /// </summary>
 /// <remarks>
@@ -33,20 +33,20 @@ namespace Patina.Runtime;
 /// Not thread-safe: create and dispose leases on one thread, or synchronize around the pool.
 /// </para>
 /// <para>
-/// Unlike Patina.Runtime.Native's <c>NativePool&lt;T&gt;</c>, <typeparamref name="T"/> may be any type, and a lease's
-/// <see cref="OwnedBuffer{T}.Memory"/> works with <see cref="Memory{T}"/>-based APIs directly. The arrays live on the GC heap.
+/// Unlike Patina.Runtime.Native's <c>NativeBufferPool&lt;T&gt;</c>, <typeparamref name="T"/> may be any type, and a lease's
+/// <see cref="Buffer{T}.Memory"/> works with <see cref="Memory{T}"/>-based APIs directly. The arrays live on the GC heap.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The element type of a buffer.</typeparam>
 [Owned]
-public struct Pool<T> : IBufferPool<T>, IDisposable
+public struct BufferPool<T> : IBufferPool<T>, IDisposable
 {
     private PoolState<T>? _state;
 
     /// <summary>Creates a pool of up to <paramref name="capacity"/> buffers, each <paramref name="slotLength"/> elements long.</summary>
     /// <param name="capacity">The most leases that can be out at once.</param>
     /// <param name="slotLength">The elements in each buffer: 1 for one value, or a buffer size such as 4096.</param>
-    public Pool(int capacity, int slotLength = 1)
+    public BufferPool(int capacity, int slotLength = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slotLength);
@@ -68,12 +68,12 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     /// <summary>The leases that can still be taken.</summary>
     public readonly int Available => IsAllocated ? _state!.FreeCount : 0;
 
-    /// <summary>Takes a buffer, zeroed, as a lease. Throws when <see cref="Capacity"/> leases are out; use <see cref="TryNew(out OwnedBuffer{T})"/> to handle that.</summary>
+    /// <summary>Takes a buffer, zeroed, as a lease. Throws when <see cref="Capacity"/> leases are out; use <see cref="TryNew(out Buffer{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every lease is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     // AllocatedFrom: the lease is owned, and Patina reports it outliving this pool (PAT025).
     [return: AllocatedFrom]
-    public readonly OwnedBuffer<T> New()
+    public readonly Buffer<T> New()
     {
         if (!TryNew(out var lease))
         {
@@ -93,7 +93,7 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     /// <exception cref="InvalidOperationException">Every lease is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [return: AllocatedFrom]
-    public readonly OwnedBuffer<T> New(int length)
+    public readonly Buffer<T> New(int length)
     {
         if (!TryNew(length, out var lease))
         {
@@ -105,7 +105,7 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
 
     /// <summary>Takes a buffer, zeroed, as a lease, or returns false when <see cref="Capacity"/> leases are out.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew([OwnsWhen(true)] out OwnedBuffer<T> lease)
+    public readonly bool TryNew([OwnsWhen(true)] out Buffer<T> lease)
     {
         var state = _state;
         if (state is null || state.Disposed)
@@ -122,7 +122,7 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew(int length, [OwnsWhen(true)] out OwnedBuffer<T> lease)
+    public readonly bool TryNew(int length, [OwnsWhen(true)] out Buffer<T> lease)
     {
         var state = _state;
         if (state is null || state.Disposed)
@@ -146,7 +146,7 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="InvalidOperationException">Every buffer is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly Span<T> Rent(int length, out PoolToken token)
+    public readonly Span<T> Rent(int length, out BufferPoolToken token)
     {
         var state = _state;
         if (state is null || state.Disposed)
@@ -172,7 +172,7 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     /// of the token) throws. A buffer returned after the pool is disposed is dropped rather than pooled.
     /// </summary>
     /// <exception cref="InvalidOperationException">The buffer was already returned.</exception>
-    public readonly void Return(PoolToken token)
+    public readonly void Return(BufferPoolToken token)
     {
         if (token.IsAllocated && _state is { } state)
         {
@@ -203,21 +203,21 @@ public struct Pool<T> : IBufferPool<T>, IDisposable
     }
 
     [DoesNotReturn]
-    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(Pool<T>));
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(BufferPool<T>));
 
     // Panics: formatting the message allocates, which is fine on the way out.
     [DoesNotReturn]
     private static void ThrowExhausted(int capacity)
-        => throw new InvalidOperationException($"All {capacity} leases of the Pool<{typeof(T).Name}> are in use.");
+        => throw new InvalidOperationException($"All {capacity} leases of the BufferPool<{typeof(T).Name}> are in use.");
 
     [DoesNotReturn]
     private static void ThrowLengthOutOfRange(int length, int slotLength)
         => throw new ArgumentOutOfRangeException(
-            nameof(length), length, $"A Pool<{typeof(T).Name}> hands out buffers of up to {slotLength} elements.");
+            nameof(length), length, $"A BufferPool<{typeof(T).Name}> hands out buffers of up to {slotLength} elements.");
 
     private static void ThrowLeasesOutstanding(int outstanding)
         => throw new InvalidOperationException(
-            $"A Pool<{typeof(T).Name}> was disposed with {outstanding} lease(s) still out. Return every lease before disposing its pool.");
+            $"A BufferPool<{typeof(T).Name}> was disposed with {outstanding} lease(s) still out. Return every lease before disposing its pool.");
 }
 
 /// <summary>
@@ -258,7 +258,7 @@ internal sealed class PoolState<T>
 
     public bool Disposed { get; set; }
 
-    public bool TryTake(int length, [OwnsWhen(true)] out OwnedBuffer<T> lease)
+    public bool TryTake(int length, [OwnsWhen(true)] out Buffer<T> lease)
     {
         if (FreeCount == 0)
         {
@@ -269,12 +269,12 @@ internal sealed class PoolState<T>
         var slot = _freeStack[--FreeCount];
         var array = _arrays.Rent(SlotLength);
         Array.Clear(array, 0, length);
-        lease = new OwnedBuffer<T>(this, array, length, slot, _generations[slot]);
+        lease = new Buffer<T>(this, array, length, slot, _generations[slot]);
         return true;
     }
 
-    /// <summary>Takes a slot and its array for <see cref="Pool{T}.Rent"/>: the array stays here until the token comes back.</summary>
-    public bool TryRent(int length, out Span<T> span, out PoolToken token)
+    /// <summary>Takes a slot and its array for <see cref="BufferPool{T}.Rent"/>: the array stays here until the token comes back.</summary>
+    public bool TryRent(int length, out Span<T> span, out BufferPoolToken token)
     {
         if (FreeCount == 0)
         {
@@ -288,12 +288,12 @@ internal sealed class PoolState<T>
         Array.Clear(array, 0, length);
         span = new Span<T>(array, 0, length);
         _rented[slot] = Own.Escape(array);   // held until the token comes back; Return(token) gives it to the ArrayPool
-        token = new PoolToken(slot, _generations[slot]);
+        token = new BufferPoolToken(slot, _generations[slot]);
         return true;
     }
 
     /// <summary>Returns the array a token's slot holds.</summary>
-    public void Return(PoolToken token)
+    public void Return(BufferPoolToken token)
     {
         var slot = token.Slot - 1;
         if ((uint)slot >= (uint)_rented.Length || _rented[slot] is not { } array || _generations[slot] != token.Generation)
@@ -333,5 +333,5 @@ internal sealed class PoolState<T>
     [DoesNotReturn]
     private static void ThrowDoubleReturn()
         => throw new InvalidOperationException(
-            "A pooled buffer was returned twice. A copy of an OwnedBuffer was disposed after the original (see Patina rule PAT010).");
+            "A pooled buffer was returned twice. A copy of a Buffer was disposed after the original (see Patina rule PAT010).");
 }

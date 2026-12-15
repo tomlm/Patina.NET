@@ -33,7 +33,7 @@ as an analyzer, and Patina.Runtime provides allocation types built around it:
 
 | Concept | In Patina.Runtime |
 | --- | --- |
-| **Own** | The buffer variable: `using var buffer = OwnedBuffer<byte>.Rent(n);`. It is responsible for returning the rental. |
+| **Own** | The buffer variable: `using var buffer = Buffer<byte>.Rent(n);`. It is responsible for returning the rental. |
 | **Borrow** | `buffer.Span`, `buffer.Memory`, or passing the buffer to an ordinary parameter. Valid only while the owner is alive. |
 | **Move** | Passing it to an `[Owns]` parameter, `return`, `Own.Move`, `Own.Take`, `Own.Replace`. The old variable is dead afterwards. |
 | **Release** | `Dispose`, usually through `using`. Exactly once, on every path. |
@@ -56,10 +56,10 @@ common ways to get pooled memory wrong are caught before they ship.
 | Type              | What it is                                                   |
 | ----------------- | ------------------------------------------------------------ |
 | `ValueBuffer<T>`  | A `ref struct` of exactly `Length` elements. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`. `Span` cannot be returned or stored: the compiler refuses. |
-| `OwnedBuffer<T>`  | An owned buffer of exactly `Length` zeroed elements that reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`) and gives its memory back on `Dispose`, wherever it came from: `OwnedBuffer<T>.Rent(n)` (an `ArrayPool<T>.Shared` rental), `pool.New(n)` (a slot of a `Pool<T>`), or `OwnedBuffer<T>.Allocate(n)` (a plain GC array). `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. |
+| `Buffer<T>`       | An owned buffer of exactly `Length` zeroed elements that reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`) and gives its memory back on `Dispose`, wherever it came from: `Buffer<T>.Rent(n)` (an `ArrayPool<T>.Shared` rental), `pool.New(n)` (a slot of a `BufferPool<T>`), or `Buffer<T>.Allocate(n)` (a plain GC array). `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. |
 | `PooledList<T>`   | A growable list over pooled arrays. Growing rents a larger array and returns the old one. Supports collection expressions. |
 
-`ValueBuffer<T>`, `OwnedBuffer<T>.Rent` and `PooledList<T>` take `clearOnReturn: true` to clear elements before they
+`ValueBuffer<T>`, `Buffer<T>.Rent` and `PooledList<T>` take `clearOnReturn: true` to clear elements before they
 go back to the pool (for secrets); rentals of types with references are always cleared, so the pool doesn't keep
 objects alive.
 
@@ -67,13 +67,13 @@ objects alive.
 
 | Type                | What it is                                                   |
 | ------------------- | ------------------------------------------------------------ |
-| `Pool<T>`           | A bounded pool of fixed-length buffers over a private `ArrayPool<T>`: `pool.New()` / `pool.New(n)` hand out `OwnedBuffer<T>` leases. After warm-up, taking and returning makes no GC allocations, and a copy returning a buffer twice always throws. |
+| `BufferPool<T>`     | A bounded pool of fixed-length buffers over a private `ArrayPool<T>`: `pool.New()` / `pool.New(n)` hand out `Buffer<T>` leases. After warm-up, taking and returning makes no GC allocations, and a copy returning a buffer twice always throws. |
 | `InstancePool<T>`   | A pool of objects of one class (`[Recyclable]`, or `IRecyclable<T>` by hand), each individually owned and returned when its owner drops it: `pool.New(args)` runs the constructor. `InstancePool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `Arena`             | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class, `NewObject<T>()` underneath), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
-| `DisposingArray<T>` | An owned array of owned values: an `OwnedBuffer<T>` that disposes its elements, in order, before giving its memory back. |
+| `DisposingArray<T>` | An owned array of owned values: a `Buffer<T>` that disposes its elements, in order, before giving its memory back. |
 
-Generic code can take any backing through the allocator interfaces, `IArena`, `IBufferPool<T>` (with `PoolToken`) and
-`IInstancePool<T>`, which Patina.Runtime.Native's `NativeArena` and `NativePool<T>` implement too:
+Generic code can take any backing through the allocator interfaces, `IArena`, `IBufferPool<T>` (with `BufferPoolToken`) and
+`IInstancePool<T>`, which Patina.Runtime.Native's `NativeArena` and `NativeBufferPool<T>` implement too:
 `void M<TArena>(ref TArena arena) where TArena : struct, IArena` is specialized per arena type, with no boxing.
 `ArenaGeneration` is the debug-build check that an arena object isn't used after its arena was reset
 (`StaleArenaObjectException`).
@@ -126,17 +126,17 @@ With [Patina.NET](https://www.nuget.org/packages/Patina.NET), these are ordinary
 as any disposable:
 
 ```csharp
-var buffer = OwnedBuffer<byte>.Rent(n);      // PAT001: may leak (no using, no Dispose)
+var buffer = Buffer<byte>.Rent(n);      // PAT001: may leak (no using, no Dispose)
 
 buffer.Dispose();
 buffer.Span[0] = 1;                           // PAT002: used after it was released
 
 var copy = buffer;                            // PAT010: both copies would return the same array
 
-using var b = OwnedBuffer<byte>.Rent(n);
+using var b = Buffer<byte>.Rent(n);
 return b.Memory;                              // PAT021: the Memory outlives its buffer
 
-using var pool = new Pool<byte>(capacity: 8, slotLength: 4096);
+using var pool = new BufferPool<byte>(capacity: 8, slotLength: 4096);
 return pool.New();                            // PAT025: the buffer outlives its pool
 
 using var arena = new Arena();
@@ -155,9 +155,9 @@ Grow(ids);                                    // PAT024 (Info): the callee can g
 - **Hand it to a callee that keeps it:** declare it without `using` and pass it to an `[Owns]` parameter:
 
   ```csharp
-  var chunk = OwnedBuffer<byte>.Rent(size);
+  var chunk = Buffer<byte>.Rent(size);
   Fill(chunk.Span);
-  Consume(chunk);                             // void Consume([Owns] OwnedBuffer<byte> chunk)
+  Consume(chunk);                             // void Consume([Owns] Buffer<byte> chunk)
   ```
 
 - **Store it in a field:** an `[Owns]` field of an `[Owned(AutoDispose = true)]` type; `Own.Take(ref _field)` moves it
@@ -171,7 +171,7 @@ Grow(ids);                                    // PAT024 (Info): the callee can g
 
 In Debug builds, memory going back to a pool or an arena is poisoned (unmanaged elements are filled with `0xDD`,
 references are cleared), returning an array to the shared pool twice throws `InvalidOperationException`, and so does
-disposing a `Pool<T>` (or a native pool) with buffers still out. Set `<PatinaRuntimeDebugGuards>` to `true` or `false`
+disposing a `BufferPool<T>` (or a native pool) with buffers still out. Set `<PatinaRuntimeDebugGuards>` to `true` or `false`
 to override; the switch is the `Patina.Runtime.DebugGuards` AppContext switch, and it covers Patina.Runtime.Native too.
 Outside Debug the guards are off, the JIT folds the check away, and trimming removes the code.
 
@@ -221,7 +221,7 @@ var hash = SHA256.HashData(buffer);
 
 ```csharp
 // Patina.Runtime: Span, Memory and Length are exactly what you asked for
-using var buffer = OwnedBuffer<byte>.Rent(100);
+using var buffer = Buffer<byte>.Rent(100);
 FillHeader(buffer.Span);
 var hash = SHA256.HashData(buffer.Span);
 ```
@@ -242,7 +242,7 @@ await SendAsync(payload);
 
 ```csharp
 // Patina.Runtime + Patina
-var buffer = OwnedBuffer<byte>.Rent(size);
+var buffer = Buffer<byte>.Rent(size);
 Memory<byte> payload = buffer.Memory[..Read(buffer.Span)];
 buffer.Dispose();
 await SendAsync(payload);                       // PAT002: 'payload' points into 'buffer', which was released
@@ -310,14 +310,14 @@ using var names = new PooledList<string>();                       // references 
 ### 7. `await` and fields
 
 `stackalloc` and `Span` can't cross an `await`, and a rented array stored in a field needs disposal plumbing. A
-`OwnedBuffer<T>` crosses `await` through `Memory`, and as an `[Owns]` field of an `[Owned(AutoDispose = true)]` type
+`Buffer<T>` crosses `await` through `Memory`, and as an `[Owns]` field of an `[Owned(AutoDispose = true)]` type
 it is returned by a generated `Dispose`:
 
 ```csharp
 [Owned(AutoDispose = true)]
 sealed partial class FrameReader
 {
-    [Owns] private OwnedBuffer<byte> _frame = OwnedBuffer<byte>.Rent(64 * 1024);    // returned when the reader is disposed
+    [Owns] private Buffer<byte> _frame = Buffer<byte>.Rent(64 * 1024);    // returned when the reader is disposed
 
     public async ValueTask<int> ReadAsync(Stream stream) => await stream.ReadAsync(_frame.Memory);
 }
