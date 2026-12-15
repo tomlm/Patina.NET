@@ -23,12 +23,12 @@ partial struct Frame
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
-    [return: global::Patina.Moved]
-    public Frame Move()
+    [return: global::Patina.Given]
+    public Frame Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     partial void OnDisposing();

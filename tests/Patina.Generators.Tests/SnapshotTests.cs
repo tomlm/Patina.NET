@@ -107,8 +107,8 @@ public class SnapshotTests
             [Owns] Stream? _body;
             public Custom([Owns] Stream body) { _body = body; }
 
-            [return: Moved]
-            public Custom Move() => Own.Take(ref this);
+            [return: Given]
+            public Custom Give() => Own.Take(ref this);
         }
         """));
 

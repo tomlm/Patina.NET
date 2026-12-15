@@ -186,17 +186,17 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     }
 
     /// <summary>
-    /// Moves this NativeArrayPool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// Gives this NativeArrayPool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public NativeArrayPool<T> Move()
+    [return: Given]
+    public NativeArrayPool<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>
@@ -253,10 +253,10 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 
 /// <summary>
 /// An array in a slot of a <see cref="NativeArrayPool{T}"/>, from <see cref="NativeArrayPool{T}.New(int)"/>. It remembers
-/// its pool, so disposing it returns the slot wherever it has been moved to. Returning a slot twice throws.
+/// its pool, so disposing it returns the slot wherever it has been given. Returning a slot twice throws.
 /// </summary>
 /// <remarks>
-/// An owned value: dispose it exactly once, and move it with <c>Own.Move</c> rather than copying it.
+/// An owned value: dispose it exactly once, and give it with <c>Own.Give</c> rather than copying it.
 /// It must not outlive its pool.
 /// </remarks>
 /// <typeparam name="T">The element type of the slot.</typeparam>
@@ -308,17 +308,17 @@ public unsafe struct NativeArray<T> : IDisposable
     public readonly ref T this[int index] => ref Span[index];
 
     /// <summary>
-    /// Moves this NativeArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// Gives this NativeArray away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public NativeArray<T> Move()
+    [return: Given]
+    public NativeArray<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>Returns the slot to its pool. Safe to call twice on the same array; a copy returning it again throws.</summary>

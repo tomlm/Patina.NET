@@ -114,15 +114,15 @@ public unsafe struct NativeObjectPool<T> : IDisposable
     }
 
     /// <summary>
-    /// Moves this pool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does nothing.
+    /// Gives this pool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does nothing.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public NativeObjectPool<T> Move()
+    [return: Given]
+    public NativeObjectPool<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>

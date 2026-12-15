@@ -89,17 +89,17 @@ public ref struct TempArray<T>
     public readonly ref T this[int index] => ref Span[index];
 
     /// <summary>
-    /// Moves this TempArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// Gives this TempArray away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public TempArray<T> Move()
+    [return: Given]
+    public TempArray<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>Returns the rental, if there is one, and empties the array.</summary>

@@ -19,7 +19,7 @@ namespace Patina.Runtime;
 /// </para>
 /// <para>
 /// <b>Not an arena.</b> An arena frees everything at once and its objects can't leave it. A pool object is an ordinary
-/// owned value: it moves (into a queue, to another method, to another thread), and returns on its own when it is
+/// owned value: it can be given away (into a queue, to another method, to another thread), and returns on its own when it is
 /// disposed, wherever that is. Its <c>[Owns]</c> members are released first.
 /// </para>
 /// <para>
@@ -140,17 +140,17 @@ public struct ObjectPool<[MoveSafe] T> : IDisposable
     }
 
     /// <summary>
-    /// Moves this ObjectPool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// Gives this ObjectPool away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public ObjectPool<T> Move()
+    [return: Given]
+    public ObjectPool<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>

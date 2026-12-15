@@ -162,7 +162,7 @@ internal static class DisposeModelBuilder
             var model = BuildMember(member, type, compilation, disposable, asyncDisposable, nativeMemory, arrayPool, problems);
             if (model is not null)
             {
-                // A struct's Dispose clears what it can, so a second Dispose (a copy, a 'using' after a move) finds it empty.
+                // A struct's Dispose clears what it can, so a second Dispose (a copy, a 'using' after a give) finds it empty.
                 var writable = member switch
                 {
                     IFieldSymbol field => !field.IsReadOnly && !field.IsConst,
@@ -235,10 +235,10 @@ internal static class DisposeModelBuilder
             ReturnToPool: isRecyclable && !(type.BaseType is { } recyclableBase && RecyclableModelBuilder.IsRecyclable(recyclableBase) && IsGenerationTarget(recyclableBase))
                 ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                 : null,
-            // A mutable struct with a generated Dispose: a clearing x.Move() ([return: Moved]) too, unless it declares a
-            // parameterless Move itself.
-            GenerateMove: isStruct && generateDispose && !type.IsReadOnly
-                          && !type.GetMembers("Move").Any(m => m is IMethodSymbol { Parameters.Length: 0 } && !IsPatinaGenerated(m)));
+            // A mutable struct with a generated Dispose: a clearing x.Give() ([return: Given]) too, unless it declares a
+            // parameterless Give itself.
+            GenerateGive: isStruct && generateDispose && !type.IsReadOnly
+                          && !type.GetMembers("Give").Any(m => m is IMethodSymbol { Parameters.Length: 0 } && !IsPatinaGenerated(m)));
     }
 
     // ---------------------------------------------------------------------------------------------

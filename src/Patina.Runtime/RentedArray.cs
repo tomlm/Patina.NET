@@ -8,7 +8,7 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// An owned array of exactly <see cref="Length"/> elements, rented from an <see cref="ArrayPool{T}"/>, that goes back to
-/// that pool when disposed, wherever it has been moved to. Get one from the pool:
+/// that pool when disposed, wherever it has been given. Get one from the pool:
 /// <c>using var array = ArrayPool&lt;byte&gt;.Shared.New(size);</c> (<see cref="ArrayPoolExtensions.New{T}"/>), the one-line
 /// form of rent/try/finally/return. A pool with a limit (<see cref="ArrayPoolExtensions.WithLimit{T}"/>) bounds how many
 /// are out; <see cref="ArrayPoolExtensions.TryNew{T}"/> handles reaching it.
@@ -23,8 +23,8 @@ namespace Patina.Runtime;
 /// so <see cref="Memory{T}"/>-based APIs can borrow it and code that takes an <see cref="IMemoryOwner{T}"/> can own it.
 /// </para>
 /// <para>
-/// A struct: copying one shares the memory. Patina treats a copy as a move (PAT010), so only one copy is ever disposed;
-/// to hand an array over, pass it to an <c>[Owns]</c> parameter or move it with <c>Own.Move</c>. <see cref="Span"/>,
+/// A struct: copying one shares the memory. Patina treats a copy as giving the array away (PAT010), so only one copy is ever disposed;
+/// to hand an array over, pass it to an <c>[Owns]</c> parameter or give it with <c>Own.Give</c>. <see cref="Span"/>,
 /// <see cref="Memory"/> and <see cref="Segment"/> are views: using one after <see cref="Dispose"/> is PAT002, and letting
 /// one escape an array that is disposed here is PAT021. An array from a pool must not outlive the pool (PAT025).
 /// </para>
@@ -201,17 +201,17 @@ public struct RentedArray<[MoveSafe] T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
-    /// Moves this RentedArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
-    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
-    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// Gives this RentedArray away and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Give(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Give());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
-    [return: Moved]
-    public RentedArray<T> Move()
+    [return: Given]
+    public RentedArray<T> Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     /// <summary>

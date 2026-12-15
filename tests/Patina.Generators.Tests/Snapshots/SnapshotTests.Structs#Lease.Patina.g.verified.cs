@@ -14,12 +14,12 @@ partial struct Lease
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
-    [return: global::Patina.Moved]
-    public Lease Move()
+    [return: global::Patina.Given]
+    public Lease Give()
     {
-        var moved = this;
+        var given = this;
         this = default;
-        return moved;
+        return given;
     }
 
     partial void OnDisposing();

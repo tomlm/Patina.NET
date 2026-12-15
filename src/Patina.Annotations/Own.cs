@@ -9,23 +9,23 @@ namespace Patina;
 /// </summary>
 public static class Own
 {
-    /// <summary>Explicit move. Returns <paramref name="value"/>; the analyzer marks the source as moved.</summary>
+    /// <summary>Gives a value away, explicitly: returns <paramref name="value"/>, and the analyzer marks the source as given away.</summary>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="value">The owned value to move.</param>
+    /// <param name="value">The owned value to give away.</param>
     /// <returns><paramref name="value"/>, now owned by whoever receives it.</returns>
-    public static T Move<[MoveSafe] T>(T value) => value;
+    public static T Give<[MoveSafe] T>(T value) => value;
 
     /// <summary>
-    /// Clearing move: returns the value in <paramref name="location"/> and resets the variable to
-    /// <see langword="default"/>. Patina marks the variable moved: reading it afterwards is reported, as after
-    /// <see cref="Move{T}(T)"/>, until it is assigned again. Dropping what is left (<c>x?.Dispose()</c>, or
+    /// Gives a value away and clears the variable: returns the value in <paramref name="location"/> and resets the
+    /// variable to <see langword="default"/>. Patina marks the variable given away: reading it afterwards is reported, as
+    /// after <see cref="Give{T}(T)"/>, until it is assigned again. Dropping what is left (<c>x?.Dispose()</c>, or
     /// <c>x.Dispose()</c> on a struct) does nothing and is not reported, so a scope-end drop in a <c>finally</c> stays
-    /// quiet on paths where the value was moved.
+    /// quiet on paths where the value was given away.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="location">The variable to move from; set to <see langword="default"/>.</param>
+    /// <param name="location">The variable to give from; set to <see langword="default"/>.</param>
     /// <returns>The value previously stored in <paramref name="location"/>, now owned by whoever receives it.</returns>
-    public static T Move<[MoveSafe] T>(ref T location)
+    public static T Give<[MoveSafe] T>(ref T location)
     {
         var value = location;
         location = default!;
@@ -33,7 +33,7 @@ public static class Own
     }
 
     /// <summary>
-    /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
+    /// Takes a value out and clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
     /// (<c>Own.Take(ref _buffer)</c> on a <c>RentedArray&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
@@ -55,11 +55,11 @@ public static class Own
     /// The new value is stored first, so the slot holds it even if disposing the old one throws. Disposing is a
     /// constrained <see cref="IDisposable.Dispose"/> call: an owned struct is not boxed, and an empty slot
     /// (<see langword="null"/>, or a <see langword="default"/> struct, whose <c>Dispose</c> does nothing) drops nothing.
-    /// For Patina, <paramref name="value"/> moves into the call, which releases the old value itself.
+    /// For Patina, <paramref name="value"/> is given to the call, which releases the old value itself.
     /// </remarks>
     /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="MoveSafeAttribute"/>.</typeparam>
     /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
-    /// <param name="value">The new value, moved into the slot.</param>
+    /// <param name="value">The new value, given to the slot.</param>
     public static void Replace<[MoveSafe] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
         where T : IDisposable?
     {
@@ -69,7 +69,7 @@ public static class Own
     }
 
     /// <summary>
-    /// Move to an owner Patina cannot see (a background handler, a framework container, a native callback) that
+    /// Gives a value to an owner Patina cannot see (a background handler, a framework container, a native callback) that
     /// will release the value. Returns <paramref name="value"/> so it can be passed inline; the source is dead
     /// afterwards, so using it again is reported.
     /// </summary>

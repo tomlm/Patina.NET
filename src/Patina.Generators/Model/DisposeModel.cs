@@ -88,7 +88,7 @@ internal sealed record DisposeTypeModel(
     EquatableArray<OwnedMemberModel> Members,
     string Version,
     string? ReturnToPool = null,
-    bool GenerateMove = false)
+    bool GenerateGive = false)
 {
     /// <summary>Structs get no idempotence flag (see DisposeModelBuilder).</summary>
     public bool HasFlag => !IsStruct;

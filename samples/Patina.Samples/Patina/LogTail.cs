@@ -26,7 +26,7 @@ public sealed class LogTail : IDisposable
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         stream.Seek(0, SeekOrigin.End);
-        return new LogTail(Own.Move(stream), output);
+        return new LogTail(Own.Give(stream), output);
     }
 
     /// <summary>Copies any new bytes to the output, through a pooled buffer.</summary>

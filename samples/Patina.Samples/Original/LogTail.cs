@@ -5,7 +5,7 @@ using System.IO;
 namespace Patina.Samples.Original;
 
 /// <summary>
-/// LogTail as C# is written today, without Patina: the same code, minus [Owned], [Owns] and Own.Move. It still works,
+/// LogTail as C# is written today, without Patina: the same code, minus [Owned], [Owns] and Own.Give. It still works,
 /// but nothing says the tail owns the stream and only borrows the writer, nothing checks that Dispose releases the
 /// stream, and a caller that forgets 'using' on the result of Open leaks a file handle without a warning.
 /// Compare Patina/LogTail.cs.

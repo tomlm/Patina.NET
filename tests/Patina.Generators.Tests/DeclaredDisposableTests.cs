@@ -140,7 +140,7 @@ public class DeclaredDisposableTests
 
                     Log.Entries.Clear();
                     var moved = new Frame(new Recorder("a"));
-                    var taken = moved.Move();      // the generated clearing Move
+                    var taken = moved.Give();      // the generated clearing Move
                     moved.Dispose();               // empty: releases nothing
                     taken.Dispose();
                     return once + "|" + Log.Text;

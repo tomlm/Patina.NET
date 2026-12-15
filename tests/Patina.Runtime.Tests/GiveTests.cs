@@ -4,11 +4,11 @@ using System.Buffers;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// <c>x.Move()</c> ([return: Moved]) on every owned struct: it hands out the value and leaves the variable
+/// <c>x.Give()</c> ([return: Given]) on every owned struct: it hands out the value and leaves the variable
 /// <c>default</c>, so a <c>using</c> disposes nothing on the moved path and releases the value on the kept path,
 /// exactly once either way. Debug guards are on in this project, so a second return would throw.
 /// </summary>
-public partial class MoveTests
+public partial class GiveTests
 {
     [Theory]
     [InlineData(true)]
@@ -22,7 +22,7 @@ public partial class MoveTests
             buffer[0] = 7;
             if (move)
             {
-                kept = buffer.Move();
+                kept = buffer.Give();
                 Assert.False(buffer.IsAllocated);
             }
 
@@ -46,7 +46,7 @@ public partial class MoveTests
     {
         using var buffer = ArrayPool<int>.Shared.New(4);
         buffer[3] = 42;
-        using var moved = buffer.Move();
+        using var moved = buffer.Give();
         Assert.False(buffer.IsAllocated);
         Assert.Equal(0, buffer.Length);
         Assert.Equal(42, moved[3]);
@@ -60,7 +60,7 @@ public partial class MoveTests
             using var outer = ArrayPool<Counter>.Shared.New(2);
             outer[0] = new Counter(() => drops++);
             outer[1] = new Counter(() => drops++);
-            using var moved = outer.Move();
+            using var moved = outer.Give();
         }
 
         Assert.Equal(2, drops);
@@ -71,7 +71,7 @@ public partial class MoveTests
     {
         using var buffer = new TempArray<int>(1000);   // rented, not inline
         buffer.Span[999] = 5;
-        using var moved = buffer.Move();
+        using var moved = buffer.Give();
         Assert.Equal(0, buffer.Length);
         Assert.Equal(5, moved.Span[999]);
     }
@@ -81,12 +81,12 @@ public partial class MoveTests
     {
         using var arena = new Arena();
         arena.New<int>() = 3;
-        using var movedArena = arena.Move();
+        using var movedArena = arena.Give();
         Assert.False(arena.IsAllocated);
         Assert.True(movedArena.IsAllocated);
 
         using var instances = new ObjectPool<Counter>();
-        using var movedInstances = instances.Move();
+        using var movedInstances = instances.Give();
         Assert.False(instances.IsAllocated);
         Assert.True(movedInstances.IsAllocated);
     }
@@ -102,7 +102,7 @@ public partial class MoveTests
             using var frame = new Frame(pool.New(8));
             if (move)
             {
-                kept = frame.Move();
+                kept = frame.Give();
             }
         }
 
