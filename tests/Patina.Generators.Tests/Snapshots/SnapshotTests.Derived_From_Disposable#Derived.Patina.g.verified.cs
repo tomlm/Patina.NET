@@ -4,10 +4,10 @@
 
 partial class Derived
 {
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     private int _patinaDisposed;
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     protected override void Dispose(bool disposing)
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
@@ -18,10 +18,10 @@ partial class Derived
 
     partial void OnDisposing();
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     private bool IsDisposed => global::System.Threading.Volatile.Read(ref _patinaDisposed) != 0;
 
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     private void ThrowIfDisposed()
     {
         if (IsDisposed) throw new global::System.ObjectDisposedException(GetType().FullName);
