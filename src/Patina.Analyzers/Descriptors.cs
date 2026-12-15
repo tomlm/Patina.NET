@@ -339,6 +339,20 @@ internal static class Descriptors
         DiagnosticSeverity.Info,
         "Own.Give clears the variable it gives from, and it does so for a readonly field too: C# passes the field by 'in', and Own.Give resets it to default through that reference. That is legal, and it is what a give means, but a reader who sees 'readonly' expects the field never to change after construction. Make the field non-readonly, or keep it and suppress this note where the surprise is intended.");
 
+    public static readonly DiagnosticDescriptor PAT049_ArenaObjectInObjectPool = Create(
+        "PAT049",
+        "Arena object class used with an ObjectPool",
+        "'{0}' is an [ArenaObject] class, but ObjectPool<{0}> hands out objects that no arena owns; use separate types for arena and pool use",
+        DiagnosticSeverity.Warning,
+        "[ArenaObject] says a class lives in arenas, so Patina applies the region rules to every value of it: it can't be returned past its arena, stored somewhere that outlives it (PAT032), or used after the arena is reset (PAT035). An object from an ObjectPool<T> is owned by whoever took it, not by an arena, so those checks don't fit it and report escapes that aren't there. Declare one class for arena use ([ArenaObject]) and another for pool use ([Recyclable]), sharing code through a base class or composition if needed.");
+
+    public static readonly DiagnosticDescriptor PAT050_RedundantRecyclable = Create(
+        "PAT050",
+        "Redundant [Recyclable] on an arena object class",
+        "'{0}' is [ArenaObject], which on a class implies [Recyclable]; [Recyclable] can be removed",
+        DiagnosticSeverity.Info,
+        "On a class, [ArenaObject] gets the same generated recycling as [Recyclable] (the factories that run its constructor on a recycled object), plus the region rules. Writing both changes nothing.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

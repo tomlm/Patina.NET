@@ -59,6 +59,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT046_NativeObjectFromManagedArena,
         Descriptors.PAT047_OwnsOnArenaOnlyType,
         Descriptors.PAT048_GiveClearsReadonlyField,
+        Descriptors.PAT049_ArenaObjectInObjectPool,
+        Descriptors.PAT050_RedundantRecyclable,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -127,6 +129,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
         {
             context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
+            context.RegisterSyntaxNodeAction(ArenaObjectRules.AnalyzeGenericName, Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
+            context.RegisterSymbolAction(ArenaObjectRules.AnalyzeType, SymbolKind.NamedType);
         }
         // [NativeObject] (PAT046): only where Patina.Runtime.Native's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(NativeObjectModelBuilder.AttributeMetadataName) is not null)

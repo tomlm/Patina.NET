@@ -133,6 +133,62 @@ public class ArenaObjectGenerationTests
                 """));
 
     [Fact]
+    public async Task PAT049_An_ArenaObject_Class_In_An_ObjectPool()
+    {
+        var messages = await MessagesAsync("""
+            [ArenaObject]
+            public sealed partial class Node
+            {
+                public int Key;
+                public Node(int key) => Key = key;
+            }
+
+            public static class Use
+            {
+                public static int Run()
+                {
+                    using var pool = new ObjectPool<Node>();
+                    var shared = ObjectPool<Node>.Shared.New(2);
+                    return pool.New(1).Key + shared.Key;
+                }
+            }
+            """);
+        var pat049 = messages.Where(m => m.StartsWith("PAT049")).ToArray();
+        Assert.Equal(2, pat049.Length);
+        Assert.All(pat049, m => Assert.Equal(
+            "PAT049: 'Node' is an [ArenaObject] class, but ObjectPool<Node> hands out objects that no arena owns; use separate types for arena and pool use",
+            m));
+    }
+
+    [Fact]
+    public async Task PAT049_Not_For_A_Recyclable_Class_Or_An_Arena()
+        => Assert.DoesNotContain(await MessagesAsync("""
+            [ArenaObject]
+            public sealed partial class Node
+            {
+                public int Key;
+                public Node(int key) => Key = key;
+            }
+
+            [Recyclable]
+            public sealed partial class Message : IDisposable
+            {
+                public int Id;
+                public Message(int id) => Id = id;
+            }
+
+            public static class Use
+            {
+                public static int Run()
+                {
+                    using var arena = new Arena();
+                    using var message = ObjectPool<Message>.Shared.New(2);
+                    return arena.New<Node>(1).Key + message.Id;
+                }
+            }
+            """), m => m.StartsWith("PAT049"));
+
+    [Fact]
     public void An_ArenaObject_Struct_Gets_No_Recycling()
     {
         var driver = GeneratorHarness.GenerateAndCompile(Usings + """

@@ -298,7 +298,6 @@ public class RecyclableDiagnosticTests
 
     private const string ArenaNode = """
         [ArenaObject]
-        [Recyclable]
         public sealed partial class Node
         {
             public readonly int Key;

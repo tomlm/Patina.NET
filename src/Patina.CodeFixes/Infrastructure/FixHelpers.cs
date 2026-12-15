@@ -15,6 +15,37 @@ internal static class FixHelpers
     /// <summary>A Patina name (<c>Own</c>, <c>Owns</c>, <c>Owned</c>); callers pass "Patina" to <see cref="ReplaceAsync"/> so the using is added.</summary>
     public static IdentifierNameSyntax PatinaName(string name) => IdentifierName(name);
 
+    /// <summary>
+    /// Removes <paramref name="attribute"/>: from its list when the list has others, otherwise the whole list (keeping the
+    /// declaration's leading trivia, a doc comment or indentation, when the list came first).
+    /// </summary>
+    public static Task<Solution> RemoveAttributeAsync(Document document, AttributeSyntax attribute, CancellationToken cancellationToken)
+    {
+        if (attribute.Parent is not AttributeListSyntax list)
+        {
+            return Task.FromResult(document.Project.Solution);
+        }
+
+        if (list.Attributes.Count > 1)
+        {
+            return ReplaceAsync(document, list, list.WithAttributes(list.Attributes.Remove(attribute)), cancellationToken);
+        }
+
+        if (list.Parent is not MemberDeclarationSyntax member)
+        {
+            return Task.FromResult(document.Project.Solution);
+        }
+
+        var first = member.GetFirstToken() == list.GetFirstToken();
+        var removed = member.RemoveNode(list, SyntaxRemoveOptions.KeepNoTrivia)!;
+        if (first)
+        {
+            removed = removed.WithLeadingTrivia(list.GetLeadingTrivia());
+        }
+
+        return ReplaceAsync(document, member, removed, cancellationToken);
+    }
+
     /// <summary><c>Own.{helper}(expression)</c>.</summary>
     public static InvocationExpressionSyntax OwnCall(string helper, ExpressionSyntax argument)
         => InvocationExpression(

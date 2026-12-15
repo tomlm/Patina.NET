@@ -413,29 +413,27 @@ public sealed class ConsumingAndReturnsThisFixer : PatinaFixer
         var fix = new PatinaFix(
             "Remove [Consuming] (keep [return: This])",
             EquivalenceKeys.RemoveConsuming,
-            c =>
-            {
-                if (list.Attributes.Count > 1)
-                {
-                    return FixHelpers.ReplaceAsync(document, list, list.WithAttributes(list.Attributes.Remove(attribute)), c);
-                }
-
-                // The attribute is alone in its list: remove the whole '[Consuming]' line, keeping the member's
-                // leading trivia (doc comment, indentation) when the list came first.
-                if (list.Parent is not MemberDeclarationSyntax member)
-                {
-                    return Task.FromResult(document.Project.Solution);
-                }
-
-                var first = member.GetFirstToken() == list.GetFirstToken();
-                var removed = member.RemoveNode(list, SyntaxRemoveOptions.KeepNoTrivia)!;
-                if (first)
-                {
-                    removed = removed.WithLeadingTrivia(list.GetLeadingTrivia());
-                }
-
-                return FixHelpers.ReplaceAsync(document, member, removed, c);
-            });
+            c => FixHelpers.RemoveAttributeAsync(document, attribute, c));
         return Task.FromResult(ImmutableArray.Create(fix));
+    }
+}
+
+/// <summary>PAT050: <c>[Recyclable]</c> beside <c>[ArenaObject]</c> on a class, which already implies it; remove it.</summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RedundantRecyclableFixer)), Shared]
+public sealed class RedundantRecyclableFixer : PatinaFixer
+{
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT050_RedundantRecyclable.Id);
+
+    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    {
+        if (node.FirstAncestorOrSelf<AttributeSyntax>() is not { } attribute)
+        {
+            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
+        }
+
+        return Task.FromResult(ImmutableArray.Create(new PatinaFix(
+            "Remove [Recyclable] ([ArenaObject] implies it)",
+            EquivalenceKeys.RemoveRecyclable,
+            c => FixHelpers.RemoveAttributeAsync(document, attribute, c))));
     }
 }

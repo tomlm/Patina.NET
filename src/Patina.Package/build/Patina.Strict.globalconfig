@@ -28,4 +28,5 @@ dotnet_diagnostic.PAT026.severity = error
 dotnet_diagnostic.PAT028.severity = error
 dotnet_diagnostic.PAT039.severity = error
 dotnet_diagnostic.PAT047.severity = error
+dotnet_diagnostic.PAT049.severity = error
 dotnet_diagnostic.PAT900.severity = error

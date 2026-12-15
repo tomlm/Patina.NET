@@ -560,4 +560,55 @@ public class ContractFixTests
         }
         """,
         EquivalenceKeys.MarkBorrowed);
+
+    [Fact]
+    public Task Redundant_Recyclable_Is_Removed_From_A_Shared_List() => VerifyFix<RedundantRecyclableFixer>.RunAsync(
+        """
+        using Patina;
+        using Patina.Runtime;
+
+        [ArenaObject, {|PAT050:Recyclable|}]
+        public sealed partial class Node
+        {
+            public int Key;
+        }
+        """,
+        """
+        using Patina;
+        using Patina.Runtime;
+
+        [ArenaObject]
+        public sealed partial class Node
+        {
+            public int Key;
+        }
+        """,
+        EquivalenceKeys.RemoveRecyclable);
+
+    [Fact]
+    public Task Redundant_Recyclable_On_Its_Own_Line_Is_Removed() => VerifyFix<RedundantRecyclableFixer>.RunAsync(
+        """
+        using Patina;
+        using Patina.Runtime;
+
+        /// <summary>A tree node.</summary>
+        [ArenaObject]
+        [{|PAT050:Recyclable|}]
+        public sealed partial class Node
+        {
+            public int Key;
+        }
+        """,
+        """
+        using Patina;
+        using Patina.Runtime;
+
+        /// <summary>A tree node.</summary>
+        [ArenaObject]
+        public sealed partial class Node
+        {
+            public int Key;
+        }
+        """,
+        EquivalenceKeys.RemoveRecyclable);
 }
