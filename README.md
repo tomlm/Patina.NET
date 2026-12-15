@@ -232,7 +232,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
 - [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays
 - [Patina.Runtime.Native](src/Patina.Runtime.Native): pools, arenas and a heap over native memory
-- [Design document](docs/Design%20Document.md): the full design, architecture, and open questions
+- [Original design](docs/history/original-design.md): the original implementation plan, kept for history
 - [Building from source](docs/Building.md)
 
 ## Roadmap
@@ -241,7 +241,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
   the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
 - **Phase 2, Patina.Runtime:** beyond the buffers, pools and arenas above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
-The full design is in the [design document](docs/Design%20Document.md).
+The original implementation plan is kept for history in [docs/history](docs/history/original-design.md).
 
 ## Prior art
 

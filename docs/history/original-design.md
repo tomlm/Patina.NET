@@ -1,5 +1,8 @@
 # Patina — Design Document
 
+> The original implementation plan, kept for history. Names and APIs have changed; see [README.md](../../README.md)
+> and [docs/](..) for the current design.
+
 Dec 10, 2026 · @Tom Laird-McConnell
 
 ## Overview
