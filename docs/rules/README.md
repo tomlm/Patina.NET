@@ -44,8 +44,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT033](PAT033.md): Borrowed arena object used after await | Error | An async method uses an `[ArenaObject]` value from its caller's region after an `await`, when the caller may have reset its arena |  |
 | [PAT034](PAT034.md): Invalid region annotation | Error | `[return: RegionOf]` or `[StoredIn]` names the receiver of a static method, or a parameter the method doesn't have |  |
 | [PAT035](PAT035.md): Arena object used after its arena was reset | Error | An `[ArenaObject]` value allocated from an arena before its `Reset()` (or its release) is used after it, later in the method or in a later loop iteration |  |
-| [PAT036](PAT036.md): Invalid [Recyclable] type | Error | `[Recyclable]` on a type the generator can't take: not `partial` (or a containing type isn't), abstract, static, a struct or `ref struct`, private or file-local, or generic on .NET 8 |  |
-| [PAT037](PAT037.md): [Recyclable] base class has instance fields | Error | A `[Recyclable]` class derives from a class with instance fields that isn't `[Recyclable]`, whose fields a recycled object would keep |  |
+| [PAT036](PAT036.md): Invalid [Recyclable] type | Error | `[Recyclable]`, or `[ArenaObject]` on a class, on a type the generator can't take: not `partial` (or a containing type isn't), abstract, static, a struct or `ref struct`, private or file-local, or generic on .NET 8 |  |
+| [PAT037](PAT037.md): [Recyclable] base class has instance fields | Error | A `[Recyclable]` class derives from a class with instance fields that isn't `[Recyclable]` or an `[ArenaObject]` class, whose fields a recycled object would keep |  |
 | [PAT038](PAT038.md): [Recyclable] type has no accessible constructor | Error | A `[Recyclable]` class has no public or internal constructor for the generated factories to run |  |
 | [PAT039](PAT039.md): NewObject on a [Recyclable] type skips its constructor | Warning | `arena.NewObject<T>()` or `pool.NewObject()` for a `[Recyclable]` class, which hands out the object as its last user left it | Use `arena.New<T>()` / `pool.New()` (when the class has a parameterless constructor) |
 | [PAT040](PAT040.md): Recycled object factory called for a different class | Error | `arena.New<Derived>(...)` resolves to a `[Recyclable]` base class's factory, because `Derived` has no constructor taking those arguments |  |
@@ -57,4 +57,6 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT046](PAT046.md): Native object allocated from a managed arena | Error | A `[NativeObject]` struct allocated from a managed `Arena`, whose memory can move |  |
 | [PAT047](PAT047.md): Owned member on an arena-only type | Warning | An `[Owns]` member of an `[ArenaObject]`, or of a `[Recyclable]` type that isn't `IDisposable`: the arena never disposes it |  |
 | [PAT048](PAT048.md): Own.Give clears a readonly field | Info | `Own.Give(_field)` on a `readonly` field, which it resets to `default` |  |
+| [PAT049](PAT049.md): Arena object class used with an ObjectPool | Warning | `ObjectPool<T>` of an `[ArenaObject]` class: pooled objects aren't arena-bound, so the region checks don't fit them; use separate types |  |
+| [PAT050](PAT050.md): Redundant [Recyclable] on an arena object class | Info | `[Recyclable]` beside `[ArenaObject]` on a class, which already implies it | Remove `[Recyclable]` |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

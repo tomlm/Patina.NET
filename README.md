@@ -226,7 +226,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
   slot isn't reported)
 - [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
-- [Recycled objects](docs/Recyclable.md): `[Recyclable]` classes whose arena and pool objects are built by their real
+- [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
   constructors
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes

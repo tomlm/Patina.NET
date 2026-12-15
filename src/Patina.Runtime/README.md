@@ -67,7 +67,7 @@ owned array, pool object or arena through hand-offs, borrows and `using`. A meth
 | Type | What it is |
 | --- | --- |
 | `RentedArray<T>` | An owned array of exactly `Length` zeroed elements, rented from an `ArrayPool<T>` and returned to it on `Dispose`: `using var a = ArrayPool<byte>.Shared.New(4096);`. Reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`); `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
-| `Arena` | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
+| `Arena` | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for an `[ArenaObject]` or `[Recyclable]` class), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
 | `ObjectPool<T>` | Like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a reused object, and disposing the object returns it. `ObjectPool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `[Recyclable]` | Marks a `partial` class whose objects come from an `Arena` or an `ObjectPool<T>`: Patina's generator writes the `New(args)` factories that run its real constructor on a recycled object. |
 
@@ -118,14 +118,17 @@ Plain `new Node(1)` still allocates on the GC heap.
 - **The reset rule.** Before each construction, every instance field the class declares (`readonly` ones too) is set to
   `default`; then the constructor runs. A field the constructor doesn't assign is `default` on reuse, never the last
   user's value.
-- **Base classes.** The base class must be `[Recyclable]` too (its reset runs first, its constructor through the derived
+- **Arena or pool.** `[ArenaObject]` on a class implies `[Recyclable]` and adds the region checks: use it for classes
+  that live in arenas. `[Recyclable]` alone is for classes reused through `ObjectPool<T>`. Writing both is PAT050;
+  an `[ArenaObject]` class in an `ObjectPool<T>` is PAT049.
+- **Base classes.** The base class must be recyclable too (its reset runs first, its constructor through the derived
   one), or declare no instance fields (PAT037).
 - **Pools.** A class that declares `IDisposable` gets a generated `Dispose` that releases the `[Owns]` fields and then
   returns the object to its pool. Without `IDisposable` the class is arena-only, and can't own anything (PAT047).
 - **Generic code** over `IArena` calls `NodeRecycling.Construct(ref arena, args)`. A generic class needs .NET 9
   (PAT036 on .NET 8).
 
-Patina sees the results as it sees `NewObject`'s: an arena object can't escape its arena (PAT032) or be used after
+Patina sees the results as it sees `NewObject`'s: an `[ArenaObject]` can't escape its arena (PAT032) or be used after
 `Reset()` (PAT035), and a pool object is owned. `NewObject` on a `[Recyclable]` class is PAT039. Implementing
 `IRecyclable<T>` by hand stays the fallback. **[More →](https://github.com/tomlm/Patina.NET/blob/main/docs/Recyclable.md)**
 

@@ -9,6 +9,10 @@ namespace Patina;
 /// capture it is PAT032. For a struct, the values that live in the region are pointers to it (<c>T*</c>).
 /// </summary>
 /// <remarks>
+/// On a class, in a project that references Patina.Runtime, it implies Patina.Runtime's <c>[Recyclable]</c>: Patina's
+/// generator writes the <c>arena.New&lt;T&gt;(args)</c> factories that run the class's constructor on a recycled object.
+/// Such a class belongs in arenas, not in an <c>ObjectPool&lt;T&gt;</c> (PAT049).
+/// <para/>
 /// Where an object's region comes from: an allocator method whose return is <see cref="RegionOfAttribute"/> (an arena's
 /// <c>NewObject&lt;T&gt;()</c>). Inside the type's own instance methods, <c>this</c> belongs to its caller's region.
 /// </remarks>

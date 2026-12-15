@@ -6,15 +6,14 @@ using Patina.Runtime;
 namespace Patina.Samples;
 
 /// <summary>
-/// [Recyclable]: a tree built from an arena over and over, and boxed values from a pool, each object built by its real
+/// [ArenaObject] and [Recyclable]: a tree built from an arena over and over, and boxed values from a pool, each object built by its real
 /// constructor (readonly fields, initializers, checks) on an object the allocator recycles. The constructors run
 /// through generated [UnsafeAccessor]s, which NativeAOT and the trimmer keep (publish with -p:PatinaAot=true).
 /// Compare Original/RecycledTree.cs: hand-written pools and Init methods instead of constructors.
 /// </summary>
 internal static partial class RecycledTree
 {
-    [ArenaObject]
-    [Recyclable]
+    [ArenaObject]                               // lives in arenas: recycled, and kept inside its arena's region
     public sealed partial class Node
     {
         public readonly int Depth;
