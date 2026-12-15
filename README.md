@@ -7,7 +7,7 @@
 <!-- Add screenshot.gif at the repo root, then restore:
 ![Screenshot](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/screenshot.gif)
 -->
-[Using Patina (PDF)](docs/Using-Patina.pdf)
+[Patina Presentation]([docs/Using-Patina.pdf](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu))
 
 **Compile-time ownership checking for .NET.** 
 
