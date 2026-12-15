@@ -33,7 +33,6 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is given away, and the method must release `this` or give it away |
 | `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
-| `[return: Given]` | owned struct method's return value | A clearing give: the method returns the receiver's value and leaves the receiver `default`, so `x.Give()` gives `x` away like `Own.Give(ref x)`, and works on a `using` variable (PAT041) |
 | `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). For a struct, the values are pointers to it |
 | `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
 | `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
@@ -66,8 +65,8 @@ using var tail = new LogTail(s, Console.Out);    // 's' is given away: no leak r
 s.ReadByte();                                    // PAT002: used after give
 ```
 
-`Own.Give(s)` is optional at the call site; write it when you want the hand-off to stand out. `Give` is what Rust and
-C++ call a move.
+`Own.Give(s)` is optional at the call site; write it when you want the hand-off to stand out. It also empties `s`
+(see [Giving a value away](#giving-a-value-away-owngive)). `Give` is what Rust and C++ call a move.
 
 ## Collections that own their elements
 
@@ -179,49 +178,34 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
 
-## Giving away a `using` variable
+## Giving a value away: `Own.Give`
 
-C# won't pass a `using` local by `ref` (CS1657), so `Own.Give(ref x)` can't give one away, and a plain give from
-one is PAT009: the `using` would dispose a value that someone else now owns. But a struct method called on a
-`using` local runs on the variable itself, not on a copy (the same rule that lets a struct enumerator advance), so a
-method can empty it. `[return: Given]` marks such a method:
+`Own.Give(x)` is the one way to give a value away explicitly. It returns the value and clears the variable it came
+from (to `default`: null for a class), so `x` is empty afterwards. Its parameter is `in`, so C# passes a reference to
+the variable itself, with or without `in` written at the call site, and it does so for a `using` variable too, which C#
+won't pass by `ref`. The `using` then disposes an empty value, which does nothing:
 
 ```csharp
-[Owned]
-public struct Frame : IDisposable
-{
-    [return: Given]
-    public Frame Give() { var given = this; this = default; return given; }   // or: => Own.Take(ref this);
-    public void Dispose() { ... }                                             // must do nothing on a default Frame
-}
-
-using var frame = new Frame(pool.New(16));
-if (frame.Priority >= threshold)
-{
-    urgent.Enqueue(frame.Give());   // given away: 'frame' is empty, and the using's Dispose does nothing
-    continue;
-}
-
-log(frame);                         // otherwise the using releases it
+using var buf = frames.New(4096);
+if (urgent) { queue.Enqueue(Own.Give(buf)); continue; }   // buf is now empty
+Process(buf.Span);                                         // the using returns buf only if it's still here
 ```
 
-No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value is still the `using`'s.
+No `try`/`finally`, no flag: the drop on the paths that keep the value is still the `using`'s. It works the same for
+structs and classes, `using` variables and ordinary locals, parameters and fields.
 
-- **The call site** is `Own.Give(ref x)`: `x` is given away, so reading it afterwards is PAT002 (PAT003 after a
-  conditional give) until it is assigned again, the result is owned by whoever receives it, and disposing the empty
-  `x`, by hand or through `using`, is quiet. PAT009 doesn't fire. A discarded `x.Give();` is PAT008.
-- **The receiver** must be one this method owns: an owned local or `[Owns]` parameter, a `ref` parameter, or a mutable
-  field (which `_field.Give()` empties, like `Own.Take(ref _field)`). A borrowed parameter is PAT028, and so is an `in`
-  parameter, a readonly field or a property: the call would run on a defensive copy and leave the original holding
-  the value.
-- **The method** must be an instance method of a struct Patina tracks (`[Owned]` or disposable), return that struct,
-  and assign `this = default` (or call `Own.Take(ref this)`) on every path that returns (PAT041). The struct's
-  `Dispose` must do nothing on a `default` value.
-- **Patina.Runtime's owned structs all have one:** `RentedArray<T>`, `TempArray<T>`,
-  `ObjectPool<T>`, `Arena`, and in Patina.Runtime.Native `NativeArray<T>`, `NativeArrayPool<T>` and
-  `NativeArena`. A mutable struct whose `Dispose` Patina generates gets one too ([Generated Dispose](GeneratedDispose.md)).
-- **A class** can't do this: a method can't empty the caller's variable. For a class given away from a `using`, PAT009's
-  fix releases it in a `finally` instead.
+- **Afterwards** `x` is given away: reading it is PAT002 (PAT003 after a conditional give) until it is assigned
+  again. Disposing what is left (its `using`, `x?.Dispose()`, or `x.Dispose()` on a struct) and assigning it a new
+  value are quiet. The result is owned by whoever receives it; a discarded `Own.Give(x);` is PAT008.
+- **A `using` variable** given away with `Own.Give` is fine. Handing it off any other way (returning it, storing it,
+  passing it straight to an `[Owns]` parameter) is PAT009, because the `using` would dispose a value someone else now
+  owns. PAT009's code fix wraps the hand-off in `Own.Give(...)`.
+- **A field:** `Own.Give(_field)` empties the field, like `Own.Take(ref _field)`. On a `readonly` field it clears the
+  field as well, which surprises readers, so PAT048 (Info) notes it.
+- **A value that isn't a variable** (a property, a method's result): there is nothing to clear, and the value is simply
+  handed on.
+- **The type's `Dispose`** must do nothing on an empty value: a `default` struct. Patina.Runtime's owned structs do, and
+  so does every `Dispose` Patina generates.
 
 ## Allocators
 
@@ -339,8 +323,7 @@ Generic methods and delegate types that take the type parameter only by referenc
 ```csharp
 public static class Own
 {
-    public static T Give<[MoveSafe] T>(T value);                 // give to a new owner; the source is dead afterward
-    public static T Give<[MoveSafe] T>(ref T location);          // clearing give: also resets the source to default
+    public static T Give<[MoveSafe] T>(in T value);              // give to a new owner and clear the source (default, or null)
     public static T Take<[MoveSafe] T>(ref T? location);         // take the value out and clear the source (null, or default for a struct)
     public static void Replace<[MoveSafe] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
     public static T Escape<[MoveSafe] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
@@ -355,8 +338,7 @@ boundary explicitly:
 | You write | Meaning | Afterwards |
 | --- | --- | --- |
 | `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
-| `foo(Own.Give(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
-| `foo(Own.Give(ref x))` | The same give, and `x` is reset to `default` | `x` is given away: reading it is PAT002 until it is assigned again, but dropping what is left (`x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned |
+| `foo(Own.Give(x))` | `foo` takes it, even if it doesn't declare `[Owns]`, and `x` is reset to `default` | `x` is given away: reading it is PAT002 until it is assigned again, but dropping what is left (its `using`, `x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned; no PAT008 for the hand-off |
 | `foo(Own.Take(ref x))` | Take the value out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
 | `Own.Replace(ref _field, next)` | Overwrite an owned field or element, dropping what it held, like Rust's assignment to an owned place | `next` is given to `_field`; the old value was disposed (nothing for an empty slot) |
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
@@ -365,13 +347,13 @@ boundary explicitly:
 `Own.Claim` and `Own.Give` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
 caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
-The clearing give suits code that drops every owned local at the end of its scope, as generated code often does:
+Because `Own.Give` clears, it suits code that drops every owned local at the end of its scope, as generated code often does:
 
 ```csharp
 var lease = pool.New();
 try
 {
-    if (done) Keeper.Keep(Own.Give(ref lease));   // given away on this path
+    if (done) Keeper.Keep(Own.Give(lease));       // given away on this path
     lease.Touch();                                // PAT003: may be used after it was given away
 }
 finally

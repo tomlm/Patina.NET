@@ -11,7 +11,7 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
-| [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value is never given away) · Release in a `finally` block, turning hand-offs into `Own.Take(ref x)` · Mark a deliberate leak with `Own.Forget` |
+| [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value is never given away, or only with `Own.Give`) · Release in a `finally` block, turning hand-offs into `Own.Give(x)` · Mark a deliberate leak with `Own.Forget` |
 | [PAT002](PAT002.md): Use after give or release | Error | A value is used after it was given away or released, on every path; or a view (span, memory, pointer) after its owner was released, given away, or reset by an `[InvalidatesBorrows]` method |  |
 | [PAT003](PAT003.md): Possible use after give or release | Warning | A value is used after it was given away or released, on some path |  |
 | [PAT004](PAT004.md): Double release | Error | A value is released again after a release on some path | Remove the second release (only when the first is unconditional) |
@@ -19,7 +19,7 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT006](PAT006.md): Owned field not released | Warning | An `[Owns]` member isn't released on every path of `Dispose`/`DisposeAsync`, or the type has no `Dispose` | Release the member in `Dispose` · Declare `: IDisposable` (Patina generates `Dispose`) · Implement `Dispose` |
 | [PAT007](PAT007.md): Borrowed value released | Warning | A method releases a value it only borrowed | Mark the parameter or field `[Owns]` |
 | [PAT008](PAT008.md): Ownership discarded | Warning | An owned result is discarded, used once as a temporary, or passed to a parameter that only borrows it | Keep the value in `using var <name>` |
-| [PAT009](PAT009.md): Giving away a using variable | Error | A `using` local is given away out of its scope (returned, stored, or handed to a new owner that outlives it); a struct's clearing `x.Give()` is not | Use `x.Give()` (a struct with one); release in a `finally` block instead of `using`, turning hand-offs into `Own.Take(ref x)` |
+| [PAT009](PAT009.md): Giving away a using variable | Error | A `using` local is handed off out of its scope (returned, stored, or passed to a new owner that outlives it) without `Own.Give`, which would empty it | Wrap in `Own.Give(x)`; release in a `finally` block instead of `using`, giving hand-offs with `Own.Give(x)` |
 | [PAT010](PAT010.md): Implicit copy of owned value | Warning | An owned local is aliased (`var b = a;`) without `Own.Give` | Write `Own.Give(a)` |
 | [PAT011](PAT011.md): Rental returned to a different pool | Error | A rental is returned to a different pool than it came from (`ArrayPool`, or a custom pool using `[Releases]`) | Return the rental to the pool it was rented from |
 | [PAT012](PAT012.md): Owned value given away inside a loop | Error | A value is given away inside a loop but assigned outside it |  |
@@ -49,11 +49,12 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT038](PAT038.md): [Recyclable] type has no accessible constructor | Error | A `[Recyclable]` class has no public or internal constructor for the generated factories to run |  |
 | [PAT039](PAT039.md): NewObject on a [Recyclable] type skips its constructor | Warning | `arena.NewObject<T>()` or `pool.NewObject()` for a `[Recyclable]` class, which hands out the object as its last user left it | Use `arena.New<T>()` / `pool.New()` (when the class has a parameterless constructor) |
 | [PAT040](PAT040.md): Recycled object factory called for a different class | Error | `arena.New<Derived>(...)` resolves to a `[Recyclable]` base class's factory, because `Derived` has no constructor taking those arguments |  |
-| [PAT041](PAT041.md): Invalid [return: Given] method | Error | `[return: Given]` on a method that isn't an instance method of a tracked struct returning that struct, or that doesn't assign `this = default` on every path that returns |  |
+| [PAT041](PAT041.md): Invalid [return: Given] method | Removed | Retired in 3.0.0 with `[return: Given]`: `Own.Give(x)` clears any variable, `using` ones included |  |
 | [PAT042](PAT042.md): Ownership of a public member isn't declared | Info | A public member's body implies `[Owns]`, `[Borrowed]`, `[StoredIn]`, `[return: Owned]`, `[return: RegionOf]` or `[return: This]`, which its signature lacks (Patina infers them for members only this compilation calls) | Add inferred ownership attributes (Fix All) |
 | [PAT043](PAT043.md): Invalid [NativeObject] type | Error | `[NativeObject]` on a type the generator can't take: not a partial struct, nested, generic, a ref struct, unsafe code not allowed, or the handle's name taken |  |
 | [PAT044](PAT044.md): [NativeObject] struct has a managed field | Error | A `[NativeObject]` struct has a field the GC has to see (a class, string, array...) |  |
 | [PAT045](PAT045.md): Native object held by value | Info | A field holds another native object by value where its handle (`<Name>Ref`) was probably meant |  |
 | [PAT046](PAT046.md): Native object allocated from a managed arena | Error | A `[NativeObject]` struct allocated from a managed `Arena`, whose memory can move |  |
 | [PAT047](PAT047.md): Owned member on an arena-only type | Warning | An `[Owns]` member of an `[ArenaObject]`, or of a `[Recyclable]` type that isn't `IDisposable`: the arena never disposes it |  |
+| [PAT048](PAT048.md): Own.Give clears a readonly field | Info | `Own.Give(_field)` on a `readonly` field, which it resets to `default` |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

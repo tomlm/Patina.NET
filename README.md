@@ -136,7 +136,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
 | `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031). Renamed in 1.4.1 from `[ConsumesThis]` / `[ReturnsThis]` |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
-| `Own.Give`, `Give(ref)`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+| `Own.Give`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 A fluent builder needs only its receiver contracts:
 
@@ -157,8 +157,8 @@ b.Build();                                              // b is given to Build
 b.Url("y");                                             // PAT002: 'b' is used after it was consumed by 'Build()'
 ```
 
-`Own.Give(x)` gives a variable's value away; `Own.Give(ref x)` also resets the variable to `default`, so dropping it
-afterwards (`x?.Dispose()` in a `finally`) is quiet, while any other use is still PAT002. `Own.Take(ref x)` takes
+`Own.Give(x)` gives a variable's value away and resets the variable to `default`, even a `using` variable, so the
+`using` (or an `x?.Dispose()` in a `finally`) then releases nothing, while any other use is still PAT002. `Own.Take(ref x)` takes
 the value out and leaves the variable empty and usable, and `Own.Replace(ref _field, value)` stores a new value and disposes the old.
 
 **[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**

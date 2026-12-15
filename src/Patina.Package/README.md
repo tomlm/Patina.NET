@@ -76,7 +76,7 @@ public sealed partial class Session            // Dispose is generated from the 
 
 `[Consuming]` marks a method that takes ownership of its receiver (`Build()`), and `[return: This]` a fluent method
 whose result carries the receiver's ownership, so `new RequestBuilder().Url("x").Build()` checks with no other
-annotations. `Own.Give`, the clearing `Own.Give(ref x)`, `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
+annotations. `Own.Give` (which also clears the variable it gives from), `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
 hand-offs explicit where a signature can't.
 
 ## Inside the package

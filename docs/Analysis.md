@@ -66,7 +66,7 @@ Most ownership attributes Patina works out from the method body, for every membe
 
   | Attribute | When the body... |
   | --- | --- |
-  | `[Owns]` on a parameter | releases it (`Dispose`, a `[Releases]`, `[Consuming]` or `[return: Given]` method, a `using` alias), stores it in an `[Owns]` member, or passes it to an owning parameter (declared or inferred) |
+  | `[Owns]` on a parameter | releases it (`Dispose`, a `[Releases]` or `[Consuming]` method, a `using` alias), stores it in an `[Owns]` member, or passes it to an owning parameter (declared or inferred) |
   | `[Borrowed]` on an arena-object or delegate parameter | only uses it: member access, calls on it, comparisons, returns, arguments to borrowing parameters, lambdas that go straight to one |
   | `[StoredIn]` / `[StoredIn(nameof(x))]` | keeps it in the receiver, or in an arena object or arena passed as `x`. Kept anywhere else (a static, an ordinary heap object), it escapes, and gets no attribute |
   | `[return: Owned]`, or a borrow | every `return` agrees: a new or owned value (also through a local), or a field, borrowed parameter or other borrow. This replaces the naming conventions above |
