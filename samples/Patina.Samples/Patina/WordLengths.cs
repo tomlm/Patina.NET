@@ -13,7 +13,7 @@ internal static class WordLengths
 {
     public static int[] Collect(ReadOnlySpan<byte> utf8)
     {
-        using var chars = new ValueBuffer<char>(utf8.Length);   // inline up to 256 chars, rented above
+        using var chars = new TempArray<char>(utf8.Length);   // inline up to 256 chars, rented above
         using var lengths = new PooledList<int>(16);
         int written = Encoding.UTF8.GetChars(utf8, chars.Span);
         Span<char> text = chars.Span[..written];

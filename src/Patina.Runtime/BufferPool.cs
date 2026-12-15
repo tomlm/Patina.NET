@@ -9,7 +9,7 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// A bounded pool of fixed-length <typeparamref name="T"/> buffers, backed by .NET's <see cref="ArrayPool{T}"/>.
-/// <see cref="New()"/> hands out a buffer (a slot) as a <see cref="Buffer{T}"/>, a lease that returns it when disposed.
+/// <see cref="New()"/> hands out a buffer (a slot) as a <see cref="PooledArray{T}"/>, a lease that returns it when disposed.
 /// After warm-up, taking and returning leases makes no GC allocations. It is Keen#'s managed default backing.
 /// </summary>
 /// <remarks>
@@ -33,8 +33,8 @@ namespace Patina.Runtime;
 /// Not thread-safe: create and dispose leases on one thread, or synchronize around the pool.
 /// </para>
 /// <para>
-/// Unlike Patina.Runtime.Native's <c>NativeBufferPool&lt;T&gt;</c>, <typeparamref name="T"/> may be any type, and a lease's
-/// <see cref="Buffer{T}.Memory"/> works with <see cref="Memory{T}"/>-based APIs directly. The arrays live on the GC heap.
+/// Unlike Patina.Runtime.Native's <c>NativeArrayPool&lt;T&gt;</c>, <typeparamref name="T"/> may be any type, and a lease's
+/// <see cref="PooledArray{T}.Memory"/> works with <see cref="Memory{T}"/>-based APIs directly. The arrays live on the GC heap.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The element type of a buffer.</typeparam>
@@ -68,12 +68,12 @@ public struct BufferPool<T> : IBufferPool<T>, IDisposable
     /// <summary>The leases that can still be taken.</summary>
     public readonly int Available => IsAllocated ? _state!.FreeCount : 0;
 
-    /// <summary>Takes a buffer, zeroed, as a lease. Throws when <see cref="Capacity"/> leases are out; use <see cref="TryNew(out Buffer{T})"/> to handle that.</summary>
+    /// <summary>Takes a buffer, zeroed, as a lease. Throws when <see cref="Capacity"/> leases are out; use <see cref="TryNew(out PooledArray{T})"/> to handle that.</summary>
     /// <exception cref="InvalidOperationException">Every lease is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     // AllocatedFrom: the lease is owned, and Patina reports it outliving this pool (PAT025).
     [return: AllocatedFrom]
-    public readonly Buffer<T> New()
+    public readonly PooledArray<T> New()
     {
         if (!TryNew(out var lease))
         {
@@ -93,7 +93,7 @@ public struct BufferPool<T> : IBufferPool<T>, IDisposable
     /// <exception cref="InvalidOperationException">Every lease is in use.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [return: AllocatedFrom]
-    public readonly Buffer<T> New(int length)
+    public readonly PooledArray<T> New(int length)
     {
         if (!TryNew(length, out var lease))
         {
@@ -105,7 +105,7 @@ public struct BufferPool<T> : IBufferPool<T>, IDisposable
 
     /// <summary>Takes a buffer, zeroed, as a lease, or returns false when <see cref="Capacity"/> leases are out.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew([OwnsWhen(true)] out Buffer<T> lease)
+    public readonly bool TryNew([OwnsWhen(true)] out PooledArray<T> lease)
     {
         var state = _state;
         if (state is null || state.Disposed)
@@ -122,7 +122,7 @@ public struct BufferPool<T> : IBufferPool<T>, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew(int length, [OwnsWhen(true)] out Buffer<T> lease)
+    public readonly bool TryNew(int length, [OwnsWhen(true)] out PooledArray<T> lease)
     {
         var state = _state;
         if (state is null || state.Disposed)
@@ -272,7 +272,7 @@ internal sealed class PoolState<[MoveSafe] T>
 
     public bool Disposed { get; set; }
 
-    public bool TryTake(int length, [OwnsWhen(true)] out Buffer<T> lease)
+    public bool TryTake(int length, [OwnsWhen(true)] out PooledArray<T> lease)
     {
         if (FreeCount == 0)
         {
@@ -283,7 +283,7 @@ internal sealed class PoolState<[MoveSafe] T>
         var slot = _freeStack[--FreeCount];
         var array = _arrays.Rent(SlotLength);
         Array.Clear(array, 0, length);
-        lease = new Buffer<T>(this, array, length, slot, _generations[slot]);
+        lease = new PooledArray<T>(this, array, length, slot, _generations[slot]);
         return true;
     }
 

@@ -1,10 +1,11 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace Patina.Runtime;
+namespace Patina.Runtime.CompilerServices;
 
 /// <summary>
 /// The generation an arena was at when it handed out an object: the debug-build check that catches an arena object used
@@ -23,7 +24,12 @@ namespace Patina.Runtime;
 /// net under it, for what the rule can't see (code it doesn't analyze, an unsafe cast). Objects allocated outside an
 /// arena have the default value, which is always current.
 /// </para>
+/// <para>
+/// For generated code (Keen#'s and Patina's generators): it lives in <c>Patina.Runtime.CompilerServices</c> and is hidden
+/// from IntelliSense. A stale access throws <see cref="StaleArenaObjectException"/>, which stays in <c>Patina.Runtime</c>.
+/// </para>
 /// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 [StructLayout(LayoutKind.Sequential)]
 public readonly struct ArenaGeneration : IEquatable<ArenaGeneration>
 {
@@ -75,25 +81,6 @@ public readonly struct ArenaGeneration : IEquatable<ArenaGeneration>
 
     /// <summary>Whether two generations differ.</summary>
     public static bool operator !=(ArenaGeneration left, ArenaGeneration right) => !left.Equals(right);
-}
-
-/// <summary>An arena object was used after its arena was reset or disposed (the debug-build generation check).</summary>
-public sealed class StaleArenaObjectException : InvalidOperationException
-{
-    /// <summary>
-    /// Creates the exception for an object of <paramref name="typeName"/> allocated in generation
-    /// <paramref name="allocatedIn"/>, whose arena is now at <paramref name="current"/> (null when unknown).
-    /// </summary>
-    public StaleArenaObjectException(string typeName, int allocatedIn, int? current)
-        : base($"This {typeName} came from an arena that has been reset or disposed since"
-            + (current is { } now ? $": it was allocated in generation {allocatedIn}, and the arena is at generation {now}. " : " (its memory has been overwritten). ")
-            + "An arena object can't be used after its arena drops or is reset; copy what must live longer to the heap (a plain 'new').")
-    {
-        TypeName = typeName;
-    }
-
-    /// <summary>The class of the stale object.</summary>
-    public string TypeName { get; }
 }
 
 /// <summary>

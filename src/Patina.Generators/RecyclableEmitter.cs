@@ -84,7 +84,7 @@ internal static class RecyclableEmitter
             w.Line("/// <summary>The generation of the arena this object came from (the debug check behind <see cref=\"ThrowIfStale\"/>).</summary>");
             w.Line(generated);
             w.Line(Never);
-            w.Line($"internal {Runtime}.ArenaGeneration {Generation};");
+            w.Line($"internal {Runtime}.CompilerServices.ArenaGeneration {Generation};");
             w.Line("#endif");
         }
 
@@ -169,7 +169,7 @@ internal static class RecyclableEmitter
         w.Line();
 
         w.Line("/// <summary>Debug builds: records the generation of the arena that handed <paramref name=\"self\"/> out.</summary>");
-        w.Open($"public static void Stamp({self} self, {Runtime}.ArenaGeneration generation)");
+        w.Open($"public static void Stamp({self} self, {Runtime}.CompilerServices.ArenaGeneration generation)");
         w.Line("#if DEBUG");
         w.Line(model.BaseRecyclingClass is { } stampBase ? $"{stampBase}.Stamp(self, generation);" : $"self.{Generation} = generation;");
         w.Line("#endif");
@@ -188,7 +188,7 @@ internal static class RecyclableEmitter
         w.Close();
         w.Line();
 
-        w.Open($"internal static {self} Take(in {Runtime}.InstancePool<{self}> pool)");
+        w.Open($"internal static {self} Take(in {Runtime}.RecyclePool<{self}> pool)");
         w.Line("var self = pool.NewObject();");
         w.Line("Reset(self);");
         w.Line("return self;");
@@ -244,7 +244,7 @@ internal static class RecyclableEmitter
 
             w.Line($"/// <summary>A recycled <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{pool}\"/>, built by its constructor. The caller owns it.</summary>");
             w.Line("[return: global::Patina.Owned]");
-            w.Line($"{constructor.Accessibility} static {self} Construct(in {Runtime}.InstancePool<{self}> {pool}{Parameters(constructor, storedIn: null)})");
+            w.Line($"{constructor.Accessibility} static {self} Construct(in {Runtime}.RecyclePool<{self}> {pool}{Parameters(constructor, storedIn: null)})");
             w.Open("");
             w.Line($"var {names.Self} = {nested}.Take(in {pool});");
             w.Line($"{nested}.Constructor{i}({names.Self}{Arguments(constructor)});");
@@ -314,7 +314,7 @@ internal static class RecyclableEmitter
             w.Line("/// generated <c>Dispose</c> returns it to the pool.");
             w.Line("/// </summary>");
             w.Line("[return: global::Patina.Owned]");
-            w.Line($"{constructor.Accessibility} static {self} New{typeParameters}(this in {Runtime}.InstancePool<{self}> {pool}{Parameters(constructor, storedIn: null)}){model.ConstraintClauses}");
+            w.Line($"{constructor.Accessibility} static {self} New{typeParameters}(this in {Runtime}.RecyclePool<{self}> {pool}{Parameters(constructor, storedIn: null)}){model.ConstraintClauses}");
             w.Line($"    => {recycling}.Construct(in {pool}{Arguments(constructor)});");
         }
 

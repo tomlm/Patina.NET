@@ -19,7 +19,7 @@ namespace Demo
         /// <summary>The generation of the arena this object came from (the debug check behind <see cref="ThrowIfStale"/>).</summary>
         [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-        internal global::Patina.Runtime.ArenaGeneration __patinaGeneration;
+        internal global::Patina.Runtime.CompilerServices.ArenaGeneration __patinaGeneration;
 #endif
 
         /// <summary>
@@ -54,7 +54,7 @@ namespace Demo
             }
 
             /// <summary>Debug builds: records the generation of the arena that handed <paramref name="self"/> out.</summary>
-            public static void Stamp(global::Demo.Empty self, global::Patina.Runtime.ArenaGeneration generation)
+            public static void Stamp(global::Demo.Empty self, global::Patina.Runtime.CompilerServices.ArenaGeneration generation)
             {
 #if DEBUG
                 self.__patinaGeneration = generation;
@@ -72,7 +72,7 @@ namespace Demo
                 return self;
             }
 
-            internal static global::Demo.Empty Take(in global::Patina.Runtime.InstancePool<global::Demo.Empty> pool)
+            internal static global::Demo.Empty Take(in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
             {
                 var self = pool.NewObject();
                 Reset(self);
@@ -102,7 +102,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Empty"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Empty Construct(in global::Patina.Runtime.InstancePool<global::Demo.Empty> pool)
+        public static global::Demo.Empty Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
         {
             var self = global::Demo.Empty.__PatinaRecycling_Empty.Take(in pool);
             global::Demo.Empty.__PatinaRecycling_Empty.Constructor0(self);
@@ -140,7 +140,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Empty New(this in global::Patina.Runtime.InstancePool<global::Demo.Empty> pool)
+        public static global::Demo.Empty New(this in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
             => EmptyRecycling.Construct(in pool);
     }
 }

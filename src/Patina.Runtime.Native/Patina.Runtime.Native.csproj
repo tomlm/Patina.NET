@@ -2,7 +2,7 @@
 
   <!--
     Native memory behind the same allocator interfaces as Patina.Runtime: pools, arenas and a heap over NativeMemory
-    (NativeBufferPool<T> and its NativeBuffer<T>, NativeArena, NativeHeap), the low-level INativeAllocator layer with
+    (NativeArrayPool<T> and its NativeArray<T>, NativeArena, NativeHeap), the low-level INativeAllocator layer with
     NativeAllocator.New/Free, and NativeMemoryManager<T> to lend native blocks to Memory<T>-based APIs. Patina.Runtime's
     managed BufferPool<T> and Arena are the default; reach for these when the code must make no GC allocations at all, or
     needs memory that never moves. The Patina analyzer runs over this project too.
@@ -17,7 +17,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Patina.Runtime.Native</PackageId>
     <Title>Patina.Runtime.Native</Title>
-    <Description>Native-memory allocators checked by the Patina ownership analyzer: NativeBufferPool&lt;T&gt; (fixed slots, handed out as NativeBuffer&lt;T&gt;), NativeArena (a bump arena freed all at once), NativeHeap, the INativeAllocator layer under them, and NativeMemoryManager&lt;T&gt; for Memory&lt;T&gt; APIs. They implement Patina.Runtime's IArena and IBufferPool&lt;T&gt;, so generic code runs on either backing. Nothing touches the GC heap.</Description>
+    <Description>Native-memory allocators checked by the Patina ownership analyzer: NativeArrayPool&lt;T&gt; (fixed slots, handed out as NativeArray&lt;T&gt;), NativeArena (a bump arena freed all at once), NativeHeap, the INativeAllocator layer under them, and NativeMemoryManager&lt;T&gt; for Memory&lt;T&gt; APIs. They implement Patina.Runtime's IArena and IBufferPool&lt;T&gt;, so generic code runs on either backing. Nothing touches the GC heap.</Description>
     <PackageTags>native-memory;allocator;arena;pooling;nativememory;span;ownership;zero-allocation;no-gc</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

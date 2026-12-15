@@ -36,7 +36,7 @@ public class RecyclableSnapshotTests
                 using var arena = new Arena();
                 var n = arena.New<Node>(1);
                 var p = arena.New<Node>(2, n);
-                using var pool = new InstancePool<Node>();
+                using var pool = new RecyclePool<Node>();
                 var m = pool.New(3);
                 return n.Key + p.Key + m.Key;
             }

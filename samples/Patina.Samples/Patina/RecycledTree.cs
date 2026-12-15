@@ -59,13 +59,13 @@ internal static partial class RecycledTree
     public static bool BoxTwice(string value)
     {
         int first;
-        using (var box = InstancePool<Box<string>>.Shared.New(value))
+        using (var box = RecyclePool<Box<string>>.Shared.New(value))
         {
             box.Notes.Add("first");
             first = RuntimeHelpers.GetHashCode(box);    // the object's identity, without keeping a second reference
         }
 
-        using var again = InstancePool<Box<string>>.Shared.New(value + "!");
+        using var again = RecyclePool<Box<string>>.Shared.New(value + "!");
         return RuntimeHelpers.GetHashCode(again) == first && again.Value == value + "!" && again.Notes.Count == 0;
     }
 

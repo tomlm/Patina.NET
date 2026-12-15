@@ -45,7 +45,7 @@ public class OwnReplaceTests
     public void An_Owned_Struct_Is_Disposed_In_Place_And_A_Default_One_Drops_Nothing()
     {
         using var pool = new BufferPool<int>(capacity: 2);
-        var slot = default(Buffer<int>);
+        var slot = default(PooledArray<int>);
         Own.Replace(ref slot, pool.New());
         Assert.Equal(1, pool.InUse);
         Own.Replace(ref slot, pool.New());
@@ -58,7 +58,7 @@ public class OwnReplaceTests
     public void Array_Elements_Can_Be_Replaced()
     {
         var log = new List<string>();
-        using var items = Buffer<Probe>.Allocate(2);
+        using var items = PooledArray<Probe>.Allocate(2);
         Own.Replace(ref items[0], new Probe(log, "a", null));
         Own.Replace(ref items[0], new Probe(log, "b", null));
         Assert.Equal(["drop a"], log);

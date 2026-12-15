@@ -5,7 +5,7 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// A class whose objects an allocator can hand out again: an <see cref="Arena"/> (<see cref="Arena.NewObject{T}"/>)
-/// or an <see cref="InstancePool{T}"/> (<see cref="InstancePool{T}.NewObject"/>).
+/// or an <see cref="RecyclePool{T}"/> (<see cref="RecyclePool{T}.NewObject"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,7 +21,7 @@ namespace Patina.Runtime;
 /// factories reset every field and then run the constructor; hand-written code has to do the same.
 /// </para>
 /// <para>
-/// <see cref="Home"/> is where a pool object goes back when it drops; only <see cref="InstancePool{T}"/> reads and writes
+/// <see cref="Home"/> is where a pool object goes back when it drops; only <see cref="RecyclePool{T}"/> reads and writes
 /// it. A class only ever allocated from an arena can implement it as an auto-property, or as one that stores nothing.
 /// </para>
 /// </remarks>
@@ -33,7 +33,7 @@ public interface IRecyclable<[MoveSafe] TSelf>
     static abstract TSelf CreateBlank();
 
     /// <summary>
-    /// The pool the object goes back to when it drops: set by an <see cref="InstancePool{T}"/> when it hands the object
+    /// The pool the object goes back to when it drops: set by an <see cref="RecyclePool{T}"/> when it hands the object
     /// out, cleared when the object is returned. Null for an object that didn't come from a pool. Only the pool reads it.
     /// </summary>
     object? Home { get; set; }

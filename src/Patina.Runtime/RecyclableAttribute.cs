@@ -3,7 +3,7 @@ using System;
 namespace Patina.Runtime;
 
 /// <summary>
-/// A class whose objects come from an <see cref="Arena"/> or an <see cref="InstancePool{T}"/> and are built by its real
+/// A class whose objects come from an <see cref="Arena"/> or an <see cref="RecyclePool{T}"/> and are built by its real
 /// constructors: Patina's generator (in the Patina.NET package) implements <see cref="IRecyclable{TSelf}"/> on the
 /// <c>partial</c> class and writes, per constructor, <c>arena.New&lt;T&gt;(args)</c> and <c>pool.New(args)</c>.
 /// </summary>

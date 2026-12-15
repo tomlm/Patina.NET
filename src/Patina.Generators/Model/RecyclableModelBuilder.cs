@@ -240,7 +240,7 @@ internal static class RecyclableModelBuilder
 
         if (compilation.GetTypeByMetadataName("Patina.Runtime.IRecyclable`1") is null)
         {
-            return "needs Patina.Runtime (IRecyclable<T>, Arena, InstancePool<T>)";
+            return "needs Patina.Runtime (IRecyclable<T>, Arena, RecyclePool<T>)";
         }
 
         return null;

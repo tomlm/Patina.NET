@@ -2,16 +2,16 @@ using System;
 
 namespace Patina.Runtime.Tests;
 
-public class ValueBufferTests
+public class TempArrayTests
 {
     [Fact]
     public void Inline_Capacity_Is_512_Bytes_Of_Elements_Without_References()
     {
-        Assert.Equal(512, ValueBuffer<byte>.InlineCapacity);
-        Assert.Equal(256, ValueBuffer<char>.InlineCapacity);
-        Assert.Equal(64, ValueBuffer<long>.InlineCapacity);
-        Assert.Equal(0, ValueBuffer<string>.InlineCapacity);
-        Assert.Equal(0, ValueBuffer<(int, string)>.InlineCapacity);
+        Assert.Equal(512, TempArray<byte>.InlineCapacity);
+        Assert.Equal(256, TempArray<char>.InlineCapacity);
+        Assert.Equal(64, TempArray<long>.InlineCapacity);
+        Assert.Equal(0, TempArray<string>.InlineCapacity);
+        Assert.Equal(0, TempArray<(int, string)>.InlineCapacity);
     }
 
     [Theory]
@@ -20,7 +20,7 @@ public class ValueBufferTests
     [InlineData(256)]
     public void Small_Buffers_Live_Inline(int length)
     {
-        using var buffer = new ValueBuffer<char>(length);
+        using var buffer = new TempArray<char>(length);
         Assert.True(buffer.IsInline);
         Assert.Equal(length, buffer.Length);
         Assert.Equal(length, buffer.Span.Length);
@@ -31,7 +31,7 @@ public class ValueBufferTests
     [InlineData(100_000)]
     public void Large_Buffers_Are_Rented_With_Exactly_Length_Elements(int length)
     {
-        using var buffer = new ValueBuffer<char>(length);
+        using var buffer = new TempArray<char>(length);
         Assert.False(buffer.IsInline);
         Assert.Equal(length, buffer.Span.Length);
     }
@@ -39,7 +39,7 @@ public class ValueBufferTests
     [Fact]
     public void Types_With_References_Are_Always_Rented()
     {
-        using var buffer = new ValueBuffer<string>(1);
+        using var buffer = new TempArray<string>(1);
         Assert.False(buffer.IsInline);
         buffer[0] = "x";
         Assert.Equal("x", buffer.Span[0]);
@@ -48,7 +48,7 @@ public class ValueBufferTests
     [Fact]
     public void Inline_Elements_Are_Aligned_And_Writable()
     {
-        using var buffer = new ValueBuffer<long>(64);
+        using var buffer = new TempArray<long>(64);
         for (var i = 0; i < buffer.Length; i++)
         {
             buffer[i] = long.MaxValue - i;
@@ -66,7 +66,7 @@ public class ValueBufferTests
     [Fact]
     public void Each_Span_Access_Sees_The_Same_Storage()
     {
-        using var buffer = new ValueBuffer<int>(4);
+        using var buffer = new TempArray<int>(4);
         buffer.Span.Fill(7);
         Assert.Equal(new[] { 7, 7, 7, 7 }, buffer.Span.ToArray());
     }
@@ -74,7 +74,7 @@ public class ValueBufferTests
     [Fact]
     public void Dispose_Empties_The_Buffer_And_Is_Idempotent_On_The_Same_Variable()
     {
-        var buffer = new ValueBuffer<byte>(10_000);
+        var buffer = new TempArray<byte>(10_000);
         buffer.Dispose();
         Assert.Equal(0, buffer.Length);
         Assert.True(buffer.Span.IsEmpty);
@@ -84,7 +84,7 @@ public class ValueBufferTests
     [Fact]
     public void Clear_On_Return_Clears_Inline_Storage()
     {
-        var buffer = new ValueBuffer<int>(8, clearOnReturn: true);
+        var buffer = new TempArray<int>(8, clearOnReturn: true);
         var span = buffer.Span;
         span.Fill(42);
         buffer.Dispose();
@@ -94,7 +94,7 @@ public class ValueBufferTests
     [Fact]
     public void Without_Clear_On_Return_Inline_Storage_Is_Left_Alone()
     {
-        var buffer = new ValueBuffer<int>(8);
+        var buffer = new TempArray<int>(8);
         var span = buffer.Span;
         span.Fill(42);
         buffer.Dispose();
@@ -104,7 +104,7 @@ public class ValueBufferTests
     [Fact]
     public void Clear_On_Return_Clears_The_Rental()
     {
-        var buffer = new ValueBuffer<int>(3001, clearOnReturn: true);
+        var buffer = new TempArray<int>(3001, clearOnReturn: true);
         var span = buffer.Span;
         span.Fill(42);
         buffer.Dispose();
@@ -113,5 +113,5 @@ public class ValueBufferTests
 
     [Fact]
     public void Negative_Length_Throws()
-        => Assert.Throws<ArgumentOutOfRangeException>(() => new ValueBuffer<int>(-1));
+        => Assert.Throws<ArgumentOutOfRangeException>(() => new TempArray<int>(-1));
 }

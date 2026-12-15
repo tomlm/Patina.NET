@@ -20,8 +20,8 @@ namespace Patina.Runtime;
 /// <para>
 /// <b><see cref="Shared"/></b> is one thread-safe pool per class, designed like <see cref="System.Buffers.ArrayPool{T}.Shared"/>:
 /// each thread keeps a few objects of its own, and a bounded store behind a lock holds the rest, so
-/// <c>new(InstancePool&lt;Message&gt;.Shared) Message(...)</c> works anywhere and an object may be dropped on a different
-/// thread from the one that took it. A pool created with <c>new InstancePool&lt;T&gt;(capacity)</c> is single-threaded and
+/// <c>new(RecyclePool&lt;Message&gt;.Shared) Message(...)</c> works anywhere and an object may be dropped on a different
+/// thread from the one that took it. A pool created with <c>new RecyclePool&lt;T&gt;(capacity)</c> is single-threaded and
 /// drops (letting go of the objects it holds) like any owned value.
 /// </para>
 /// <para>
@@ -35,35 +35,35 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">A <c>.ks</c> class allocated with <c>new(pool)</c>; the compiler implements <see cref="IRecyclable{TSelf}"/> on it.</typeparam>
 [Owned]
-public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
+public struct RecyclePool<[MoveSafe] T> : IRecyclePool<T>, IDisposable
     where T : class, IRecyclable<T>
 {
     /// <summary>The returned objects a pool keeps by default.</summary>
     public const int DefaultCapacity = 64;
 
     [Owns]
-    private static InstancePool<T> s_shared = new(new InstancePoolState<T>(SharedCapacity(), shared: true));
+    private static RecyclePool<T> s_shared = new(new RecyclePoolState<T>(SharedCapacity(), shared: true));
 
-    private InstancePoolState<T>? _state;
+    private RecyclePoolState<T>? _state;
 
     /// <summary>Creates a single-threaded pool that keeps up to <see cref="DefaultCapacity"/> returned objects.</summary>
     /// <remarks>
-    /// Declared explicitly: for a struct, <c>new InstancePool&lt;T&gt;()</c> would otherwise skip a constructor whose
+    /// Declared explicitly: for a struct, <c>new RecyclePool&lt;T&gt;()</c> would otherwise skip a constructor whose
     /// parameters are all optional and produce a pool with no state.
     /// </remarks>
-    public InstancePool()
+    public RecyclePool()
         : this(DefaultCapacity)
     {
     }
 
     /// <summary>Creates a single-threaded pool that keeps up to <paramref name="capacity"/> returned objects.</summary>
-    public InstancePool(int capacity)
+    public RecyclePool(int capacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
-        _state = new InstancePoolState<T>(capacity, shared: false);
+        _state = new RecyclePoolState<T>(capacity, shared: false);
     }
 
-    private InstancePool(InstancePoolState<T> state)
+    private RecyclePool(RecyclePoolState<T> state)
     {
         _state = state;
     }
@@ -71,9 +71,9 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     /// <summary>
     /// The process-wide, thread-safe pool of <typeparamref name="T"/>: per-thread caches in front of a bounded store.
     /// It never drops; disposing it does nothing. Returned by reference so it can be passed as <c>ref</c> to generic
-    /// code (<c>M(ref InstancePool&lt;T&gt;.Shared)</c>).
+    /// code (<c>M(ref RecyclePool&lt;T&gt;.Shared)</c>).
     /// </summary>
-    public static ref InstancePool<T> Shared => ref s_shared;
+    public static ref RecyclePool<T> Shared => ref s_shared;
 
     /// <summary>Whether the pool can hand out objects (false for a default or disposed pool).</summary>
     public readonly bool IsAllocated => _state is { Disposed: false };
@@ -123,12 +123,12 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     {
         switch (item.Home)
         {
-            case InstancePoolState<T> home:
+            case RecyclePoolState<T> home:
                 item.Home = null;
                 home.Return(item);
                 return;
 
-            case IInstancePoolHome other:
+            case IRecyclePoolHome other:
                 item.Home = null;
                 other.Return(item);
                 return;
@@ -136,13 +136,13 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     }
 
     /// <summary>
-    /// Moves this InstancePool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// Moves this RecyclePool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
     /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
     /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
     [return: Moved]
-    public InstancePool<T> Move()
+    public RecyclePool<T> Move()
     {
         var moved = this;
         this = default;
@@ -168,11 +168,11 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     private static int SharedCapacity() => Math.Max(DefaultCapacity, 16 * Environment.ProcessorCount);
 
     [DoesNotReturn]
-    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(InstancePool<T>));
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(RecyclePool<T>));
 }
 
-/// <summary>A pool, without its class: what <see cref="InstancePool{T}.ReturnToPool"/> finds in a derived class's object.</summary>
-internal interface IInstancePoolHome
+/// <summary>A pool, without its class: what <see cref="RecyclePool{T}.ReturnToPool"/> finds in a derived class's object.</summary>
+internal interface IRecyclePoolHome
 {
     void Return(object item);
 }
@@ -181,7 +181,7 @@ internal interface IInstancePoolHome
 /// A pool's store of returned objects: a bounded stack. The shared pool puts a small per-thread cache in front of it and
 /// takes a lock for the stack itself, as <see cref="System.Buffers.ArrayPool{T}.Shared"/> does per size.
 /// </summary>
-internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
+internal sealed class RecyclePoolState<[MoveSafe] T> : IRecyclePoolHome
     where T : class, IRecyclable<T>
 {
     /// <summary>The objects each thread's cache holds for the shared pool.</summary>
@@ -196,7 +196,7 @@ internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
     private readonly T?[] _items;
     private int _count;
 
-    public InstancePoolState(int capacity, bool shared)
+    public RecyclePoolState(int capacity, bool shared)
     {
         Capacity = capacity;
         IsShared = shared;
@@ -286,7 +286,7 @@ internal sealed class InstancePoolState<[MoveSafe] T> : IInstancePoolHome
         }
     }
 
-    void IInstancePoolHome.Return(object item) => Return((T)item);
+    void IRecyclePoolHome.Return(object item) => Return((T)item);
 
     public void Dispose()
     {

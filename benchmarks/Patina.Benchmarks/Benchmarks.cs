@@ -6,7 +6,7 @@ using Patina.Runtime;
 
 namespace Patina.Benchmarks;
 
-/// <summary>Stackalloc-or-rent scratch space against <see cref="ValueBuffer{T}"/>.</summary>
+/// <summary>Stackalloc-or-rent scratch space against <see cref="TempArray{T}"/>.</summary>
 [MemoryDiagnoser]
 public class ScratchBenchmarks
 {
@@ -34,16 +34,16 @@ public class ScratchBenchmarks
     }
 
     [Benchmark]
-    public int ValueBuffer()
+    public int TempArray()
     {
-        using var buffer = new ValueBuffer<byte>(Length);
+        using var buffer = new TempArray<byte>(Length);
         var span = buffer.Span;
         span.Fill(1);
         return span[^1];
     }
 }
 
-/// <summary>Rent/try/finally/return against <see cref="Buffer{T}"/>, and against a plain allocation.</summary>
+/// <summary>Rent/try/finally/return against <see cref="PooledArray{T}"/>, and against a plain allocation.</summary>
 [MemoryDiagnoser]
 public class RentalBenchmarks
 {
@@ -75,9 +75,9 @@ public class RentalBenchmarks
     }
 
     [Benchmark]
-    public int Buffer()
+    public int PooledArray()
     {
-        using var buffer = Buffer<byte>.Rent(Length);
+        using var buffer = PooledArray<byte>.Rent(Length);
         var span = buffer.Span;
         span.Fill(1);
         return span[^1];

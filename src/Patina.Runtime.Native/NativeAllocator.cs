@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using Patina.Runtime.CompilerServices;
 
 namespace Patina.Runtime.Native;
 

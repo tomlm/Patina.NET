@@ -49,7 +49,7 @@ public class OwnershipRulesTests
             }
 
             static void HandOff(BufferPool<int> pool) => Keep(pool.New());
-            static void Keep([Owns] Buffer<int> lease) => lease.Dispose();
+            static void Keep([Owns] PooledArray<int> lease) => lease.Dispose();
 
             static int FromArena()
             {
@@ -76,13 +76,13 @@ public class OwnershipRulesTests
 
             static int Scoped()
             {
-                using var pool = new NativeBufferPool<int>(capacity: 4, slotLength: 16);
+                using var pool = new NativeArrayPool<int>(capacity: 4, slotLength: 16);
                 using var lease = pool.New();
                 lease.Span.Fill(2);
                 return Sum(lease.Span);
             }
 
-            static int Try(NativeBufferPool<int> pool)
+            static int Try(NativeArrayPool<int> pool)
             {
                 if (!pool.TryNew(out var lease))
                     return 0;
@@ -91,8 +91,8 @@ public class OwnershipRulesTests
                     return lease.Length;
             }
 
-            static void HandOff(NativeBufferPool<int> pool) => Keep(pool.New());
-            static void Keep([Owns] NativeBuffer<int> lease) => lease.Dispose();
+            static void HandOff(NativeArrayPool<int> pool) => Keep(pool.New());
+            static void Keep([Owns] NativeArray<int> lease) => lease.Dispose();
 
             static int FromArena()
             {
@@ -123,7 +123,7 @@ public class OwnershipRulesTests
             {
                 var heap = new NativeHeap();
                 var arena = new NativeArena();
-                var pool = new NativeBufferPool<long>(capacity: 2);
+                var pool = new NativeArrayPool<long>(capacity: 2);
                 try
                 {
                     return Churn(ref heap) + Churn(ref arena) + Churn(ref pool);
@@ -198,7 +198,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT025", """
-        static Buffer<int> Escapes()
+        static PooledArray<int> Escapes()
         {
             using var pool = new BufferPool<int>(4);
             return pool.New();
@@ -232,17 +232,17 @@ public class OwnershipRulesTests
 
     [Theory]
     [InlineData("PAT001", """
-        static void Leak(NativeBufferPool<int> pool)
+        static void Leak(NativeArrayPool<int> pool)
         {
             var lease = pool.New();
             lease.Span.Fill(1);
         }
         """)]
     [InlineData("PAT008", """
-        static int Discarded(NativeBufferPool<int> pool) => pool.New().Length;
+        static int Discarded(NativeArrayPool<int> pool) => pool.New().Length;
         """)]
     [InlineData("PAT002", """
-        static void UseAfterReturn(NativeBufferPool<int> pool)
+        static void UseAfterReturn(NativeArrayPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -250,7 +250,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT004", """
-        static void ReturnedTwice(NativeBufferPool<int> pool)
+        static void ReturnedTwice(NativeArrayPool<int> pool)
         {
             var lease = pool.New();
             lease.Dispose();
@@ -258,7 +258,7 @@ public class OwnershipRulesTests
         }
         """)]
     [InlineData("PAT010", """
-        static void Copied(NativeBufferPool<int> pool)
+        static void Copied(NativeArrayPool<int> pool)
         {
             using var lease = pool.New();
             var copy = lease;
@@ -267,7 +267,7 @@ public class OwnershipRulesTests
     [InlineData("PAT001", """
         static void PoolLeak()
         {
-            var pool = new NativeBufferPool<int>(4);
+            var pool = new NativeArrayPool<int>(4);
             pool.New().Dispose();
         }
         """)]
@@ -282,16 +282,16 @@ public class OwnershipRulesTests
     [InlineData("PAT025", """
         static void PoolFirst()
         {
-            var pool = new NativeBufferPool<int>(4);
+            var pool = new NativeArrayPool<int>(4);
             var lease = pool.New();
             pool.Dispose();
             lease.Dispose();
         }
         """)]
     [InlineData("PAT025", """
-        static NativeBuffer<int> Escapes()
+        static NativeArray<int> Escapes()
         {
-            using var pool = new NativeBufferPool<int>(4);
+            using var pool = new NativeArrayPool<int>(4);
             return pool.New();
         }
         """)]
@@ -339,7 +339,7 @@ public class OwnershipRulesTests
             .Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(p) is "netstandard.dll")
             .Append(typeof(BufferPool<>).Assembly.Location)
-            .Append(typeof(NativeBufferPool<>).Assembly.Location)
+            .Append(typeof(NativeArrayPool<>).Assembly.Location)
             .Append(typeof(OwnedAttribute).Assembly.Location)
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
 

@@ -211,12 +211,12 @@ public class DeclaredDisposableTests
     }
 
     [Fact]
-    public async Task A_Generated_Dispose_Releases_A_Buffer_Field()
+    public async Task A_Generated_Dispose_Releases_A_PooledArray_Field()
         => Assert.Empty(await IdsAsync("""
             [Owned]
             public sealed partial class Generated : IDisposable
             {
-                [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
+                [Owns] private PooledArray<byte> _scratch = PooledArray<byte>.Rent(4096);
             }
             """));
 
@@ -275,7 +275,7 @@ public class DeclaredDisposableTests
             {
                 public static string Run()
                 {
-                    var pool = new InstancePool<Message>(4);
+                    var pool = new RecyclePool<Message>(4);
                     var first = pool.New(1);
                     first.Dispose();               // back to the pool
                     var second = pool.New(2);
@@ -298,7 +298,7 @@ public class DeclaredDisposableTests
             {
                 public static string Run()
                 {
-                    var pool = new InstancePool<Message>(4);
+                    var pool = new RecyclePool<Message>(4);
                     var first = pool.New(new Recorder("a"));
                     first.Dispose();
                     var second = pool.New(new Recorder("b"));

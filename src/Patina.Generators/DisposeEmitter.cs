@@ -291,7 +291,7 @@ internal static class DisposeEmitter
     {
         if (model.ReturnToPool is { } type)
         {
-            w.Line((disposing ? "if (disposing) " : "") + $"global::Patina.Runtime.InstancePool<{type}>.ReturnToPool(this);");
+            w.Line((disposing ? "if (disposing) " : "") + $"global::Patina.Runtime.RecyclePool<{type}>.ReturnToPool(this);");
         }
     }
 

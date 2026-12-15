@@ -15,9 +15,9 @@ namespace Patina.Samples;
 [Owned]
 public partial struct Frame : IDisposable
 {
-    [Owns] private Buffer<byte> _data;   // goes back to the pool that served it when the frame is disposed
+    [Owns] private PooledArray<byte> _data;   // goes back to the pool that served it when the frame is disposed
 
-    public Frame([Owns] Buffer<byte> data) => _data = data;
+    public Frame([Owns] PooledArray<byte> data) => _data = data;
 
     public readonly Span<byte> Data => _data.AsSpan();
 
@@ -28,11 +28,11 @@ public partial struct Frame : IDisposable
 [Owned]
 public sealed partial class FrameQueue : IDisposable
 {
-    [Owns] private Buffer<Frame> _items;
+    [Owns] private PooledArray<Frame> _items;
     private int _head;
     private int _count;
 
-    public FrameQueue(int capacity) => _items = Buffer<Frame>.Allocate(capacity);
+    public FrameQueue(int capacity) => _items = PooledArray<Frame>.Allocate(capacity);
 
     public int Count => _count;
 

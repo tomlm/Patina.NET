@@ -1,3 +1,5 @@
+using Patina.Runtime.CompilerServices;
+
 namespace Patina.Runtime.Native.Tests;
 
 /// <summary>Native classes' debug check: a word after each struct holds its arena's generation.</summary>

@@ -14,7 +14,7 @@ public class PoolTests
         dirty.AsSpan().Fill(7);
         System.Buffers.ArrayPool<byte>.Shared.Return(dirty);
 
-        var lease = Buffer<byte>.Rent(10);
+        var lease = PooledArray<byte>.Rent(10);
         Assert.True(lease.IsAllocated);
         Assert.Equal(10, lease.Length);
         Assert.Equal(10, lease.Memory.Length);
@@ -27,7 +27,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Lease_Of_References_Is_Cleared_On_Return_So_The_Pool_Keeps_Nothing_Alive()
     {
-        var lease = Buffer<object?>.Rent(4);
+        var lease = PooledArray<object?>.Rent(4);
         Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray<object?>(lease.Memory, out var segment));
         var array = segment.Array!;
         lease[0] = new object();
@@ -41,7 +41,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Buffer_Of_References_Clears_Them_On_Return()
     {
-        var owned = Buffer<object?>.Rent(2);
+        var owned = PooledArray<object?>.Rent(2);
         Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray<object?>(owned.Memory, out var segment));
         var array = segment.Array!;
         owned[1] = new object();
@@ -52,7 +52,7 @@ public class PoolTests
     [Fact]
     public void A_Rented_Buffer_Reads_Like_An_Array()
     {
-        var array = Buffer<byte>.Rent(3);
+        var array = PooledArray<byte>.Rent(3);
         Assert.Equal(3, array.Length);
         array[2] = 9;
         Assert.Equal(9, array.Span[2]);
@@ -200,7 +200,7 @@ public class PoolTests
         Assert.Throws<ObjectDisposedException>(() => pool.TryNew(out _));
         Assert.Throws<ObjectDisposedException>(() => copy.TryNew(out _));
 
-        var lease = default(Buffer<int>);
+        var lease = default(PooledArray<int>);
         Assert.False(lease.IsAllocated);
         Assert.True(lease.Span.IsEmpty);
         Assert.True(lease.Memory.IsEmpty);
@@ -253,7 +253,7 @@ public class PoolTests
         // More leases out at once than ArrayPool<T>.Shared would keep per core: the private pool keeps them all.
         const int Capacity = 512;
         using var pool = new BufferPool<byte>(capacity: Capacity, slotLength: 240);
-        var leases = new Buffer<byte>[Capacity];
+        var leases = new PooledArray<byte>[Capacity];
         Cycle(pool, leases);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 20; i++)
@@ -263,7 +263,7 @@ public class PoolTests
 
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
 
-        static void Cycle(BufferPool<byte> pool, Buffer<byte>[] leases)
+        static void Cycle(BufferPool<byte> pool, PooledArray<byte>[] leases)
         {
             for (var i = 0; i < leases.Length; i++)
             {
@@ -358,7 +358,7 @@ public class PoolTests
         Assert.Equal(0, pool.InUse);
     }
 
-    private static Buffer<int> NewFrom(BufferPool<int> pool) => pool.New();
+    private static PooledArray<int> NewFrom(BufferPool<int> pool) => pool.New();
 
     private struct Point
     {

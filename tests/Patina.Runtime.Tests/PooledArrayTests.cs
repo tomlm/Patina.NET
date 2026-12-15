@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Patina.Runtime.Tests;
 
-public class BufferTests
+public class PooledArrayTests
 {
     [Theory]
     [InlineData(1)]
@@ -12,7 +12,7 @@ public class BufferTests
     [InlineData(1 << 20)]
     public void Has_Exactly_Length_Usable_Elements(int length)
     {
-        using var buffer = Buffer<byte>.Rent(length);
+        using var buffer = PooledArray<byte>.Rent(length);
         Assert.Equal(length, buffer.Length);
         Assert.Equal(length, buffer.Span.Length);
         Assert.Equal(length, buffer.Memory.Length);
@@ -23,7 +23,7 @@ public class BufferTests
     [Fact]
     public void Zero_Length_Rents_Nothing()
     {
-        using var buffer = Buffer<int>.Rent(0);
+        using var buffer = PooledArray<int>.Rent(0);
         Assert.True(buffer.IsEmpty);
         Assert.True(buffer.Span.IsEmpty);
         Assert.Equal(0, buffer.Segment.Count);
@@ -32,7 +32,7 @@ public class BufferTests
     [Fact]
     public void Default_Is_An_Empty_Buffer_That_Disposes_Safely()
     {
-        var buffer = default(Buffer<int>);
+        var buffer = default(PooledArray<int>);
         Assert.True(buffer.IsEmpty);
         buffer.Dispose();
     }
@@ -40,7 +40,7 @@ public class BufferTests
     [Fact]
     public void Dispose_Empties_The_Buffer()
     {
-        var buffer = Buffer<int>.Rent(10);
+        var buffer = PooledArray<int>.Rent(10);
         buffer.Dispose();
         Assert.True(buffer.IsEmpty);
         Assert.True(buffer.Span.IsEmpty);
@@ -50,7 +50,7 @@ public class BufferTests
     [Fact]
     public void Elements_Are_Writable_Through_Every_View()
     {
-        using var buffer = Buffer<int>.Rent(3);
+        using var buffer = PooledArray<int>.Rent(3);
         buffer[0] = 1;
         buffer.Span[1] = 2;
         buffer.Memory.Span[2] = 3;
@@ -67,7 +67,7 @@ public class BufferTests
     [Fact]
     public void Clear_On_Return_Clears_The_Used_Elements()
     {
-        var buffer = Buffer<int>.Rent(3003, clearOnReturn: true);
+        var buffer = PooledArray<int>.Rent(3003, clearOnReturn: true);
         var array = buffer.Segment.Array!;
         buffer.Span.Fill(42);
         buffer.Dispose();
@@ -77,7 +77,7 @@ public class BufferTests
     [Fact]
     public void References_Are_Always_Cleared()
     {
-        var buffer = Buffer<string>.Rent(3);
+        var buffer = PooledArray<string>.Rent(3);
         var array = buffer.Segment.Array!;
         buffer.Span.Fill("x");
         buffer.Dispose();
@@ -87,7 +87,7 @@ public class BufferTests
     [Fact]
     public async Task Crosses_Await()
     {
-        using var buffer = Buffer<byte>.Rent(4);
+        using var buffer = PooledArray<byte>.Rent(4);
         using var stream = new MemoryStream(new byte[] { 1, 2, 3, 4 });
         var read = await stream.ReadAsync(buffer.Memory);
         Assert.Equal(4, read);
@@ -108,16 +108,16 @@ public class BufferTests
 public sealed partial class Parser : IDisposable
 {
     [Owns]
-    private Buffer<byte> _scratch;
+    private PooledArray<byte> _scratch;
 
-    public Parser(int size) => _scratch = Buffer<byte>.Rent(size);
+    public Parser(int size) => _scratch = PooledArray<byte>.Rent(size);
 
     public Span<byte> Scratch => _scratch.Span;
 }
 
 public class TakeTests
 {
-    private Buffer<byte> _field = Buffer<byte>.Rent(8);
+    private PooledArray<byte> _field = PooledArray<byte>.Rent(8);
 
     [Fact]
     public void Own_Take_Moves_A_Struct_Out_Of_A_Field_And_Resets_It()

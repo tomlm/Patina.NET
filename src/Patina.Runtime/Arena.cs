@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Patina;
+using Patina.Runtime.CompilerServices;
 
 namespace Patina.Runtime;
 

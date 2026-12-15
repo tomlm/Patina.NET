@@ -16,7 +16,7 @@ internal static class Scratch
 {
     public static string Hex(ReadOnlySpan<byte> bytes)
     {
-        using var chars = new ValueBuffer<char>(bytes.Length * 2);
+        using var chars = new TempArray<char>(bytes.Length * 2);
         for (int i = 0; i < bytes.Length; i++)
         {
             bytes[i].TryFormat(chars.Span.Slice(i * 2, 2), out _, "x2");
@@ -28,7 +28,7 @@ internal static class Scratch
     public static bool TryParseAll(string csv, out int sum)
     {
         sum = 0;
-        using var utf8 = new ValueBuffer<byte>(Encoding.UTF8.GetMaxByteCount(csv.Length));
+        using var utf8 = new TempArray<byte>(Encoding.UTF8.GetMaxByteCount(csv.Length));
         int length = Encoding.UTF8.GetBytes(csv, utf8.Span);
         ReadOnlySpan<byte> rest = utf8.Span[..length];
         while (!rest.IsEmpty)
@@ -49,7 +49,7 @@ internal static class Scratch
 
     public static int Checksum(Stream stream, bool secret)
     {
-        var buffer = new ValueBuffer<byte>(4096, clearOnReturn: secret);
+        var buffer = new TempArray<byte>(4096, clearOnReturn: secret);
         try
         {
             int read, sum = 0;
@@ -74,7 +74,7 @@ internal static class Rentals
 {
     public static async Task<long> CopyAsync(Stream source, Stream destination, CancellationToken cancellationToken)
     {
-        using var buffer = Buffer<byte>.Rent(81920);
+        using var buffer = PooledArray<byte>.Rent(81920);
         long total = 0;
         int read;
         while ((read = await source.ReadAsync(buffer.Memory, cancellationToken).ConfigureAwait(false)) > 0)
@@ -87,9 +87,9 @@ internal static class Rentals
     }
 
     [return: Owned]
-    public static Buffer<byte> ReadChunk(Stream stream, int size)
+    public static PooledArray<byte> ReadChunk(Stream stream, int size)
     {
-        var chunk = Buffer<byte>.Rent(size);
+        var chunk = PooledArray<byte>.Rent(size);
         try
         {
             stream.ReadExactly(chunk.Span);
@@ -107,7 +107,7 @@ internal static class Rentals
 /// <summary>A producer hands chunks to a consumer that owns them from then on.</summary>
 internal sealed class ChunkPipeline
 {
-    private readonly Channel<Buffer<byte>> _channel = Channel.CreateUnbounded<Buffer<byte>>();
+    private readonly Channel<PooledArray<byte>> _channel = Channel.CreateUnbounded<PooledArray<byte>>();
 
     public void Produce(Stream stream, int size)
     {
@@ -115,7 +115,7 @@ internal sealed class ChunkPipeline
         Enqueue(chunk);
     }
 
-    private void Enqueue([Owns] Buffer<byte> chunk)
+    private void Enqueue([Owns] PooledArray<byte> chunk)
     {
         if (!_channel.Writer.TryWrite(Own.Escape(chunk)))
         {
@@ -139,14 +139,14 @@ internal sealed class ChunkPipeline
 [Owned]
 internal sealed partial class LineReader : IDisposable
 {
-    [Owns] private Buffer<char> _line;
+    [Owns] private PooledArray<char> _line;
     [Owns] private PooledList<int> _breaks;
     private readonly TextReader _reader;
 
     public LineReader(TextReader reader, int maxLine)
     {
         _reader = reader;
-        _line = Buffer<char>.Rent(maxLine);
+        _line = PooledArray<char>.Rent(maxLine);
         _breaks = new PooledList<int>(16);
     }
 

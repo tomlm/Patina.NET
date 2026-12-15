@@ -15,7 +15,7 @@ public partial class MoveTests
     public void A_Using_Variable_Releases_Its_Buffer_Exactly_Once(bool move)
     {
         using var pool = new BufferPool<byte>(capacity: 2, slotLength: 16);
-        var kept = default(Buffer<byte>);
+        var kept = default(PooledArray<byte>);
         {
             using var buffer = pool.New();
             buffer[0] = 7;
@@ -43,7 +43,7 @@ public partial class MoveTests
     [Fact]
     public void A_Rented_Buffer_Moves()
     {
-        using var buffer = Buffer<int>.Rent(4);
+        using var buffer = PooledArray<int>.Rent(4);
         buffer[3] = 42;
         using var moved = buffer.Move();
         Assert.False(buffer.IsAllocated);
@@ -52,11 +52,11 @@ public partial class MoveTests
     }
 
     [Fact]
-    public void A_Buffer_Of_Disposables_Drops_Its_Elements_Once()
+    public void A_PooledArray_Of_Disposables_Drops_Its_Elements_Once()
     {
         var drops = 0;
         {
-            using var outer = Buffer<Counter>.Allocate(2);
+            using var outer = PooledArray<Counter>.Allocate(2);
             outer[0] = new Counter(() => drops++);
             outer[1] = new Counter(() => drops++);
             using var moved = outer.Move();
@@ -78,9 +78,9 @@ public partial class MoveTests
     }
 
     [Fact]
-    public void A_ValueBuffer_Moves()
+    public void A_TempArray_Moves()
     {
-        using var buffer = new ValueBuffer<int>(1000);   // rented, not inline
+        using var buffer = new TempArray<int>(1000);   // rented, not inline
         buffer.Span[999] = 5;
         using var moved = buffer.Move();
         Assert.Equal(0, buffer.Length);
@@ -101,7 +101,7 @@ public partial class MoveTests
         Assert.False(arena.IsAllocated);
         Assert.True(movedArena.IsAllocated);
 
-        using var instances = new InstancePool<Counter>();
+        using var instances = new RecyclePool<Counter>();
         using var movedInstances = instances.Move();
         Assert.False(instances.IsAllocated);
         Assert.True(movedInstances.IsAllocated);
@@ -131,9 +131,9 @@ public partial class MoveTests
     [Owned]
     private partial struct Frame : IDisposable
     {
-        [Owns] private Buffer<byte> _data;
+        [Owns] private PooledArray<byte> _data;
 
-        public Frame([Owns] Buffer<byte> data) => _data = data;
+        public Frame([Owns] PooledArray<byte> data) => _data = data;
     }
 
     private sealed class Counter(Action? onDispose) : IDisposable, IRecyclable<Counter>

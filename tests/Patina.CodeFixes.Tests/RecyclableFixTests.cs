@@ -20,7 +20,7 @@ public class RecyclableFixTests
         public static class NodeRecyclingExtensions
         {
             public static TSelf New<TSelf>(this in Arena arena) where TSelf : class, IRecyclable<TSelf>, IRecyclable<Node> => null!;
-            public static Node New(this in InstancePool<Node> pool) => null!;
+            public static Node New(this in RecyclePool<Node> pool) => null!;
         }
         """;
 
@@ -40,7 +40,7 @@ public class RecyclableFixTests
         {
             static int Run(ref Arena arena) => {|PAT039:arena.NewObject<Node>()|}.Key;
 
-            static Node Take(in InstancePool<Node> pool) => {|PAT039:pool.NewObject()|};
+            static Node Take(in RecyclePool<Node> pool) => {|PAT039:pool.NewObject()|};
         }
         """ + Generated,
         """
@@ -57,7 +57,7 @@ public class RecyclableFixTests
         {
             static int Run(ref Arena arena) => arena.New<Node>().Key;
 
-            static Node Take(in InstancePool<Node> pool) => pool.New();
+            static Node Take(in RecyclePool<Node> pool) => pool.New();
         }
         """ + Generated,
         EquivalenceKeys.UseRecyclableFactory);

@@ -2,12 +2,12 @@ using System;
 
 namespace Patina.Runtime.Native.Tests;
 
-public class NativeBufferPoolTests
+public class NativeArrayPoolTests
 {
     [Fact]
     public void Rent_Hands_Out_Zeroed_Slots_Of_The_Slot_Length()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 8);
+        using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
         using var lease = pool.New();
         Assert.True(lease.IsAllocated);
         Assert.Equal(8, lease.Length);
@@ -19,7 +19,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Disposing_A_Lease_Returns_Its_Slot_Zeroed_For_The_Next_Renter()
     {
-        using var pool = new NativeBufferPool<long>(capacity: 1, slotLength: 4);
+        using var pool = new NativeArrayPool<long>(capacity: 1, slotLength: 4);
         var first = pool.New();
         first.Span.Fill(7);
         first.Dispose();
@@ -32,7 +32,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Single_Value_Pool_Exposes_Value_By_Reference()
     {
-        using var pool = new NativeBufferPool<Point>(capacity: 4);
+        using var pool = new NativeArrayPool<Point>(capacity: 4);
         using var lease = pool.New();
         lease.Value.X = 3;
         lease.Value.Y = 4;
@@ -43,7 +43,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Slots_Do_Not_Overlap()
     {
-        using var pool = new NativeBufferPool<byte>(capacity: 3, slotLength: 5);
+        using var pool = new NativeArrayPool<byte>(capacity: 3, slotLength: 5);
         using var a = pool.New();
         using var b = pool.New();
         using var c = pool.New();
@@ -58,7 +58,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Exhausted_Pool_Throws_From_New_And_Fails_TryNew()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 1);
+        using var pool = new NativeArrayPool<int>(capacity: 1);
         using var held = pool.New();
         Assert.False(pool.TryNew(out var none));
         Assert.False(none.IsAllocated);
@@ -69,7 +69,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Returning_A_Slot_Twice_Through_A_Copy_Throws()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 2);
+        using var pool = new NativeArrayPool<int>(capacity: 2);
         var lease = pool.New();
         var copy = lease;
         lease.Dispose();
@@ -81,14 +81,14 @@ public class NativeBufferPoolTests
     [Fact]
     public void Default_And_Disposed_Pools_Report_Nothing_And_Refuse_New()
     {
-        var pool = new NativeBufferPool<int>(capacity: 2);
+        var pool = new NativeArrayPool<int>(capacity: 2);
         pool.Dispose();
         pool.Dispose();
         Assert.False(pool.IsAllocated);
         Assert.Equal(0, pool.Capacity);
         Assert.Throws<ObjectDisposedException>(() => pool.TryNew(out _));
 
-        var lease = default(NativeBuffer<int>);
+        var lease = default(NativeArray<int>);
         Assert.False(lease.IsAllocated);
         Assert.True(lease.Span.IsEmpty);
         Assert.Throws<InvalidOperationException>(() => lease.Value);
@@ -98,14 +98,14 @@ public class NativeBufferPoolTests
     [Fact]
     public void Invalid_Sizes_Throw()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new NativeBufferPool<int>(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new NativeBufferPool<int>(1, slotLength: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new NativeArrayPool<int>(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new NativeArrayPool<int>(1, slotLength: 0));
     }
 
     [Fact]
     public void Renting_And_Returning_Makes_No_GC_Allocations()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 16, slotLength: 64);
+        using var pool = new NativeArrayPool<int>(capacity: 16, slotLength: 64);
         Cycle(pool);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 1000; i++)
@@ -115,7 +115,7 @@ public class NativeBufferPoolTests
 
         Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
 
-        static void Cycle(NativeBufferPool<int> pool)
+        static void Cycle(NativeArrayPool<int> pool)
         {
             using var a = pool.New();
             using var b = pool.New();
@@ -127,7 +127,7 @@ public class NativeBufferPoolTests
     [Fact]
     public void Rent_And_Return_By_Token_Take_And_Give_Back_A_Zeroed_Prefix_Of_A_Slot()
     {
-        var pool = new NativeBufferPool<int>(capacity: 1, slotLength: 8);
+        var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
         try
         {
             var span = pool.Rent(3, out var token);
@@ -172,7 +172,7 @@ public class NativeBufferPoolTests
             }
         }
 
-        var native = new NativeBufferPool<int>(capacity: 1, slotLength: 4);
+        var native = new NativeArrayPool<int>(capacity: 1, slotLength: 4);
         var managed = new BufferPool<int>(capacity: 1, slotLength: 4);
         try
         {
@@ -187,7 +187,7 @@ public class NativeBufferPoolTests
         }
     }
 
-    private static NativeBuffer<int> RentFrom(NativeBufferPool<int> pool) => pool.New();
+    private static NativeArray<int> RentFrom(NativeArrayPool<int> pool) => pool.New();
 
     private struct Point
     {

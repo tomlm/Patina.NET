@@ -1,5 +1,6 @@
 using System;
 using Patina;
+using Patina.Runtime.CompilerServices;
 
 namespace Patina.Runtime;
 
@@ -56,7 +57,7 @@ public interface IArena
 
 /// <summary>
 /// A pool of buffers, each returned on its own: Patina.Runtime's <see cref="BufferPool{T}"/> (managed) and Patina.Runtime.Native's
-/// <c>NativeBufferPool&lt;T&gt;</c>. Keen#'s <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to <see cref="Rent"/>, and the
+/// <c>NativeArrayPool&lt;T&gt;</c>. Keen#'s <c>Span&lt;T&gt; buf = new(pool) T[n];</c> lowers to <see cref="Rent"/>, and the
 /// compiler writes the <see cref="Return"/> at the end of the block, on every path out of it.
 /// </summary>
 /// <remarks>
@@ -111,15 +112,15 @@ public readonly struct BufferPoolToken
 
 /// <summary>
 /// A pool of objects of one class, each individually owned and returned when its owner drops it:
-/// <see cref="InstancePool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
+/// <see cref="RecyclePool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
 /// </summary>
 /// <typeparam name="T">The class: a <c>.ks</c> class the compiler made poolable (<see cref="IRecyclable{TSelf}"/>).</typeparam>
-public interface IInstancePool<[MoveSafe] T>
+public interface IRecyclePool<[MoveSafe] T>
     where T : class, IRecyclable<T>
 {
     /// <summary>
     /// Hands out an object: a returned one, as its last user left it, or a new one. The caller owns it and sets every
-    /// field before using it; dropping it returns it here (<see cref="InstancePool{T}.ReturnToPool"/>).
+    /// field before using it; dropping it returns it here (<see cref="RecyclePool{T}.ReturnToPool"/>).
     /// </summary>
     T NewObject();
 }

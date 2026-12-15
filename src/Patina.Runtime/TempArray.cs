@@ -7,7 +7,7 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// Scratch space of exactly <see cref="Length"/> elements, the one-line form of "stackalloc if small, else rent":
-/// <c>using var buffer = new ValueBuffer&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
+/// <c>using var buffer = new TempArray&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
 /// inline in the struct (on the stack); anything larger, or any <typeparamref name="T"/> that holds references, is
 /// rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> and returned by <see cref="Dispose"/>.
 /// </summary>
@@ -18,7 +18,7 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">The element type.</typeparam>
 [Owned]
-public ref struct ValueBuffer<T>
+public ref struct TempArray<T>
 {
     private InlineStorage _inline;
 
@@ -31,7 +31,7 @@ public ref struct ValueBuffer<T>
     /// <summary>Creates a buffer of exactly <paramref name="length"/> elements.</summary>
     /// <param name="length">The number of elements.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Rentals of types with references are always cleared.</param>
-    public ValueBuffer(int length, bool clearOnReturn = false)
+    public TempArray(int length, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         _length = length;
@@ -77,13 +77,13 @@ public ref struct ValueBuffer<T>
     public readonly ref T this[int index] => ref Span[index];
 
     /// <summary>
-    /// Moves this ValueBuffer out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// Moves this TempArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
     /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
     /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
     [return: Moved]
-    public ValueBuffer<T> Move()
+    public TempArray<T> Move()
     {
         var moved = this;
         this = default;
@@ -112,7 +112,7 @@ public ref struct ValueBuffer<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 }
 
-/// <summary>512 bytes, 8-byte aligned: inline storage for <see cref="ValueBuffer{T}"/>.</summary>
+/// <summary>512 bytes, 8-byte aligned: inline storage for <see cref="TempArray{T}"/>.</summary>
 [InlineArray(Count)]
 internal struct InlineStorage
 {

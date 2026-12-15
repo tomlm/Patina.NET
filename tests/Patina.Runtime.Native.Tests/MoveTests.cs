@@ -8,8 +8,8 @@ public class MoveTests
     [InlineData(false)]
     public void A_Using_Lease_Returns_Its_Slot_Exactly_Once(bool move)
     {
-        using var pool = new NativeBufferPool<int>(capacity: 2, slotLength: 8);
-        var kept = default(NativeBuffer<int>);
+        using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
+        var kept = default(NativeArray<int>);
         {
             using var lease = pool.New();
             if (move)
@@ -29,7 +29,7 @@ public class MoveTests
     [Fact]
     public void Pools_And_Arenas_Move()
     {
-        using var pool = new NativeBufferPool<int>(capacity: 1, slotLength: 8);
+        using var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
         using var movedPool = pool.Move();
         Assert.False(pool.IsAllocated);
         Assert.True(movedPool.IsAllocated);

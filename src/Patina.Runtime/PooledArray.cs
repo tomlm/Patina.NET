@@ -11,7 +11,7 @@ namespace Patina.Runtime;
 /// from and wherever it has been moved to:
 /// <list type="bullet">
 ///   <item><see cref="Rent"/>: rented from <see cref="ArrayPool{T}.Shared"/>, the one-line form of rent/try/finally/return
-///   (<c>using var buffer = Buffer&lt;byte&gt;.Rent(size);</c>);</item>
+///   (<c>using var buffer = PooledArray&lt;byte&gt;.Rent(size);</c>);</item>
 ///   <item><see cref="BufferPool{T}.New(int)"/>: a slot of a bounded <see cref="BufferPool{T}"/>, returned to that pool;</item>
 ///   <item><see cref="Allocate"/>: an ordinary GC array, which disposing simply lets go of.</item>
 /// </list>
@@ -21,7 +21,7 @@ namespace Patina.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Unlike <see cref="ValueBuffer{T}"/> it can cross <c>await</c>, hand out <see cref="Memory"/>, and live in an
+/// Unlike <see cref="TempArray{T}"/> it can cross <c>await</c>, hand out <see cref="Memory"/>, and live in an
 /// <c>[Owns]</c> field (the <c>Dispose</c> Patina generates for a type declaring <c>IDisposable</c> releases it). It implements <see cref="IMemoryOwner{T}"/>,
 /// so <see cref="Memory{T}"/>-based APIs can borrow it and code that takes an <see cref="IMemoryOwner{T}"/> can own it.
 /// </para>
@@ -52,7 +52,7 @@ namespace Patina.Runtime;
 /// The element type. <see cref="MoveSafeAttribute"/>: the buffer only moves its elements, so it may hold owned ones.
 /// </typeparam>
 [Owned]
-public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
+public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 {
     // Whether the buffer owns its elements: decided once per T, and a constant the JIT folds for a struct T.
     private static readonly bool s_ownsElements = typeof(IDisposable).IsAssignableFrom(typeof(T));
@@ -69,7 +69,7 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     private Source _source;
     private bool _clearOnReturn;
 
-    internal Buffer(PoolState<T> pool, [Owns] T[] array, int length, int slot, int generation)
+    internal PooledArray(PoolState<T> pool, [Owns] T[] array, int length, int slot, int generation)
     {
         _pool = pool;
         _array = array;
@@ -79,7 +79,7 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
         _source = Source.Pool;
     }
 
-    private Buffer([Owns] T[] array, int length, Source source, bool clearOnReturn)
+    private PooledArray([Owns] T[] array, int length, Source source, bool clearOnReturn)
     {
         _array = array;
         _length = length;
@@ -96,17 +96,17 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     /// <param name="length">The number of elements.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Types with references are always cleared.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static Buffer<T> Rent(int length, bool clearOnReturn = false)
+    public static PooledArray<T> Rent(int length, bool clearOnReturn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (length == 0)
         {
-            return new Buffer<T>([], 0, Source.Heap, clearOnReturn: false);
+            return new PooledArray<T>([], 0, Source.Heap, clearOnReturn: false);
         }
 
         var array = Rental<T>.Rent(length);
         array.AsSpan(0, length).Clear();
-        return new Buffer<T>(array, length, Source.Shared, clearOnReturn);
+        return new PooledArray<T>(array, length, Source.Shared, clearOnReturn);
     }
 
     /// <summary>
@@ -115,10 +115,10 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     /// reclaims it.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static Buffer<T> Allocate(int length)
+    public static PooledArray<T> Allocate(int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new Buffer<T>(length == 0 ? [] : new T[length], length, Source.Heap, clearOnReturn: false);
+        return new PooledArray<T>(length == 0 ? [] : new T[length], length, Source.Heap, clearOnReturn: false);
     }
 
     /// <summary>Whether the buffer holds memory (false for a default or disposed buffer).</summary>
@@ -216,7 +216,7 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     /// </summary>
     /// <returns>The value this variable held; its new owner releases it.</returns>
     [return: Moved]
-    public Buffer<T> Move()
+    public PooledArray<T> Move()
     {
         var moved = this;
         this = default;
@@ -302,7 +302,7 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     [DoesNotReturn]
     private static void ThrowOwnsElements()
         => throw new NotSupportedException(
-            $"A Buffer<{typeof(T).Name}> owns its elements, so it lends them only as a Span: a Memory<T> or an array kept past Dispose would let them be copied.");
+            $"A PooledArray<{typeof(T).Name}> owns its elements, so it lends them only as a Span: a Memory<T> or an array kept past Dispose would let them be copied.");
 
     [DoesNotReturn]
     private static void ThrowIndexOutOfRange() => throw new IndexOutOfRangeException();

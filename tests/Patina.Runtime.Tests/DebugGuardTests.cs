@@ -100,7 +100,7 @@ public class DebugGuardTests
     public void Returned_Buffers_Are_Poisoned()
     {
         var poolType = s_guarded.Value.GetType("Patina.Runtime.BufferPool`1", throwOnError: true)!.MakeGenericType(typeof(byte));
-        var leaseType = s_guarded.Value.GetType("Patina.Runtime.Buffer`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var leaseType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
         var pool = Activator.CreateInstance(poolType, 1, 4)!;
         var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
         var memory = (Memory<byte>)leaseType.GetProperty("Memory")!.GetValue(lease)!;
@@ -112,7 +112,7 @@ public class DebugGuardTests
     public void A_Copy_Of_A_Rented_Buffer_Returning_It_Again_Throws()
     {
         // Boxed through reflection: each box is a copy of the buffer, as 'var copy = buffer;' would make.
-        var bufferType = s_guarded.Value.GetType("Patina.Runtime.Buffer`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var bufferType = s_guarded.Value.GetType("Patina.Runtime.PooledArray`1", throwOnError: true)!.MakeGenericType(typeof(byte));
         var original = bufferType.GetMethod("Rent")!.Invoke(null, new object[] { 6007, false })!;
         var copy = Activator.CreateInstance(bufferType)!;
         foreach (var field in bufferType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
