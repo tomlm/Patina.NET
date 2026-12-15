@@ -141,98 +141,28 @@ internal sealed class ChunkPipeline
 internal sealed partial class LineReader : IDisposable
 {
     [Owns] private RentedArray<char> _line;
-    [Owns] private PooledList<int> _breaks;
+    [Owns] private RentedArray<int> _breaks;    // where each line ends: at most one per character
     private readonly TextReader _reader;
 
     public LineReader(TextReader reader, int maxLine)
     {
         _reader = reader;
         _line = ArrayPool<char>.Shared.New(maxLine);
-        _breaks = new PooledList<int>(16);
+        _breaks = ArrayPool<int>.Shared.New(maxLine);
     }
 
     public int ReadBlock()
     {
         int read = _reader.ReadBlock(_line.Span);
-        _breaks.Clear();
+        int count = 0;
         for (int i = 0; i < read; i++)
         {
             if (_line.Span[i] == '\n')
             {
-                _breaks.Add(i);
+                _breaks[count++] = i;
             }
         }
 
-        return _breaks.Count;
-    }
-}
-
-internal static class Lists
-{
-    public static int[] Evens(IEnumerable<int> source)
-    {
-        using PooledList<int> evens = [];
-        foreach (var x in source)
-        {
-            if (x % 2 == 0)
-            {
-                evens.Add(x);
-            }
-        }
-
-        return evens.ToArray();
-    }
-
-    public static int Total()
-    {
-        using PooledList<int> xs = [1, 2, 3];
-        xs.AddRange([4, 5]);
-        int sum = 0;
-        foreach (var x in xs)
-        {
-            sum += x;
-        }
-
-        return sum;
-    }
-
-    public static int GrownByCallee(int n)
-    {
-        PooledList<int> xs = [];
-        try
-        {
-            Collect(ref xs, n);
-            return xs.Count;
-        }
-        finally
-        {
-            xs.Dispose();
-        }
-    }
-
-    private static void Collect(ref PooledList<int> list, int n)
-    {
-        for (int i = 0; i < n; i++)
-        {
-            list.Add(i);
-        }
-    }
-
-    public static void Consume([Owns] PooledList<string> names)
-    {
-        try
-        {
-            Console.WriteLine(string.Join(",", names.ToArray()));
-        }
-        finally
-        {
-            names.Dispose();
-        }
-    }
-
-    public static void HandOff()
-    {
-        PooledList<string> names = ["a", "b"];
-        Consume(names);
+        return count;
     }
 }

@@ -176,7 +176,7 @@ internal static class Descriptors
         "Owned struct copied into a borrowing parameter",
         "'{0}' is copied into '{1}', which can change its copy; if the copy grows or is cleared there, '{0}' keeps pointing at storage that was given back. Pass it by ref, or with [Owns] to hand it over.",
         DiagnosticSeverity.Info,
-        "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as PooledList<T>.Add growing into a new rental and returning the old one, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
+        "An owned struct shares its storage with every copy. Passing one by value (or in) to a parameter that only borrows it gives the callee a copy; if the struct has members that change it, such as a list's Add growing into a new array and returning the old one to its pool, the callee can return storage the caller still uses. Pass it by ref, or hand it over with an [Owns] parameter.");
 
     public static readonly DiagnosticDescriptor PAT025_AllocationOutlivesAllocator = Create(
         "PAT025",

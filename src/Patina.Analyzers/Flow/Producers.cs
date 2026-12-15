@@ -107,7 +107,7 @@ internal static class Producers
     }
 
     /// <summary>
-    /// <c>PooledList&lt;int&gt; xs = [1, 2, 3];</c>: like <c>new</c>, a collection expression always builds a new value,
+    /// <c>MyList&lt;int&gt; xs = [1, 2, 3];</c> (a <c>[CollectionBuilder]</c> type): like <c>new</c>, a collection expression always builds a new value,
     /// so one whose type is tracked is owned. Recognized by its syntax, because the analyzer builds against Roslyn 4.8,
     /// which has no <c>ICollectionExpressionOperation</c>; the type comes from the expression or the conversion to
     /// its target.

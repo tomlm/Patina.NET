@@ -387,135 +387,39 @@ public class RuntimeTypesTests
         """));
 
     [Fact]
-    public Task PooledList_Used_Correctly_Is_Quiet() => VerifyAnalyzerAsync(Code.Members("""
-        static int Sum()
-        {
-            using PooledList<int> xs = [1, 2, 3];
-            xs.Add(4);
-            var sum = 0;
-            foreach (var x in xs) sum += x;
-            return sum;
-        }
-
-        static int[] Filter(int[] all)
-        {
-            using var kept = new PooledList<int>();
-            foreach (var x in all)
-            {
-                if (x > 0) kept.Add(x);
-            }
-
-            return kept.ToArray();
-        }
-
-        static void Fill(ref PooledList<int> xs) => xs.Add(1);
-
-        // A using variable cannot be passed by ref (CS1657): a list a callee grows is released in finally.
-        static int ByRef()
-        {
-            PooledList<int> xs = [];
-            try
-            {
-                Fill(ref xs);
-                return xs.Count;
-            }
-            finally
-            {
-                xs.Dispose();
-            }
-        }
-
-        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
-
-        static void HandOff()
-        {
-            PooledList<int> xs = [1, 2];
-            Consume(xs);
-        }
-
-        [return: Owned]
-        static PooledList<string> Names() => ["a", "b"];
-
-        static int Caller()
-        {
-            using var names = Names();
-            return names.Count;
-        }
-        """));
-
-    [Fact]
-    public Task PooledList_Misuse_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
-        static void Leak()
-        {
-            PooledList<int> {|PAT001:xs|} = [1, 2, 3];
-            xs.Add(4);
-        }
-
-        static void LeakFromNew()
-        {
-            var {|PAT001:xs|} = new PooledList<int>(16);
-            xs.Add(4);
-        }
-
-        static void LeakOnOnePath(bool flag)
-        {
-            PooledList<int> {|PAT001:xs|} = [1];
-            if (flag) return;
-            xs.Dispose();
-        }
-
-        static void AfterDispose()
-        {
-            PooledList<int> xs = [1];
-            xs.Dispose();
-            {|PAT002:xs|}.Add(2);
-        }
-
-        static void SpanAfterDispose()
-        {
-            using PooledList<int> xs = [1];
-            Span<int> span = xs.Span;
-            xs.Dispose();
-            {|PAT002:span|}[0] = 2;
-        }
-
-        static void Twice()
-        {
-            PooledList<int> xs = [1];
-            xs.Dispose();
-            {|PAT004:xs|}.Dispose();
-        }
-
-        static void Copy()
-        {
-            PooledList<int> xs = [1];
-            var copy = {|PAT010:xs|};
-            copy.Dispose();
-        }
-
-        static void Consume([Owns] PooledList<int> xs) => xs.Dispose();
-
-        static void OutOfUsing()
-        {
-            using PooledList<int> xs = [1];
-            Consume(Own.Move({|PAT009:xs|}));
-        }
-        """));
-
-    [Fact]
     public Task PAT024_A_Mutable_Owned_Struct_Copied_Into_A_Borrower() => VerifyAnalyzerAsync(Code.Members("""
-        static void Grow(PooledList<int> copy) => copy.Add(1);
-        static void GrowIn(in PooledList<int> copy) { }
-        static void GrowRef(ref PooledList<int> list) => list.Add(1);
+        // A list over an array it replaces as it grows: a copy that grows leaves the original pointing at the old array.
+        [Owned]
+        public struct Bag : IDisposable
+        {
+            private int[] _items;
+            private int _count;
+
+            public Bag(int capacity) { _items = new int[capacity]; _count = 0; }
+
+            public readonly int Count => _count;
+
+            public void Add(int item)
+            {
+                if (_count == _items.Length) Array.Resize(ref _items, _count * 2 + 1);
+                _items[_count++] = item;
+            }
+
+            public void Dispose() => _count = 0;
+        }
+
+        static void Grow(Bag copy) => copy.Add(1);
+        static void GrowIn(in Bag copy) { }
+        static void GrowRef(ref Bag bag) => bag.Add(1);
         static int Read(RentedArray<byte> copy) => copy.Length;
-        static void Take([Owns] PooledList<int> list) => list.Dispose();
+        static void Take([Owns] Bag bag) => bag.Dispose();
         static int Count(object any) => any.GetHashCode();
 
-        static PooledList<int> s_field;
+        static Bag s_field;
 
         static void Copies()
         {
-            using PooledList<int> xs = [1];
+            using var xs = new Bag(1);
             Grow({|PAT024:xs|});
             GrowIn({|PAT024:xs|});
             Grow({|PAT024:s_field|});
@@ -523,26 +427,26 @@ public class RuntimeTypesTests
 
         static void Fine()
         {
-            PooledList<int> xs = [1];
+            var xs = new Bag(1);
             try
             {
-                GrowRef(ref xs);           // by ref: the callee changes the caller's list
-                Grow({|PAT008:[1, 2]|});   // not a copy (nobody else holds it), but nobody releases it either
-                Count(xs.Count);           // not the struct itself
+                GrowRef(ref xs);               // by ref: the callee changes the caller's bag
+                Grow({|PAT008:new Bag(2)|});   // not a copy (nobody else holds it), but nobody releases it either
+                Count(xs.Count);               // not the struct itself
             }
             finally
             {
                 xs.Dispose();
             }
 
-            PooledList<int> ys = [2];
-            Take(ys);                      // a hand-off, not a copy
+            var ys = new Bag(2);
+            Take(ys);                          // a hand-off, not a copy
 
             using var buffer = ArrayPool<byte>.Shared.New(4);
-            Read(buffer);                  // only readonly members besides Dispose
+            Read(buffer);                      // only readonly members besides Dispose
         }
 
-        static void Forward(PooledList<int> borrowed) => Grow({|PAT024:borrowed|});
+        static void Forward(Bag borrowed) => Grow({|PAT024:borrowed|});
         """));
     [Fact]
     public Task RentedArray_Of_Owned_Elements_Lends_Them_By_Reference() => VerifyAnalyzerAsync(Code.Members("""

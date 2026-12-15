@@ -67,18 +67,6 @@ public partial class MoveTests
     }
 
     [Fact]
-    public void A_PooledList_Moves()
-    {
-        using var list = new PooledList<int>(4);
-        list.Add(1);
-        list.Add(2);
-        list.Add(3);
-        using var moved = list.Move();
-        Assert.Equal(0, list.Count);
-        Assert.Equal([1, 2, 3], moved.ToArray());
-    }
-
-    [Fact]
     public void A_TempArray_Moves()
     {
         using var buffer = new TempArray<int>(1000);   // rented, not inline

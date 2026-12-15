@@ -116,23 +116,6 @@ public class ArrayPoolLimitTests
     }
 
     [Fact]
-    public void A_PooledList_Grows_Through_Its_Pool()
-    {
-        var pool = ArrayPool<int>.Shared.WithLimit(2);
-        var list = new PooledList<int>(4, pool);
-        Assert.Equal(1, Limits.Rented(pool));
-        for (var i = 0; i < 100; i++)
-        {
-            list.Add(i);                        // each growth rents the larger array, then returns the old one
-        }
-
-        Assert.Equal(1, Limits.Rented(pool));
-        Assert.Equal(4950, Sum(list.Span));
-        list.Dispose();
-        Assert.Equal(0, Limits.Rented(pool));
-    }
-
-    [Fact]
     public void A_Limited_Pool_Counts_What_It_Has_Out()
     {
         var pool = ArrayPool<int>.Shared.WithLimit(4);
@@ -148,16 +131,5 @@ public class ArrayPoolLimitTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => ArrayPool<int>.Shared.WithLimit(0));
         Assert.Throws<ArgumentNullException>(() => ((ArrayPool<int>)null!).WithLimit(1));
-    }
-
-    private static int Sum(ReadOnlySpan<int> values)
-    {
-        var sum = 0;
-        foreach (var value in values)
-        {
-            sum += value;
-        }
-
-        return sum;
     }
 }

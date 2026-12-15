@@ -2,7 +2,7 @@
 
   <!--
     A small allocation library that Patina checks with its existing rules: arrays (TempArray<T>, RentedArray<T>, which
-    owns disposable elements too, PooledList<T>) over .NET's ArrayPool<T> (with WithLimit/TryRent), a pool of recycled
+    owns disposable elements too) over .NET's ArrayPool<T> (New/TryNew/WithLimit/RentedCount), a pool of recycled
     objects (RecyclePool<T>) and arenas (Arena), plus the allocator interfaces (IArena, IRecyclePool<T>) that
     Patina.Runtime.Native implements too.
     Separate package; Patina.NET does not depend on it. The Patina analyzer runs over this project too.
@@ -17,7 +17,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Patina.Runtime</PackageId>
     <Title>Patina.Runtime</Title>
-    <Description>Allocation without the GC churn, checked by the Patina ownership analyzer: arrays (TempArray&lt;T&gt; scratch space, RentedArray&lt;T&gt; rented from any ArrayPool&lt;T&gt; or GC-backed, owning disposable elements too, PooledList&lt;T&gt;), ArrayPool&lt;T&gt;.WithLimit, a pool of recycled objects (RecyclePool&lt;T&gt;) and arenas (Arena, freed all at once). One line with 'using var', no rent/try/finally/return.</Description>
+    <Description>Allocation without the GC churn, checked by the Patina ownership analyzer: arrays (TempArray&lt;T&gt; scratch space, RentedArray&lt;T&gt; from any ArrayPool&lt;T&gt; with pool.New(n), owning disposable elements too), ArrayPool&lt;T&gt;.WithLimit, a pool of recycled objects (RecyclePool&lt;T&gt;) and arenas (Arena, freed all at once). One line with 'using var', no rent/try/finally/return.</Description>
     <PackageTags>arraypool;pooling;buffers;arena;object-pool;span;ownership;idisposable;zero-allocation</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
