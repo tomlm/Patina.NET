@@ -64,8 +64,7 @@ arena.Reset();
 node.Check();                       // PAT035: used after Reset()
 ```
 
-In Debug builds, every member access through a handle also checks the arena's generation, the way Keen#'s compiled
-code does: after `Reset()` or `Dispose()` it throws `StaleArenaObjectException`, even where the analyzer can't follow
+In Debug builds, every member access through a handle also checks the arena's generation: after `Reset()` or `Dispose()` it throws `StaleArenaObjectException`, even where the analyzer can't follow
 the handle. The allocation then carries a small header; Release builds have no header and no check
 (`[Conditional("DEBUG")]`).
 
@@ -89,9 +88,8 @@ Two things are worth knowing on hot paths, measured with NativeAOT on binary-tre
   in a `finally` instead, as [the benchmark](../benchmarks/BinaryTrees.CSharpNative/Program.cs) does.
 - **`[module: SkipLocalsInit]`** saves zeroing the handle temporaries of every recursive call.
 
-## How it compares
+## The benchmark
 
-Keen# lowers a `.ks` class allocated from a `NativeArena` to the same shape: an unmanaged struct used through a pointer,
-with `p.M` rewritten to `p->M`. A source generator can't rewrite your code, so it adds the handle instead. The
-benchmark, Keen#'s binary-trees written with `[NativeObject]`, is
+Hand-written C# would use the same shape, an unmanaged struct through a pointer, with `p->M` at every use; the handle
+writes that for you. The benchmark, binary-trees written with `[NativeObject]`, is
 [benchmarks/BinaryTrees.CSharpNative](../benchmarks/BinaryTrees.CSharpNative/Program.cs).

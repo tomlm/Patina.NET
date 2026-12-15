@@ -33,7 +33,7 @@ as an analyzer, and Patina.Runtime provides allocation types built around it:
 
 | Concept | In Patina.Runtime |
 | --- | --- |
-| **Own** | The buffer variable: `using var buffer = PooledArray<byte>.Rent(n);`. It is responsible for returning the rental. |
+| **Own** | The buffer variable: `using var buffer = ArrayPool<byte>.Shared.New(n);`. It is responsible for returning the rental. |
 | **Borrow** | `buffer.Span`, `buffer.Memory`, or passing the buffer to an ordinary parameter. Valid only while the owner is alive. |
 | **Move** | Passing it to an `[Owns]` parameter, `return`, `Own.Move`, `Own.Take`, `Own.Replace`. The old variable is dead afterwards. |
 | **Release** | `Dispose`, usually through `using`. Exactly once, on every path. |
@@ -57,41 +57,42 @@ over and over, objects reused instead of collected, and a batch of values that a
 written by hand with `stackalloc`, `ArrayPool` and `try`/`finally`, and the lifetime exists only in the programmer's
 head, where nothing can check it.
 
-Patina.Runtime gives each shape a type. The type does the bookkeeping (exact lengths, growth, returning the memory to
-where it came from), and, more importantly, it makes the lifetime a value with one owner that is released with
-`Dispose`. That is what lets Patina check it: the analyzer can't follow an array through `ArrayPool.Return`, but it
-can follow an owned array, pool or arena through moves, borrows and `using`. So there are only as many types as there
-are shapes: **arrays** for one block of memory with one owner, **pools** for reusing objects of one kind across owners
-(arrays pool through .NET's own `ArrayPool<T>`), and the **arena** for many allocations that share one lifetime.
+Patina.Runtime gives each shape a type, and builds on .NET's own types where they exist: arrays come from the BCL's
+`ArrayPool<T>`, through extension methods. The type does the bookkeeping (exact lengths, returning the memory to where
+it came from), and, more importantly, it makes the lifetime a value with one owner that is released with `Dispose`.
+That is what lets Patina check it: the analyzer can't follow an array through `ArrayPool.Return`, but it can follow an
+owned array, pool object or arena through hand-offs, borrows and `using`. A method that returns one is named `New`
+(`TryNew` for the try-pattern).
 
-**Arrays**
+| Type | What it is |
+| --- | --- |
+| `RentedArray<T>` | An owned array of exactly `Length` zeroed elements, rented from an `ArrayPool<T>` and returned to it on `Dispose`: `using var a = ArrayPool<byte>.Shared.New(4096);`. Reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`); `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
+| `TempArray<T>` | Scratch space: a `ref struct` of exactly `Length` elements, `using var chars = new TempArray<char>(n);`. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`, or the pool you pass. `Span` cannot be returned or stored: the compiler refuses. |
+| `Arena` | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
+| `ObjectPool<T>` | Like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a reused object, and disposing the object returns it. `ObjectPool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
+| `[Recyclable]` | Marks a `partial` class whose objects come from an `Arena` or an `ObjectPool<T>`: Patina's generator writes the `New(args)` factories that run its real constructor on a recycled object. |
 
-| Type              | What it is                                                   |
-| ----------------- | ------------------------------------------------------------ |
-| `TempArray<T>`  | A `ref struct` of exactly `Length` elements. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`. `Span` cannot be returned or stored: the compiler refuses. |
-| `PooledArray<T>`  | An owned array of exactly `Length` zeroed elements that reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`) and gives its memory back on `Dispose` to the `ArrayPool<T>` it was rented from: `PooledArray<T>.Rent(n)` (from `ArrayPool<T>.Shared`), `PooledArray<T>.Rent(n, pool)` (from a pool of your own, or one with a limit), or `PooledArray<T>.Allocate(n)` (a plain GC array, the one case that isn't pooled). `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
-| `PooledList<T>`   | A growable list over pooled arrays (`ArrayPool<T>.Shared`, or the pool you pass). Growing rents a larger array and returns the old one. Supports collection expressions. |
+**`ArrayPool<T>` extensions**
 
-`TempArray<T>`, `PooledArray<T>.Rent` and `PooledList<T>` take `clearOnReturn: true` to clear elements before they
-go back to the pool (for secrets); rentals of types with references are always cleared, so the pool doesn't keep
-objects alive.
+| Extension | What it does |
+| --- | --- |
+| `pool.New(n, clearOnReturn)` | A `RentedArray<T>` of `n` zeroed elements from `pool`, returned to it on `Dispose`. |
+| `pool.TryNew(n, out var a)` | The same, or false when `pool` is at its limit. |
+| `pool.WithLimit(n)` | Wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once: `New` (and `Rent`) throw at the limit, `TryNew` returns false. Thread-safe. |
+| `pool.RentedCount()` | How many arrays a pool from `WithLimit` has out. |
 
-**Pools and arenas**
+`New` and `TempArray<T>` take `clearOnReturn: true` to clear elements before they go back to the pool (for secrets);
+rentals of types with references are always cleared, so the pool doesn't keep objects alive. `TempArray<T>` has a
+constructor rather than a `NewTemp` extension: returning its inline storage from a method copies it, which measured
+three to four times slower.
 
-| Type                | What it is                                                   |
-| ------------------- | ------------------------------------------------------------ |
-| `ArrayPool<T>.WithLimit(n)` | .NET's own `ArrayPool<T>`, with a limit: wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once. `Rent` throws at the limit; `pool.TryRent(n, out var array)` and `PooledArray<T>.TryRent(n, pool, out var array)` return false; `pool.RentedCount()` says how many are out. Thread-safe. |
-| `RecyclePool<T>`   | A pool of objects of one class (`[Recyclable]`, or `IRecyclable<T>` by hand), each individually owned and returned when its owner drops it: `pool.New(args)` runs the constructor. `RecyclePool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
-| `Arena`             | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class, `NewObject<T>()` underneath), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
-
-Generic code can take either backing through the allocator interfaces, `IArena` (which Patina.Runtime.Native's
-`NativeArena` implements too) and `IRecyclePool<T>`: `void M<TArena>(ref TArena arena) where TArena : struct, IArena`
-is specialized per arena type, with no boxing. In Debug builds, an arena object used after its arena was reset throws
-`StaleArenaObjectException` (the check generated code writes, through `Patina.Runtime.CompilerServices`).
+Code generic over the backing takes an arena as `void M<TArena>(ref TArena arena) where TArena : struct, IArena`
+(Patina.Runtime.Native's `NativeArena` implements it too), specialized per arena type, with no boxing. In Debug builds,
+an arena object used after its arena was reset throws `StaleArenaObjectException`.
 
 ## Recycled objects with real constructors: `[Recyclable]`
 
-An arena or a `RecyclePool<T>` hands out the same objects again, and a constructor can't run on an object that
+An arena or a `ObjectPool<T>` hands out the same objects again, and a constructor can't run on an object that
 already exists, so `NewObject` returns one as its last user left it. Mark a `partial` class `[Recyclable]` and Patina's
 generator (in the [Patina.NET](https://www.nuget.org/packages/Patina.NET) package) writes factories that run its **real
 constructor** on a recycled object, through `[UnsafeAccessor]`: no reflection, the cost of an ordinary call, NativeAOT
@@ -111,7 +112,7 @@ public partial class Node
 using var arena = new Arena();
 var n = arena.New<Node>(1);                 // a recycled Node (or a new one while the arena grows), built by Node(int, Node?)
 
-using var pool = new RecyclePool<Node>();
+using var pool = new ObjectPool<Node>();
 var m = pool.New(2);                        // the same, from a pool
 ```
 
@@ -137,26 +138,23 @@ With [Patina.NET](https://www.nuget.org/packages/Patina.NET), these are ordinary
 as any disposable:
 
 ```csharp
-var buffer = PooledArray<byte>.Rent(n);      // PAT001: may leak (no using, no Dispose)
+var buffer = ArrayPool<byte>.Shared.New(n);      // PAT001: may leak (no using, no Dispose)
 
 buffer.Dispose();
 buffer.Span[0] = 1;                           // PAT002: used after it was released
 
 var copy = buffer;                            // PAT010: both copies would return the same array
 
-using var b = PooledArray<byte>.Rent(n);
+using var b = ArrayPool<byte>.Shared.New(n);
 return b.Memory;                              // PAT021: the Memory outlives its array
 
 var pool = ArrayPool<byte>.Shared.WithLimit(8);
-return PooledArray<byte>.Rent(4096, pool);    // PAT025: the array outlives its pool
+return pool.New(4096);                        // PAT025: the array outlives its pool
 
 using var arena = new Arena();
 var values = arena.NewArray<int>(8);
 arena.Reset();
 values[0] = 1;                                // PAT002: arena memory used after Reset()
-
-static void Grow(PooledList<int> xs) => xs.Add(1);
-Grow(ids);                                    // PAT024 (Info): the callee can grow a copy; pass it by ref
 ```
 
 ## Handing arrays around
@@ -166,17 +164,16 @@ Grow(ids);                                    // PAT024 (Info): the callee can g
 - **Hand it to a callee that keeps it:** declare it without `using` and pass it to an `[Owns]` parameter:
 
   ```csharp
-  var chunk = PooledArray<byte>.Rent(size);
+  var chunk = ArrayPool<byte>.Shared.New(size);
   Fill(chunk.Span);
-  Consume(chunk);                             // void Consume([Owns] PooledArray<byte> chunk)
+  Consume(chunk);                             // void Consume([Owns] RentedArray<byte> chunk)
   ```
 
-- **Store it in a field:** an `[Owns]` field of a partial type that declares `IDisposable` (Patina generates its `Dispose`); `Own.Take(ref _field)` moves it
+- **Store it in a field:** an `[Owns]` field of a partial type that declares `IDisposable` (Patina generates its `Dispose`); `Own.Take(ref _field)` takes it
   out, and `Own.Replace(ref _field, next)` stores a new one and disposes the old.
 
-- **Let a callee grow a list:** pass it by `ref`. C# can't pass a `using` variable by `ref`, so release it in `finally`.
-
-`PooledList<T>.Span` is valid until the list next grows, like `CollectionsMarshal.AsSpan`.
+- **Let a callee change an owned struct:** pass it by `ref` (PAT024 reports a copy). C# can't pass a `using` variable
+  by `ref`, so release it in `finally`.
 
 ## Debug guards
 
@@ -232,7 +229,7 @@ var hash = SHA256.HashData(buffer);
 
 ```csharp
 // Patina.Runtime: Span, Memory and Length are exactly what you asked for
-using var buffer = PooledArray<byte>.Rent(100);
+using var buffer = ArrayPool<byte>.Shared.New(100);
 FillHeader(buffer.Span);
 var hash = SHA256.HashData(buffer.Span);
 ```
@@ -253,7 +250,7 @@ await SendAsync(payload);
 
 ```csharp
 // Patina.Runtime + Patina
-var buffer = PooledArray<byte>.Rent(size);
+var buffer = ArrayPool<byte>.Shared.New(size);
 Memory<byte> payload = buffer.Memory[..Read(buffer.Span)];
 buffer.Dispose();
 await SendAsync(payload);                       // PAT002: 'payload' points into 'buffer', which was released
@@ -297,9 +294,9 @@ items.AsSpan(0, count).CopyTo(larger);
 ```
 
 ```csharp
-// Patina.Runtime: growth is the list's job
-using var items = new PooledList<int>();
-items.Add(value);
+// Patina.Runtime: rent the worst case once, and keep a count
+using var items = ArrayPool<int>.Shared.New(maxItems);
+items[count++] = value;
 ```
 
 ### 5. Forgetting it on some path
@@ -315,20 +312,20 @@ of references keeps every object in it alive until someone overwrites it.
 
 ```csharp
 using var key = new TempArray<byte>(32, clearOnReturn: true);   // zeroed before it goes back
-using var names = new PooledList<string>();                       // references are always cleared
+using var names = ArrayPool<string>.Shared.New(16);               // references are always cleared
 ```
 
 ### 7. `await` and fields
 
 `stackalloc` and `Span` can't cross an `await`, and a rented array stored in a field needs disposal plumbing. A
-`PooledArray<T>` crosses `await` through `Memory`, and as an `[Owns]` field of a type that declares `IDisposable` it is
+`RentedArray<T>` crosses `await` through `Memory`, and as an `[Owns]` field of a type that declares `IDisposable` it is
 returned by a generated `Dispose`:
 
 ```csharp
 [Owned]
 sealed partial class FrameReader : IDisposable
 {
-    [Owns] private PooledArray<byte> _frame = PooledArray<byte>.Rent(64 * 1024);    // returned when the reader is disposed
+    [Owns] private RentedArray<byte> _frame = ArrayPool<byte>.Shared.New(64 * 1024);    // returned when the reader is disposed
 
     public async ValueTask<int> ReadAsync(Stream stream) => await stream.ReadAsync(_frame.Memory);
 }
@@ -341,7 +338,7 @@ nothing on the fast path (see [Performance](#performance)).
 
 ## Performance
 
-The types cost the same as the hand-written idioms; `PooledList<T>` is faster than `List<T>` and allocates nothing.
+The types cost the same as the hand-written idioms, and allocate nothing.
 `TempArray<T>` carries its inline storage even when it rents, which costs about 30 ns of zeroing unless the calling
 assembly uses `[SkipLocalsInit]`. Benchmarks:
 [benchmarks/Patina.Benchmarks](https://github.com/tomlm/Patina.NET/tree/main/benchmarks/Patina.Benchmarks).

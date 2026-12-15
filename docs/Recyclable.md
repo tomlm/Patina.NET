@@ -1,6 +1,6 @@
 # Recycled objects with real constructors: `[Recyclable]`
 
-An `Arena` and a `RecyclePool<T>` hand out the same objects again and again: after warm-up, allocating from them makes
+An `Arena` and a `ObjectPool<T>` hand out the same objects again and again: after warm-up, allocating from them makes
 no GC allocations. The catch is construction. A constructor can't be run on an object that already exists, so the
 low-level entry points, `arena.NewObject<T>()` and `pool.NewObject()`, return an object as its last user left it and
 leave the caller to set every field by hand. `readonly` fields, field initializers and constructor checks don't work
@@ -25,7 +25,7 @@ public partial class Node
 using var arena = new Arena();
 var n = arena.New<Node>(1);                 // a recycled Node (or a new one while the arena grows), built by Node(int, Node?)
 
-using var pool = new RecyclePool<Node>();
+using var pool = new ObjectPool<Node>();
 var m = pool.New(2);                        // the same, from a pool
 ```
 
@@ -43,7 +43,7 @@ Per `[Recyclable]` class, for each `public` or `internal` constructor (with the 
 | Call | What it does |
 | --- | --- |
 | `arena.New<Node>(args)` | An object from the `Arena`: reset, then `Node(args)`. Lives until the arena's `Reset()` or `Dispose()`. |
-| `pool.New(args)` | An object from the `RecyclePool<Node>` (or `RecyclePool<Node>.Shared`): reset, then `Node(args)`. The caller owns it. |
+| `pool.New(args)` | An object from the `ObjectPool<Node>` (or `ObjectPool<Node>.Shared`): reset, then `Node(args)`. The caller owns it. |
 | `NodeRecycling.Construct(ref arena, args)` | The same as `arena.New<Node>(args)`, for code generic over `IArena` (`where TArena : struct, IArena`). Managed arenas only: a `NativeArena` holds no managed objects. |
 
 `arena.New<Node>()` with no arguments is the factory too: C# drops `Arena.New<T>() where T : unmanaged` for a class.
@@ -51,7 +51,7 @@ The class also gets `IRecyclable<Node>` (its blank objects come from `RuntimeHel
 constructor runs until a factory runs one) and `ThrowIfStale()`, the debug check described below.
 
 The arena and pool arrive as `in` parameters: a `using var` arena or pool works (C# can't pass a `using` variable by
-`ref`), and so does `RecyclePool<Node>.Shared`, which returns a reference. Nothing is copied.
+`ref`), and so does `ObjectPool<Node>.Shared`, which returns a reference. Nothing is copied.
 
 ## The reset rule
 
@@ -99,16 +99,16 @@ goes nowhere):
 [Recyclable]
 public sealed partial class Message : IDisposable
 {
-    [Owns] private PooledArray<byte> _body;
+    [Owns] private RentedArray<byte> _body;
     public readonly int Id;
 
-    public Message(int id, int length) { Id = id; _body = PooledArray<byte>.Rent(length); }
+    public Message(int id, int length) { Id = id; _body = ArrayPool<byte>.Shared.New(length); }
 }
 
-using (var message = RecyclePool<Message>.Shared.New(1, 64))
+using (var message = ObjectPool<Message>.Shared.New(1, 64))
 {
     ...
-}                                           // the body goes back to its pool, then the object to RecyclePool<Message>.Shared
+}                                           // the body goes back to its pool, then the object to ObjectPool<Message>.Shared
 ```
 
 The class needs no `[Owns]` fields for this; with none, `Dispose` only returns the object. A derived class's object is
@@ -116,7 +116,19 @@ returned to its own pool by the base class's generated `Dispose`.
 
 A `[Recyclable]` class without `IDisposable` is arena-only: an arena frees it without disposing anything, so it can't own
 anything either, and an `[Owns]` member there is [PAT047](rules/PAT047.md). Return such an object to a pool with
-`RecyclePool<Node>.ReturnToPool(node)`.
+`ObjectPool<Node>.ReturnToPool(node)`.
+
+`ObjectPool<T>` is like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a
+reused object, and disposing the object returns it: one way out and one way back, so an object can't be returned
+twice. The two share a simple name on purpose. In a file that uses both, alias one namespace:
+
+```csharp
+using Patina.Runtime;
+using MsObjectPool = Microsoft.Extensions.ObjectPool;
+
+using var message = ObjectPool<Message>.Shared.New(1, 64);                       // Patina's
+var builders = MsObjectPool.ObjectPool.Create(new MsObjectPool.StringBuilderPooledObjectPolicy());   // Microsoft's
+```
 
 ## What Patina checks
 
@@ -142,7 +154,7 @@ And the new rules:
 
 In Debug builds (`DEBUG` defined), `arena.New<T>(...)` records the arena's generation in the object, and the generated
 `ThrowIfStale()` throws `StaleArenaObjectException` once the arena has been reset or disposed since. C# can't check every
-member access for you (the Keen# compiler does, for its own classes), so call it at the start of members that may be
+member access for you, so call it at the start of members that may be
 reached through a stale reference. The call is `[Conditional("DEBUG")]`: Release builds have neither the field nor the
 check.
 

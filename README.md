@@ -58,7 +58,7 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, a `Dispose` generator, and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies) it lets a library declare its contract for consumers. |
-| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`TempArray<T>`, `PooledArray<T>`, `PooledList<T>`) over .NET's `ArrayPool<T>` (with `WithLimit`), a pool of recycled objects (`RecyclePool<T>`) and arenas (`Arena`). |
+| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`, `TempArray<T>`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 
 ## 1. Patina.NET - Ownership analysis 
@@ -176,13 +176,11 @@ hand-rolled pool, with owned types the analyzer checks like any other:
 using var chars = new TempArray<char>(utf8.Length);   // inline up to 512 bytes, rented above
 int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 
-using var buffer = PooledArray<byte>.Rent(81920);       // exactly 81920 usable bytes; works across await
+using var buffer = ArrayPool<byte>.Shared.New(81920);   // exactly 81920 usable bytes; works across await
 while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
 
-using PooledList<int> ids = [1, 2, 3];                  // growable; growth returns the old array
-
 var pool = ArrayPool<byte>.Shared.WithLimit(64);        // .NET's ArrayPool, at most 64 arrays out at once
-using var slot = PooledArray<byte>.Rent(4096, pool);    // goes back to that pool; can't outlive it (PAT025)
+using var slot = pool.New(4096);                        // goes back to that pool; can't outlive it (PAT025)
 
 using var arena = new Arena();                          // values and objects freed all at once by Reset()
 Span<int> scratch = arena.NewArray<int>(256);

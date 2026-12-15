@@ -45,7 +45,7 @@ Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `S
 
 These keep most code annotation-free:
 
-- `new` of a tracked type, or a collection expression of one (`PooledList<int> xs = [1, 2];`), creates an owned value.
+- `new` of a tracked type, or a collection expression of one (`MyList<int> xs = [1, 2];` for a `[CollectionBuilder]` type), creates an owned value.
 - Methods named `Create*`, `Open*`, `Rent*`, `Build*`, or `Clone*`, and static (non-extension) methods returning a tracked type, return owned values. For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
 - Properties and other instance methods return borrows.
 - Parameters are borrows unless `[Owns]`.
@@ -56,8 +56,7 @@ For a member only this compilation calls, Patina reads its body instead of relyi
 
 ## What Patina infers
 
-Most attributes Keen# writes for its own code, Patina works out from the method body, for every member whose callers
-it can all see:
+Most ownership attributes Patina works out from the method body, for every member whose callers it can all see:
 
 - **Which members:** `private` and `internal` methods, constructors and local functions, counting the containing
   types (a `public` method of an `internal` class is internal). Not virtual, abstract or override, not implementing an
@@ -163,7 +162,7 @@ it: using one afterwards is PAT002/PAT003 ("which was reset").
 
 ### Allocators
 
-A value returned by an `[AllocatedFrom]` method (a pool's `New()`, or `PooledArray<T>.Rent(n, pool)`, which names its
+A value returned by an `[AllocatedFrom]` method (a pool's `New()`, or `pool.New(n)`, which names its
 pool argument) is owned, and linked to the allocator it was allocated from when this method owns that allocator: one it
 created, an `[Owns]` parameter, or a local `ArrayPool<T>` from `.WithLimit(n)` or `ArrayPool<T>.Create(...)`, whose
 lifetime is the method. The allocator must outlive it:

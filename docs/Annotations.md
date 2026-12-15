@@ -28,7 +28,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
 | `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns) |
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
-| `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`PooledArray<T>.Rent(n, pool)`); a default argument (the shared pool) isn't judged |
+| `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`pool.New(n)`); a default argument (the shared pool) isn't judged |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
@@ -216,8 +216,8 @@ No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value
 - **The method** must be an instance method of a struct Patina tracks (`[Owned]` or disposable), return that struct,
   and assign `this = default` (or call `Own.Take(ref this)`) on every path that returns (PAT041). The struct's
   `Dispose` must do nothing on a `default` value.
-- **Patina.Runtime's owned structs all have one:** `PooledArray<T>`, `TempArray<T>`, `PooledList<T>`,
-  `RecyclePool<T>`, `Arena`, and in Patina.Runtime.Native `NativeArray<T>`, `NativeArrayPool<T>` and
+- **Patina.Runtime's owned structs all have one:** `RentedArray<T>`, `TempArray<T>`,
+  `ObjectPool<T>`, `Arena`, and in Patina.Runtime.Native `NativeArray<T>`, `NativeArrayPool<T>` and
   `NativeArena`. A mutable struct whose `Dispose` Patina generates gets one too ([Generated Dispose](GeneratedDispose.md)).
 - **A class** can't do this: a method can't empty the caller's variable. For a class moved out of a `using`, PAT009's
   fix releases it in a `finally` instead.
@@ -386,9 +386,9 @@ drops nothing, and an owned struct is disposed in place, without boxing. It work
 locals alike:
 
 ```csharp
-[Owns] private PooledArray<byte> _frame;
+[Owns] private RentedArray<byte> _frame;
 
-public void Resize(int size) => Own.Replace(ref _frame, PooledArray<byte>.Rent(size));
+public void Resize(int size) => Own.Replace(ref _frame, ArrayPool<byte>.Shared.New(size));
 ```
 
 Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
