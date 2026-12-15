@@ -275,7 +275,7 @@ public class DeclaredDisposableTests
             {
                 public static string Run()
                 {
-                    var pool = new RecyclePool<Message>(4);
+                    var pool = new ObjectPool<Message>(4);
                     var first = pool.New(1);
                     first.Dispose();               // back to the pool
                     var second = pool.New(2);
@@ -298,7 +298,7 @@ public class DeclaredDisposableTests
             {
                 public static string Run()
                 {
-                    var pool = new RecyclePool<Message>(4);
+                    var pool = new ObjectPool<Message>(4);
                     var first = pool.New(new Recorder("a"));
                     first.Dispose();
                     var second = pool.New(new Recorder("b"));

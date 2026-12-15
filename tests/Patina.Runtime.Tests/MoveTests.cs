@@ -85,7 +85,7 @@ public partial class MoveTests
         Assert.False(arena.IsAllocated);
         Assert.True(movedArena.IsAllocated);
 
-        using var instances = new RecyclePool<Counter>();
+        using var instances = new ObjectPool<Counter>();
         using var movedInstances = instances.Move();
         Assert.False(instances.IsAllocated);
         Assert.True(movedInstances.IsAllocated);

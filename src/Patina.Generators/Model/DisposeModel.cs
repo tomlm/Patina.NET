@@ -63,7 +63,7 @@ internal sealed record ContainerModel(string Keyword, string Name);
 /// <summary>Everything the emitter needs for one type. Strings and arrays only, so it is cache-friendly.</summary>
 /// <param name="ReturnToPool">
 /// For a <c>[Recyclable]</c> class that is the first in its hierarchy to get a generated Dispose: the class, whose
-/// <c>RecyclePool&lt;T&gt;.ReturnToPool(this)</c> ends the disposal (after the [Owns] members and any base Dispose).
+/// <c>ObjectPool&lt;T&gt;.ReturnToPool(this)</c> ends the disposal (after the [Owns] members and any base Dispose).
 /// </param>
 internal sealed record DisposeTypeModel(
     string HintName,

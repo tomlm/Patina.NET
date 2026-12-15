@@ -77,7 +77,7 @@ namespace Demo
                 return self;
             }
 
-            internal static global::Demo.Node Take(in global::Patina.Runtime.RecyclePool<global::Demo.Node> pool)
+            internal static global::Demo.Node Take(in global::Patina.Runtime.ObjectPool<global::Demo.Node> pool)
             {
                 var self = pool.NewObject();
                 Reset(self);
@@ -107,7 +107,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Node"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Node Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Node> pool, int key, global::Demo.Node? next = null)
+        public static global::Demo.Node Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Node> pool, int key, global::Demo.Node? next = null)
         {
             var self = global::Demo.Node.__PatinaRecycling_Node.Take(in pool);
             global::Demo.Node.__PatinaRecycling_Node.Constructor0(self, key, next);
@@ -145,7 +145,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Node New(this in global::Patina.Runtime.RecyclePool<global::Demo.Node> pool, int key, global::Demo.Node? next = null)
+        public static global::Demo.Node New(this in global::Patina.Runtime.ObjectPool<global::Demo.Node> pool, int key, global::Demo.Node? next = null)
             => NodeRecycling.Construct(in pool, key, next);
     }
 }

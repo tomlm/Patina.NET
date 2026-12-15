@@ -16,7 +16,7 @@ internal static class RecyclableRules
 {
     /// <summary>
     /// On PAT039: <c>"arena"</c> or <c>"pool"</c> when the call can become <c>arena.New&lt;T&gt;()</c> or <c>pool.New()</c> (a
-    /// concrete <c>Arena</c> or <c>RecyclePool&lt;T&gt;</c>, and a constructor that takes no arguments); absent otherwise.
+    /// concrete <c>Arena</c> or <c>ObjectPool&lt;T&gt;</c>, and a constructor that takes no arguments); absent otherwise.
     /// </summary>
     public const string FixProperty = "Patina.RecyclableFix";
 
@@ -49,7 +49,7 @@ internal static class RecyclableRules
             ? access.Expression.ToString()
             : kind;
         var receiverType = invocation.Instance?.Type as INamedTypeSymbol;
-        var concrete = receiverType is not null && IsPatinaRuntimeType(receiverType.OriginalDefinition, kind == "arena" ? "Arena" : "RecyclePool");
+        var concrete = receiverType is not null && IsPatinaRuntimeType(receiverType.OriginalDefinition, kind == "arena" ? "Arena" : "ObjectPool");
         var suggestion = !concrete
             ? $"{type.Name}Recycling.Construct({(kind == "arena" ? "ref " : "in ")}{receiver}, ...)"
             : kind == "arena"
@@ -99,7 +99,7 @@ internal static class RecyclableRules
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT040_RecyclableFactoryTypeMismatch, invocation.Syntax.GetLocation(), requested.Name, built.Name));
     }
 
-    /// <summary>"arena" for <c>IArena</c> and its implementations, "pool" for <c>IRecyclePool&lt;T&gt;</c> and its; otherwise null.</summary>
+    /// <summary>"arena" for <c>IArena</c> and its implementations, "pool" for <c>IObjectPool&lt;T&gt;</c> and its; otherwise null.</summary>
     private static string? AllocatorKind(INamedTypeSymbol type)
     {
         if (IsPatinaRuntimeType(type.OriginalDefinition, "IArena") || type.AllInterfaces.Any(i => IsPatinaRuntimeType(i, "IArena")))
@@ -107,7 +107,7 @@ internal static class RecyclableRules
             return "arena";
         }
 
-        if (IsPatinaRuntimeType(type.OriginalDefinition, "IRecyclePool") || type.AllInterfaces.Any(i => IsPatinaRuntimeType(i.OriginalDefinition, "IRecyclePool")))
+        if (IsPatinaRuntimeType(type.OriginalDefinition, "IObjectPool") || type.AllInterfaces.Any(i => IsPatinaRuntimeType(i.OriginalDefinition, "IObjectPool")))
         {
             return "pool";
         }

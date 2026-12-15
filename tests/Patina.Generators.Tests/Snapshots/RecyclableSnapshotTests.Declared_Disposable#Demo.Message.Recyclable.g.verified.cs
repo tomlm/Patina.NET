@@ -77,7 +77,7 @@ namespace Demo
                 return self;
             }
 
-            internal static global::Demo.Message Take(in global::Patina.Runtime.RecyclePool<global::Demo.Message> pool)
+            internal static global::Demo.Message Take(in global::Patina.Runtime.ObjectPool<global::Demo.Message> pool)
             {
                 var self = pool.NewObject();
                 Reset(self);
@@ -107,7 +107,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Message"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Message Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Message> pool, int id)
+        public static global::Demo.Message Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Message> pool, int id)
         {
             var self = global::Demo.Message.__PatinaRecycling_Message.Take(in pool);
             global::Demo.Message.__PatinaRecycling_Message.Constructor0(self, id);
@@ -145,7 +145,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Message New(this in global::Patina.Runtime.RecyclePool<global::Demo.Message> pool, int id)
+        public static global::Demo.Message New(this in global::Patina.Runtime.ObjectPool<global::Demo.Message> pool, int id)
             => MessageRecycling.Construct(in pool, id);
     }
 }

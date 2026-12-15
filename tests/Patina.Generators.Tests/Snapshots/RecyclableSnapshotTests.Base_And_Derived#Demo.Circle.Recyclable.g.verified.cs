@@ -59,7 +59,7 @@ namespace Demo
                 return self;
             }
 
-            internal static global::Demo.Circle Take(in global::Patina.Runtime.RecyclePool<global::Demo.Circle> pool)
+            internal static global::Demo.Circle Take(in global::Patina.Runtime.ObjectPool<global::Demo.Circle> pool)
             {
                 var self = pool.NewObject();
                 Reset(self);
@@ -89,7 +89,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Circle"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Circle Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Circle> pool, double radius)
+        public static global::Demo.Circle Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Circle> pool, double radius)
         {
             var self = global::Demo.Circle.__PatinaRecycling_Circle.Take(in pool);
             global::Demo.Circle.__PatinaRecycling_Circle.Constructor0(self, radius);
@@ -127,7 +127,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Circle New(this in global::Patina.Runtime.RecyclePool<global::Demo.Circle> pool, double radius)
+        public static global::Demo.Circle New(this in global::Patina.Runtime.ObjectPool<global::Demo.Circle> pool, double radius)
             => CircleRecycling.Construct(in pool, radius);
     }
 }

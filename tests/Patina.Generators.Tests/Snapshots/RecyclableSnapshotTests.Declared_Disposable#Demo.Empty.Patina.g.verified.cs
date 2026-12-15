@@ -14,7 +14,7 @@ namespace Demo
         {
             if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
             OnDisposing();
-            global::Patina.Runtime.RecyclePool<global::Demo.Empty>.ReturnToPool(this);
+            global::Patina.Runtime.ObjectPool<global::Demo.Empty>.ReturnToPool(this);
         }
 
         partial void OnDisposing();

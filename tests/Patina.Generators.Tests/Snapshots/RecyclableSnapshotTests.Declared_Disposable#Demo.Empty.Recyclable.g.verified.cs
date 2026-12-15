@@ -72,7 +72,7 @@ namespace Demo
                 return self;
             }
 
-            internal static global::Demo.Empty Take(in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
+            internal static global::Demo.Empty Take(in global::Patina.Runtime.ObjectPool<global::Demo.Empty> pool)
             {
                 var self = pool.NewObject();
                 Reset(self);
@@ -102,7 +102,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Empty"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Empty Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
+        public static global::Demo.Empty Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Empty> pool)
         {
             var self = global::Demo.Empty.__PatinaRecycling_Empty.Take(in pool);
             global::Demo.Empty.__PatinaRecycling_Empty.Constructor0(self);
@@ -140,7 +140,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        public static global::Demo.Empty New(this in global::Patina.Runtime.RecyclePool<global::Demo.Empty> pool)
+        public static global::Demo.Empty New(this in global::Patina.Runtime.ObjectPool<global::Demo.Empty> pool)
             => EmptyRecycling.Construct(in pool);
     }
 }

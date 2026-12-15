@@ -105,7 +105,7 @@ public class RecyclableDiagnosticTests
 
             public static class Use
             {
-                public static void Run(ref Arena arena, RecyclePool<Node> pool)
+                public static void Run(ref Arena arena, ObjectPool<Node> pool)
                 {
                     var a = arena.NewObject<Node>();
                     var b = pool.NewObject();
@@ -196,13 +196,13 @@ public class RecyclableDiagnosticTests
                 var arena = new Arena();
                 try
                 {
-                    using var nodePool = new RecyclePool<Node>();
-                    using var messagePool = new RecyclePool<Message>();
+                    using var nodePool = new ObjectPool<Node>();
+                    using var messagePool = new ObjectPool<Message>();
                     return string.Join(" ",
                         arena.New<Node>(1).Made, arena.New<Message>(2).Made,
                         arena.New<Node>().Made, arena.New<Message>().Made,
                         nodePool.New(3).Made, messagePool.New(4).Made,
-                        RecyclePool<Node>.Shared.New(5).Made, RecyclePool<Message>.Shared.New(6).Made,
+                        ObjectPool<Node>.Shared.New(5).Made, ObjectPool<Message>.Shared.New(6).Made,
                         nodePool.New().Made, messagePool.New().Made);
                 }
                 finally
@@ -383,7 +383,7 @@ public class RecyclableDiagnosticTests
             {
                 public static void Run()
                 {
-                    var message = RecyclePool<Message>.Shared.New(16);
+                    var message = ObjectPool<Message>.Shared.New(16);
                 }
             }
             """));
@@ -395,9 +395,9 @@ public class RecyclableDiagnosticTests
             {
                 public static void Run()
                 {
-                    using var pool = new RecyclePool<Message>();
+                    using var pool = new ObjectPool<Message>();
                     using var first = pool.New(16);
-                    using var second = RecyclePool<Message>.Shared.New(16);
+                    using var second = ObjectPool<Message>.Shared.New(16);
                     Keep(pool.New(8));
                 }
 

@@ -57,15 +57,15 @@ public interface IArena
 
 /// <summary>
 /// A pool of objects of one class, each individually owned and returned when its owner drops it:
-/// <see cref="RecyclePool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
+/// <see cref="ObjectPool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
 /// </summary>
 /// <typeparam name="T">The class: a <c>.ks</c> class the compiler made poolable (<see cref="IRecyclable{TSelf}"/>).</typeparam>
-public interface IRecyclePool<[MoveSafe] T>
+public interface IObjectPool<[MoveSafe] T>
     where T : class, IRecyclable<T>
 {
     /// <summary>
     /// Hands out an object: a returned one, as its last user left it, or a new one. The caller owns it and sets every
-    /// field before using it; dropping it returns it here (<see cref="RecyclePool{T}.ReturnToPool"/>).
+    /// field before using it; dropping it returns it here (<see cref="ObjectPool{T}.ReturnToPool"/>).
     /// </summary>
     T NewObject();
 }

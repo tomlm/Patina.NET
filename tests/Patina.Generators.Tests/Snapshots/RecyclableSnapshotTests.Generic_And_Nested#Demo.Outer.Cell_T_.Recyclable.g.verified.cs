@@ -74,7 +74,7 @@ namespace Demo
                     return self;
                 }
 
-                internal static global::Demo.Outer.Cell<T> Take(in global::Patina.Runtime.RecyclePool<global::Demo.Outer.Cell<T>> pool)
+                internal static global::Demo.Outer.Cell<T> Take(in global::Patina.Runtime.ObjectPool<global::Demo.Outer.Cell<T>> pool)
                 {
                     var self = pool.NewObject();
                     Reset(self);
@@ -105,7 +105,7 @@ namespace Demo
 
         /// <summary>A recycled <see cref="global::Demo.Outer.Cell{T}"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
         [return: global::Patina.Owned]
-        internal static global::Demo.Outer.Cell<T> Construct(in global::Patina.Runtime.RecyclePool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
+        internal static global::Demo.Outer.Cell<T> Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
         {
             var self = global::Demo.Outer.Cell<T>.__PatinaRecycling_Cell.Take(in pool);
             global::Demo.Outer.Cell<T>.__PatinaRecycling_Cell.Constructor0(self, value, @class, name, day);
@@ -143,7 +143,7 @@ namespace Demo
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
-        internal static global::Demo.Outer.Cell<T> New<T>(this in global::Patina.Runtime.RecyclePool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1)) where T : notnull
+        internal static global::Demo.Outer.Cell<T> New<T>(this in global::Patina.Runtime.ObjectPool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1)) where T : notnull
             => Outer_CellRecycling<T>.Construct(in pool, value, @class, name, day);
     }
 }
