@@ -45,4 +45,13 @@ public class RentalBenchmarks
         span.Fill(1);
         return span[^1];
     }
+
+    [Benchmark]
+    public int RentedArrayZeroed()
+    {
+        using var buffer = ArrayPool<byte>.Shared.NewZeroed(Length);
+        var span = buffer.Span;
+        span.Fill(1);
+        return span[^1];
+    }
 }
