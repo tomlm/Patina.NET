@@ -104,7 +104,7 @@ dotnet_diagnostic.PAT010.severity = suggestion
 - [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): the attributes alone, for libraries that
   declare their ownership contract without making consumers run the analyzer.
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): a small allocation library checked by these rules:
-  arrays (`RentedArray<T>` from `ArrayPool<T>.New`, `TempArray<T>`), a pool of recycled objects (`ObjectPool<T>`) and arenas
+  arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas
   (`Arena`).
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native
   memory (`NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, `INativeAllocator`).

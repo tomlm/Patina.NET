@@ -17,7 +17,7 @@ internal static class Scratch
 {
     public static string Hex(ReadOnlySpan<byte> bytes)
     {
-        using var chars = new TempArray<char>(bytes.Length * 2);
+        using var chars = ArrayPool<char>.Shared.New(bytes.Length * 2);
         for (int i = 0; i < bytes.Length; i++)
         {
             bytes[i].TryFormat(chars.Span.Slice(i * 2, 2), out _, "x2");
@@ -29,7 +29,7 @@ internal static class Scratch
     public static bool TryParseAll(string csv, out int sum)
     {
         sum = 0;
-        using var utf8 = new TempArray<byte>(Encoding.UTF8.GetMaxByteCount(csv.Length));
+        using var utf8 = ArrayPool<byte>.Shared.New(Encoding.UTF8.GetMaxByteCount(csv.Length));
         int length = Encoding.UTF8.GetBytes(csv, utf8.Span);
         ReadOnlySpan<byte> rest = utf8.Span[..length];
         while (!rest.IsEmpty)
@@ -50,7 +50,7 @@ internal static class Scratch
 
     public static int Checksum(Stream stream, bool secret)
     {
-        var buffer = new TempArray<byte>(4096, clearOnReturn: secret);
+        var buffer = ArrayPool<byte>.Shared.New(4096, clearOnReturn: secret);
         try
         {
             int read, sum = 0;

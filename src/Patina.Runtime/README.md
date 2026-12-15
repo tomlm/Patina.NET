@@ -5,7 +5,7 @@
 # Patina.Runtime
 
 **Allocation without the GC churn, checked at compile time.** A small allocation library (arrays, pools and arenas)
-that replaces the stackalloc-or-rent and rent/try/finally/return idioms and the hand-rolled object pool,
+that replaces the rent/try/finally/return idiom and the hand-rolled object pool,
 designed to be checked by the [Patina](https://github.com/tomlm/Patina.NET) ownership analyzer. Its native-memory
 counterpart is [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native).
 
@@ -41,7 +41,7 @@ as an analyzer, and Patina.Runtime provides allocation types built around it:
 Patina then checks the rules at build time: a buffer that isn't released (PAT001), used after it was released or
 given away (PAT002), released twice (PAT004), silently copied so two variables own it (PAT010), or a `Span`/`Memory` that
 outlives its buffer (PAT021). The types do their part by construction: lengths are exact, growth and returns happen
-inside, and `TempArray<T>`'s span can't escape at all.
+inside.
 
 It is not Rust's guarantee. C# can still copy a struct where the analyzer can't see, and Patina prefers staying
 silent to guessing. So in Debug builds the debug guards back it up at run time: a double return throws, returned
@@ -67,7 +67,6 @@ owned array, pool object or arena through hand-offs, borrows and `using`. A meth
 | Type | What it is |
 | --- | --- |
 | `RentedArray<T>` | An owned array of exactly `Length` zeroed elements, rented from an `ArrayPool<T>` and returned to it on `Dispose`: `using var a = ArrayPool<byte>.Shared.New(4096);`. Reads like an array (`Length`, a `ref` indexer, `Span`, `AsSpan`, ranges, `foreach`); `Memory`, `Segment` and `IMemoryOwner<T>`; works across `await`, and as an `[Owns]` field of a type with a generated `Dispose`. When `T` is disposable it owns its elements too: `Dispose` drops each one, in order, before giving the memory back, and it lends them only as a `Span` (`Memory` and `Segment` throw). |
-| `TempArray<T>` | Scratch space: a `ref struct` of exactly `Length` elements, `using var chars = new TempArray<char>(n);`. Up to 512 bytes of elements without references live inline (on the stack); anything larger is rented from `ArrayPool<T>.Shared`, or the pool you pass. `Span` cannot be returned or stored: the compiler refuses. |
 | `Arena` | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
 | `ObjectPool<T>` | Like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a reused object, and disposing the object returns it. `ObjectPool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `[Recyclable]` | Marks a `partial` class whose objects come from an `Arena` or an `ObjectPool<T>`: Patina's generator writes the `New(args)` factories that run its real constructor on a recycled object. |
@@ -81,10 +80,8 @@ owned array, pool object or arena through hand-offs, borrows and `using`. A meth
 | `pool.WithLimit(n)` | Wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once: `New` (and `Rent`) throw at the limit, `TryNew` returns false. Thread-safe. |
 | `pool.RentedCount()` | How many arrays a pool from `WithLimit` has out. |
 
-`New` and `TempArray<T>` take `clearOnReturn: true` to clear elements before they go back to the pool (for secrets);
-rentals of types with references are always cleared, so the pool doesn't keep objects alive. `TempArray<T>` has a
-constructor rather than a `NewTemp` extension: returning its inline storage from a method copies it, which measured
-three to four times slower.
+`New` takes `clearOnReturn: true` to clear elements before they go back to the pool (for secrets); rentals of types
+with references are always cleared, so the pool doesn't keep objects alive.
 
 Code generic over the backing takes an arena as `void M<TArena>(ref TArena arena) where TArena : struct, IArena`
 (Patina.Runtime.Native's `NativeArena` implements it too), specialized per arena type, with no boxing. In Debug builds,
@@ -159,7 +156,7 @@ values[0] = 1;                                // PAT002: arena memory used after
 
 ## Handing arrays around
 
-- **Keep it here:** `using var b = new TempArray<byte>(n);`
+- **Keep it here:** `using var b = ArrayPool<byte>.Shared.New(n);`
 
 - **Hand it to a callee that keeps it:** declare it without `using` and pass it to an `[Owns]` parameter:
 
@@ -186,25 +183,22 @@ Outside Debug the guards are off, the JIT folds the check away, and trimming rem
 ## Before and after
 Before
 ```csharp
-// Before: stackalloc if small, rent if large, return in finally
-char[]? rented = null;
-Span<char> chars = utf8.Length <= 256
-    ? stackalloc char[256]
-    : (rented = ArrayPool<char>.Shared.Rent(utf8.Length));
+// Before: rent, return in finally
+char[] chars = ArrayPool<char>.Shared.Rent(utf8.Length);
 try
 {
     int written = Encoding.UTF8.GetChars(utf8, chars);
-    return new string(chars[..written]);
+    return new string(chars, 0, written);
 }
 finally
 {
-    if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+    ArrayPool<char>.Shared.Return(chars);
 }
 ```
 
 After
 ```csharp
-using var chars = new TempArray<char>(utf8.Length);
+using var chars = ArrayPool<char>.Shared.New(utf8.Length);
 int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 return new string(chars.Span[..written]);
 ```
@@ -255,9 +249,6 @@ Memory<byte> payload = buffer.Memory[..Read(buffer.Span)];
 buffer.Dispose();
 await SendAsync(payload);                       // PAT002: 'payload' points into 'buffer', which was released
 ```
-
-`TempArray<T>` goes further: its `Span` is tied to the variable by the compiler, so it cannot be returned or
-stored at all.
 
 ### 3. Returning twice
 
@@ -311,8 +302,8 @@ The pool doesn't clear arrays. A buffer that held a password or key stays readab
 of references keeps every object in it alive until someone overwrites it.
 
 ```csharp
-using var key = new TempArray<byte>(32, clearOnReturn: true);   // zeroed before it goes back
-using var names = ArrayPool<string>.Shared.New(16);               // references are always cleared
+using var key = ArrayPool<byte>.Shared.New(32, clearOnReturn: true);   // zeroed before it goes back
+using var names = ArrayPool<string>.Shared.New(16);                     // references are always cleared
 ```
 
 ### 7. `await` and fields
@@ -338,9 +329,7 @@ nothing on the fast path (see [Performance](#performance)).
 
 ## Performance
 
-The types cost the same as the hand-written idioms, and allocate nothing.
-`TempArray<T>` carries its inline storage even when it rents, which costs about 30 ns of zeroing unless the calling
-assembly uses `[SkipLocalsInit]`. Benchmarks:
+The types cost the same as the hand-written idioms, and allocate nothing. Benchmarks:
 [benchmarks/Patina.Benchmarks](https://github.com/tomlm/Patina.NET/tree/main/benchmarks/Patina.Benchmarks).
 
 Full documentation: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

@@ -10,7 +10,7 @@ namespace Patina.Analyzers.Rules;
 /// PAT024: an owned struct the caller keeps is copied into a borrowing parameter of its own type, and the struct has
 /// members that change it. The copy shares the caller's storage: if the callee grows or clears its copy (a
 /// a list's <c>Add</c> that reallocates), it returns storage the caller still points at. Structs whose
-/// only mutating members release them or move them out (<c>RentedArray&lt;T&gt;</c>, <c>TempArray&lt;T&gt;</c>; a
+/// only mutating members release them or move them out (<c>RentedArray&lt;T&gt;</c>; a
 /// borrower's <c>Give()</c> is PAT028) are not reported,
 /// and neither are fresh values (nobody keeps the original) or hand-offs to <c>[Owns]</c> parameters.
 /// </summary>

@@ -18,7 +18,7 @@ namespace Patina.Runtime;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Unlike <see cref="TempArray{T}"/> it can cross <c>await</c>, hand out <see cref="Memory"/>, and live in an
+/// Unlike a <c>stackalloc</c> span it can cross <c>await</c>, hand out <see cref="Memory"/>, and live in an
 /// <c>[Owns]</c> field (the <c>Dispose</c> Patina generates for a type declaring <c>IDisposable</c> releases it). It implements <see cref="IMemoryOwner{T}"/>,
 /// so <see cref="Memory{T}"/>-based APIs can borrow it and code that takes an <see cref="IMemoryOwner{T}"/> can own it.
 /// </para>

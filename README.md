@@ -58,7 +58,7 @@ Patina comes in three layers. The first works on code as it is; the other two ar
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, a `Dispose` generator, and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies) it lets a library declare its contract for consumers. |
-| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`, `TempArray<T>`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
+| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 
 ## 1. Patina.NET - Ownership analysis 
@@ -169,13 +169,10 @@ things, and a library can ship its manifest in its package.
 ## 3. Patina.Runtime - Classes for high performance allocations
 
 Fast code avoids the GC by renting buffers, pooling objects and allocating from arenas, and every one of those is a
-lifetime you manage by hand. Patina.Runtime replaces the stackalloc-or-rent and rent/try/finally/return idioms, and the
+lifetime you manage by hand. Patina.Runtime replaces the rent/try/finally/return idiom, and the
 hand-rolled pool, with owned types the analyzer checks like any other:
 
 ```csharp
-using var chars = new TempArray<char>(utf8.Length);   // inline up to 512 bytes, rented above
-int written = Encoding.UTF8.GetChars(utf8, chars.Span);
-
 using var buffer = ArrayPool<byte>.Shared.New(81920);   // exactly 81920 usable bytes; works across await
 while ((read = await stream.ReadAsync(buffer.Memory)) > 0) { ... }
 
