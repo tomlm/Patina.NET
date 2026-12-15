@@ -70,4 +70,5 @@ internal static class EquivalenceKeys
     public const string OwnsParameterInsteadOfClaim = "Patina.OwnsParameterInsteadOfClaim";
     public const string RemoveConsuming = "Patina.RemoveConsuming";
     public const string MarkBorrowed = "Patina.MarkBorrowed";
+    public const string UseRecyclableFactory = "Patina.UseRecyclableFactory";
 }

@@ -1,21 +1,20 @@
 using System;
 using System.Buffers;
 using System.Text;
-using Patina.Runtime;
 
-namespace Patina.Samples;
+namespace Patina.Samples.Original;
 
 /// <summary>
-/// A hot path written twice: decode UTF-8 into scratch space and collect the length of every word. The first
-/// version is the BCL's own idiom (stackalloc-or-rent, a hand-grown pooled array, try/finally returns); the second
-/// is the same work with Patina.Runtime. Both allocate only the result array.
+/// A hot path as C# is written today, without Patina: decode UTF-8 into scratch space and collect the length of every
+/// word, with the BCL's own idiom. Stackalloc-or-rent, a hand-grown pooled array, and returns in a finally: three
+/// rentals to track and a growth step to get right, and nothing checks any of it. Allocates only the result array.
+/// Compare Patina/WordLengths.cs.
 /// </summary>
 internal static class WordLengths
 {
     private const int StackChars = 256;
 
-    /// <summary>Before: raw ArrayPool. Three rentals to track, a growth step to get right, two returns in finally.</summary>
-    public static int[] WithArrayPool(ReadOnlySpan<byte> utf8)
+    public static int[] Collect(ReadOnlySpan<byte> utf8)
     {
         char[]? rentedChars = null;
         Span<char> chars = utf8.Length <= StackChars
@@ -41,7 +40,7 @@ internal static class WordLengths
                         int[] larger = ArrayPool<int>.Shared.Rent(lengths.Length * 2);
                         lengths.AsSpan(0, count).CopyTo(larger);
                         ArrayPool<int>.Shared.Return(lengths);
-                        lengths = Own.Move(larger); // Patina asks for the move to be explicit (PAT010)
+                        lengths = larger;   // forget this line and the finally returns the old array twice
                     }
 
                     lengths[count++] = i - start;
@@ -59,30 +58,5 @@ internal static class WordLengths
                 ArrayPool<char>.Shared.Return(rentedChars);
             }
         }
-    }
-
-    /// <summary>After: Patina.Runtime. Two 'using' lines; growth and returns are the types' job, and Patina checks the rest.</summary>
-    public static int[] WithPatinaRuntime(ReadOnlySpan<byte> utf8)
-    {
-        using var chars = new ValueBuffer<char>(utf8.Length);   // inline up to 256 chars, rented above
-        using var lengths = new PooledList<int>(16);
-        int written = Encoding.UTF8.GetChars(utf8, chars.Span);
-        Span<char> text = chars.Span[..written];
-        int start = -1;
-        for (int i = 0; i <= text.Length; i++)
-        {
-            bool boundary = i == text.Length || char.IsWhiteSpace(text[i]);
-            if (!boundary && start < 0)
-            {
-                start = i;
-            }
-            else if (boundary && start >= 0)
-            {
-                lengths.Add(i - start);
-                start = -1;
-            }
-        }
-
-        return lengths.ToArray();
     }
 }

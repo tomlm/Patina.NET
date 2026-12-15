@@ -9,7 +9,7 @@ namespace Patina.Samples;
 
 /// <summary>
 /// Generated destruction: Patina writes Dispose and DisposeAsync from the [Owns] fields, releasing them
-/// in reverse declaration order, exactly once.
+/// in reverse declaration order, exactly once. Compare Original/CaptureSession.cs, where both are written by hand.
 /// </summary>
 [Owned]
 public sealed partial class CaptureSession : IDisposable, IAsyncDisposable

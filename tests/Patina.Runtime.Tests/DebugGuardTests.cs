@@ -81,4 +81,47 @@ public class DebugGuardTests
             Return(array); // no false double-return, whether or not the pool handed 'first' back
         }
     }
+
+    [Fact]
+    public void Disposing_A_Pool_With_Leases_Out_Throws()
+    {
+        // Through reflection on the guarded copy: the pool and lease are boxed, so calls mutate the boxes.
+        var poolType = s_guarded.Value.GetType("Patina.Runtime.BufferPool`1", throwOnError: true)!.MakeGenericType(typeof(int));
+        var pool = Activator.CreateInstance(poolType, 2, 1)!;
+        var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
+        Assert.NotNull(lease);
+
+        var error = Assert.Throws<TargetInvocationException>(() => poolType.GetMethod("Dispose")!.Invoke(pool, null));
+        var inner = Assert.IsType<InvalidOperationException>(error.InnerException);
+        Assert.Contains("1 lease(s) still out", inner.Message);
+    }
+
+    [Fact]
+    public void Returned_Buffers_Are_Poisoned()
+    {
+        var poolType = s_guarded.Value.GetType("Patina.Runtime.BufferPool`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var leaseType = s_guarded.Value.GetType("Patina.Runtime.Buffer`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var pool = Activator.CreateInstance(poolType, 1, 4)!;
+        var lease = poolType.GetMethod("New", Type.EmptyTypes)!.Invoke(pool, null)!;
+        var memory = (Memory<byte>)leaseType.GetProperty("Memory")!.GetValue(lease)!;
+        leaseType.GetMethod("Dispose")!.Invoke(lease, null);
+        Assert.All(memory.ToArray(), value => Assert.Equal(DebugGuards.PoisonByte, value));
+    }
+
+    [Fact]
+    public void A_Copy_Of_A_Rented_Buffer_Returning_It_Again_Throws()
+    {
+        // Boxed through reflection: each box is a copy of the buffer, as 'var copy = buffer;' would make.
+        var bufferType = s_guarded.Value.GetType("Patina.Runtime.Buffer`1", throwOnError: true)!.MakeGenericType(typeof(byte));
+        var original = bufferType.GetMethod("Rent")!.Invoke(null, new object[] { 6007, false })!;
+        var copy = Activator.CreateInstance(bufferType)!;
+        foreach (var field in bufferType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
+        {
+            field.SetValue(copy, field.GetValue(original));
+        }
+
+        bufferType.GetMethod("Dispose")!.Invoke(original, null);
+        var error = Assert.Throws<TargetInvocationException>(() => bufferType.GetMethod("Dispose")!.Invoke(copy, null));
+        Assert.Contains("returned to the pool twice", Assert.IsType<InvalidOperationException>(error.InnerException).Message);
+    }
 }

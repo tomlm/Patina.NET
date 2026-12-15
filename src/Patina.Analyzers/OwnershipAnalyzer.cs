@@ -56,6 +56,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
         Descriptors.PAT035_ArenaObjectUsedAfterReset,
+        Descriptors.PAT036_InvalidRecyclable,
+        Descriptors.PAT037_RecyclableBaseHasFields,
+        Descriptors.PAT038_RecyclableHasNoConstructor,
+        Descriptors.PAT039_NewObjectSkipsConstructor,
+        Descriptors.PAT040_RecyclableFactoryTypeMismatch,
         Descriptors.PAT900_InvalidManifestEntry);
 
     public override void Initialize(AnalysisContext context)
@@ -110,6 +115,12 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
             SymbolKind.Method);
         context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
+
+        // [Recyclable] (PAT039, PAT040): only where Patina.Runtime's attribute exists at all.
+        if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
+        {
+            context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
+        }
         context.RegisterOperationAction(
             operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);

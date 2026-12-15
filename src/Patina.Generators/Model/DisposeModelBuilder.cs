@@ -21,6 +21,15 @@ internal enum GenerationProblemKind
 
     /// <summary>PAT016: the [Owns] member's type has no known release method.</summary>
     NoReleaseMethod,
+
+    /// <summary>PAT036: [Recyclable] on a type the generator can't take (not partial, abstract, a struct, ...).</summary>
+    RecyclableInvalidType,
+
+    /// <summary>PAT037: a [Recyclable] type's base class declares instance fields and isn't [Recyclable].</summary>
+    RecyclableBaseHasFields,
+
+    /// <summary>PAT038: a [Recyclable] type has no public or internal constructor.</summary>
+    RecyclableNoConstructor,
 }
 
 internal readonly struct GenerationProblem
@@ -68,8 +77,10 @@ internal static class DisposeModelBuilder
         var typeLocation = type.Locations.FirstOrDefault() ?? Location.None;
         var what = request.PartialDisposeAsync is not null && request.PartialDispose is null ? "DisposeAsync" : "Dispose";
 
+        // A [Recyclable] class may ask for a Dispose with nothing to release: it returns the object to its pool.
+        var isRecyclable = RecyclableModelBuilder.IsRecyclable(type);
         var members = GetOwnedMembers(type);
-        if (members.Count == 0)
+        if (members.Count == 0 && !isRecyclable)
         {
             problems?.Add(new GenerationProblem(GenerationProblemKind.CannotGenerate, typeLocation, what, type.Name, "it has no [Owns] fields"));
             return null;
@@ -194,7 +205,10 @@ internal static class DisposeModelBuilder
             EmitIsDisposed: hasFlag && !DeclaresUserMember(type, "IsDisposed"),
             EmitThrowIfDisposed: hasFlag && !DeclaresUserMember(type, "ThrowIfDisposed"),
             Members: new EquatableArray<OwnedMemberModel>(memberModels.ToArray()),
-            Version: typeof(DisposeModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+            Version: typeof(DisposeModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0",
+            ReturnToPool: isRecyclable && !(type.BaseType is { } recyclableBase && RecyclableModelBuilder.IsRecyclable(recyclableBase) && IsGenerationTarget(recyclableBase))
+                ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+                : null);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -310,7 +324,8 @@ internal static class DisposeModelBuilder
     }
 
     private static bool IsUnsealedGenerationTarget(INamedTypeSymbol type)
-        => !type.IsSealed && type.TypeKind == TypeKind.Class && IsGenerationTarget(type) && GetOwnedMembers(type).Count > 0;
+        => !type.IsSealed && type.TypeKind == TypeKind.Class && IsGenerationTarget(type)
+           && (GetOwnedMembers(type).Count > 0 || RecyclableModelBuilder.IsRecyclable(type));
 
     // ---------------------------------------------------------------------------------------------
     // Members
@@ -599,10 +614,10 @@ internal static class DisposeModelBuilder
     private static bool DeclaresUserMember(INamedTypeSymbol type, string name)
         => type.GetMembers(name).Any(m => !IsPatinaGenerated(m));
 
-    private static bool IsPartial(INamedTypeSymbol type)
+    internal static bool IsPartial(INamedTypeSymbol type)
         => type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is TypeDeclarationSyntax syntax && syntax.Modifiers.Any(m => m.ValueText == "partial"));
 
-    private static string Keyword(INamedTypeSymbol type)
+    internal static string Keyword(INamedTypeSymbol type)
     {
         var keyword = type.TypeKind == TypeKind.Struct
             ? (type.IsRecord ? "record struct" : "struct")
@@ -616,14 +631,14 @@ internal static class DisposeModelBuilder
         return "partial " + keyword;
     }
 
-    private static string NameWithTypeParameters(INamedTypeSymbol type)
+    internal static string NameWithTypeParameters(INamedTypeSymbol type)
         => type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(t => t.Name))}>";
 
-    private static string HintName(INamedTypeSymbol type)
+    internal static string HintName(INamedTypeSymbol type, string suffix = ".Patina.g.cs")
     {
         var name = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
         var chars = name.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '_' ? c : '_').ToArray();
-        return new string(chars) + ".Patina.g.cs";
+        return new string(chars) + suffix;
     }
 
     private static string Accessibility(IMethodSymbol method)

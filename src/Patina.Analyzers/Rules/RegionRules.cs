@@ -426,8 +426,8 @@ internal sealed class RegionRules
                 return LocalOf(element.ArrayReference);
             case IFieldReferenceOperation { Instance: { } instance } when instance.Type?.IsValueType == true:
                 return LocalOf(instance);
-            case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } instance }:
-                return LocalOf(instance);
+            case IPropertyReferenceOperation { Property.IsIndexer: true } indexer when indexer.Instance is { } indexed:
+                return LocalOf(indexed);
             default:
                 return null;
         }
@@ -468,9 +468,9 @@ internal sealed class RegionRules
                 when CarriesRegion(indexer.Type):
                 return Rename(Evaluate(instance), operation);
 
-            case IPropertyReferenceOperation { Property.IsStatic: false, Instance: { } instance } property
-                when CarriesRegion(property.Type):
-                return Member(instance, property.Property.Name, operation);
+            case IPropertyReferenceOperation { Property.IsStatic: false } property
+                when property.Instance is { } receiver && CarriesRegion(property.Type):
+                return Member(receiver, property.Property.Name, operation);
 
             case IArrayElementReferenceOperation element:
                 return Rename(Evaluate(element.ArrayReference), operation);

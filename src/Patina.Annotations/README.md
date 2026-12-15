@@ -76,6 +76,7 @@ public sealed class Registry
 | --- | --- |
 | `Own.Move(x)` | Move to a new owner; `x` is dead afterwards |
 | `Own.Take(ref x)` | Move that also clears `x` (to `null`, or `default` for a struct) |
+| `Own.Replace(ref slot, x)` | Store `x` in an owned field or element, then dispose what it held |
 | `Own.Escape(x)` | Move to an owner Patina can't see |
 | `Own.Claim(x)` | Take ownership from an API that doesn't declare it |
 | `Own.Forget(x)` | Deliberate leak: still usable, never released |

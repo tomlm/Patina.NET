@@ -1,3 +1,6 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
+
 namespace Patina;
 
 /// <summary>
@@ -31,7 +34,7 @@ public static class Own
 
     /// <summary>
     /// Move that also clears the source, for fields and non-<c>using</c> locals. Works for owned structs too
-    /// (<c>Own.Take(ref _buffer)</c> on a <c>PooledBuffer&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
+    /// (<c>Own.Take(ref _buffer)</c> on a <c>Buffer&lt;T&gt;</c> field), which are reset to <see langword="default"/>.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
@@ -41,6 +44,28 @@ public static class Own
         var value = location!;
         location = default;
         return value;
+    }
+
+    /// <summary>
+    /// Assignment that drops what it overwrites: stores <paramref name="value"/> in <paramref name="slot"/> (a field,
+    /// an array element, a <c>ref</c> local), then disposes the value the slot held before, if any. The Keen# compiler
+    /// lowers every assignment to an owned field or element to this, so the old value is dropped rather than leaked.
+    /// </summary>
+    /// <remarks>
+    /// The new value is stored first, so the slot holds it even if disposing the old one throws. Disposing is a
+    /// constrained <see cref="IDisposable.Dispose"/> call: an owned struct is not boxed, and an empty slot
+    /// (<see langword="null"/>, or a <see langword="default"/> struct, whose <c>Dispose</c> does nothing) drops nothing.
+    /// For Patina, <paramref name="value"/> moves into the call, which releases the old value itself.
+    /// </remarks>
+    /// <typeparam name="T">The owned type. Never copied, only moved, hence <see cref="MoveSafeAttribute"/>.</typeparam>
+    /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
+    /// <param name="value">The new value, moved into the slot.</param>
+    public static void Replace<[MoveSafe] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
+        where T : IDisposable?
+    {
+        var old = slot;
+        slot = value;
+        old?.Dispose();
     }
 
     /// <summary>

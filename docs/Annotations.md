@@ -295,6 +295,7 @@ public static class Own
     public static T Move<[MoveSafe] T>(T value);                 // move to a new owner; the source is dead afterward
     public static T Move<[MoveSafe] T>(ref T location);          // clearing move: also resets the source to default
     public static T Take<[MoveSafe] T>(ref T? location);         // move that also clears the source (null, or default for a struct)
+    public static void Replace<[MoveSafe] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
     public static T Escape<[MoveSafe] T>(T value);               // move to an owner Patina can't see; the source is dead afterward
     public static T Claim<[MoveSafe] T>(T value);                // take ownership from an API that doesn't declare it
     public static void Forget<[MoveSafe] T>(T value);            // deliberate leak: still usable, never released
@@ -310,6 +311,7 @@ boundary explicitly:
 | `foo(Own.Move(x))` | `foo` takes it, even though it doesn't declare `[Owns]` | `x` is dead; no PAT008 for the hand-off |
 | `foo(Own.Move(ref x))` | The same move, and `x` is reset to `default` | `x` is moved: reading it is PAT002 until it is assigned again, but dropping what is left (`x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned |
 | `foo(Own.Take(ref x))` | Move out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
+| `Own.Replace(ref _field, next)` | Overwrite an owned field or element, dropping what it held, like Rust's assignment to an owned place | `next` is moved into `_field`; the old value was disposed (nothing for an empty slot) |
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
 | `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
 
@@ -329,6 +331,18 @@ finally
 {
     lease.Dispose();                              // quiet: a no-op where it was moved, a release where it wasn't
 }
+```
+
+`Own.Replace(ref slot, value)` is assignment to an owned place: it stores `value` (moved in, like any `[Owns]`
+argument), then disposes what the slot held, so the old value is dropped rather than leaked. The new value is stored
+first, so the slot holds it even if the old value's `Dispose` throws; an empty slot (`null`, or a `default` struct)
+drops nothing, and an owned struct is disposed in place, without boxing. It works on fields, array elements and `ref`
+locals alike:
+
+```csharp
+[Owns] private Buffer<byte> _frame;
+
+public void Resize(int size) => Own.Replace(ref _frame, Buffer<byte>.Rent(size));
 ```
 
 Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
