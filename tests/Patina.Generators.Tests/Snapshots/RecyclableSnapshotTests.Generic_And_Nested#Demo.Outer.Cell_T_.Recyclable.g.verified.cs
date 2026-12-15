@@ -93,6 +93,7 @@ namespace Demo
     internal static class Outer_CellRecycling<T> where T : notnull
     {
         /// <summary>A recycled <see cref="global::Demo.Outer.Cell{T}"/> from <paramref name="arena"/>, built by its constructor. It lives as long as the arena's region.</summary>
+        [global::Patina.NoGC]
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
         internal static global::Demo.Outer.Cell<T> Construct<[global::Patina.NoCopy] TArena>(ref TArena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
@@ -104,6 +105,7 @@ namespace Demo
         }
 
         /// <summary>A recycled <see cref="global::Demo.Outer.Cell{T}"/> from <paramref name="pool"/>, built by its constructor. The caller owns it.</summary>
+        [global::Patina.NoGC]
         [return: global::Patina.Owned]
         internal static global::Demo.Outer.Cell<T> Construct(in global::Patina.Runtime.ObjectPool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
         {
@@ -123,6 +125,7 @@ namespace Demo
         /// <c>Reset()</c> or <c>Dispose()</c>, and can't leave the arena's region (Patina's PAT032 and PAT035).
         /// </summary>
         /// <typeparam name="TSelf"><see cref="global::Demo.Outer.Cell{T}"/> itself.</typeparam>
+        [global::Patina.NoGC]
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
         internal static TSelf New<[global::Patina.NoCopy] TSelf, T>(this in global::Patina.Runtime.Arena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
@@ -142,6 +145,7 @@ namespace Demo
         /// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its
         /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
+        [global::Patina.NoGC]
         [return: global::Patina.Owned]
         internal static global::Demo.Outer.Cell<T> New<T>(this in global::Patina.Runtime.ObjectPool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1)) where T : notnull
             => Outer_CellRecycling<T>.Construct(in pool, value, @class, name, day);

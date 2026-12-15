@@ -187,19 +187,26 @@ internal sealed class AllocationModel
             return new(CallVerdict.Unknown, "it invokes a delegate, whose target isn't known");
         }
 
-        if (IsNoGC(callee))
+        if (IsNoGC(callee) || callee.IsPartialDefinition && callee.PartialImplementationPart is null)
         {
-            return CallJudgement.Free;
+            return CallJudgement.Free; // [NoGC], or a partial method with no implementation, whose calls the compiler removes
         }
 
-        if (ManifestAllocationFree(callee) is { } listed)
+        // A manifest entry for the member wins; nogc=false on it also keeps its type's entry from covering it.
+        var onMember = ManifestMember(callee);
+        if (onMember is true)
         {
-            return listed ? CallJudgement.Free : new(CallVerdict.Unknown, null);
+            return CallJudgement.Free;
         }
 
         if (KnownAllocating(callee) is { } allocates)
         {
             return new(CallVerdict.Allocates, allocates);
+        }
+
+        if (onMember is null && ManifestType(callee) is true)
+        {
+            return CallJudgement.Free;
         }
 
         if (IsTrivialConstructor(callee)
@@ -231,25 +238,38 @@ internal sealed class AllocationModel
            && method.ContainingType is { IsValueType: true } && method.DeclaringSyntaxReferences.IsEmpty;
 
     /// <summary>
-    /// The manifest's word on <paramref name="method"/>: <c>nogc=true</c> or <c>nogc=false</c> on the method (exact or any
-    /// overload), else <c>nogc=</c> on its type or a containing type, so a type entry covers every member. Null when the
-    /// manifest says nothing.
+    /// The manifest's <c>nogc=</c> on <paramref name="method"/> itself (exact, or any overload) or on its property; null when
+    /// it says nothing.
     /// </summary>
-    public bool? ManifestAllocationFree(IMethodSymbol method)
+    public bool? ManifestMember(IMethodSymbol method)
     {
         var manifest = _model.Manifest;
         var id = method.OriginalDefinition.GetDocumentationCommentId();
-        if (id is not null && manifest.TryGetMethod(id, out var entry) && entry.NoGC is { } onMethod)
+        if (id is not null)
         {
-            return onMethod;
+            // The exact overload's line may carry only ownership facts: then the overload-agnostic line decides.
+            if (manifest.TryGet(id, out var exact) && exact.NoGC is { } onOverload)
+            {
+                return onOverload;
+            }
+
+            var paren = id.IndexOf('(');
+            if (paren > 0 && manifest.TryGet(id.Substring(0, paren), out var anyOverload) && anyOverload.NoGC is { } onMethod)
+            {
+                return onMethod;
+            }
         }
 
-        if (method.AssociatedSymbol?.OriginalDefinition.GetDocumentationCommentId() is { } propertyId
-            && manifest.TryGet(propertyId, out var propertyEntry) && propertyEntry.NoGC is { } onProperty)
-        {
-            return onProperty;
-        }
+        return method.AssociatedSymbol?.OriginalDefinition.GetDocumentationCommentId() is { } propertyId
+               && manifest.TryGet(propertyId, out var propertyEntry) && propertyEntry.NoGC is { } onProperty
+            ? onProperty
+            : null;
+    }
 
+    /// <summary>The manifest's <c>nogc=</c> on the method's type or a containing type: a type entry covers every member.</summary>
+    public bool? ManifestType(IMethodSymbol method)
+    {
+        var manifest = _model.Manifest;
         for (var type = method.ContainingType?.OriginalDefinition; type is not null; type = type.ContainingType?.OriginalDefinition)
         {
             var typeId = type.GetDocumentationCommentId();
@@ -274,7 +294,7 @@ internal sealed class AllocationModel
         var typeName = MetadataName(type);
         if (AllocatingMembers.Contains(typeName + "::" + method.Name) || AllocatingMembers.Contains(typeName + "::*"))
         {
-            return typeName.StartsWith("System.String", StringComparison.Ordinal) || method.Name is "ToString" or "Format"
+            return typeName.StartsWith("System.String", StringComparison.Ordinal) || method.Name.StartsWith("ToString", StringComparison.Ordinal) || method.Name == "Format"
                 ? $"'{Display(method)}' builds a new string; format into a Span<char> instead"
                 : $"'{Display(method)}' allocates";
         }

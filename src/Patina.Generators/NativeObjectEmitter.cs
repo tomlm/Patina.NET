@@ -135,6 +135,7 @@ internal static class NativeObjectEmitter
             Line();
             Line($"    /// <summary>A new <see cref=\"{model.Name}\"/> in <paramref name=\"{arena}\"/>, built in place by its constructor. It lives as long as the arena's region.</summary>");
             Line($"    {Inline}");
+            Line("    [global::Patina.NoGC]");
             Line($"    [return: global::Patina.RegionOf(\"{arena}\")]");
             Line($"    {constructor.Accessibility} static {handle} Construct<TArena>(ref TArena {arena}{Comma(constructor.Parameters)})");
             Line($"        where TArena : struct, global::Patina.Runtime.IArena, {Native}.INativeAllocator");
@@ -221,6 +222,7 @@ internal static class NativeObjectEmitter
                 var arena = constructor.ArenaName;
                 Line($"    /// <summary>A new <see cref=\"{model.Name}\"/> in <paramref name=\"{arena}\"/>, built in place by its constructor. It lives as long as the arena's region.</summary>");
                 Line($"    {Inline}");
+                Line("    [global::Patina.NoGC]");
                 Line($"    [return: global::Patina.RegionOf(\"{arena}\")]");
                 Line($"    {constructor.Accessibility} static {handle} New<TSelf>(this in {Native}.NativeArena {arena}{Comma(constructor.Parameters)})");
                 Line($"        where TSelf : unmanaged, {Native}.INativeObject<{model.Name}>");
@@ -259,6 +261,7 @@ internal static class NativeObjectEmitter
                     Line();
                     Line($"    /// <summary>A new <see cref=\"{model.Name}\"/> from <paramref name=\"{pool}\"/>, built in place by its constructor. The caller owns it: disposing it returns it to the pool.</summary>");
                     Line("    /// <exception cref=\"global::System.InvalidOperationException\">The pool is at its limit.</exception>");
+                    Line("    [global::Patina.NoGC]");
                     Line("    [return: global::Patina.Owned]");
                     Line($"    {constructor.Accessibility} static {handle} New(this in {poolType} {pool}{Comma(constructor.PoolParameters)})");
                     Line("    {");
@@ -275,6 +278,7 @@ internal static class NativeObjectEmitter
                     Line("    }");
                     Line();
                     Line($"    /// <summary>A new <see cref=\"{model.Name}\"/> from <paramref name=\"{pool}\"/>, as <c>New</c> does, or false when the pool is at its limit.</summary>");
+                    Line("    [global::Patina.NoGC]");
                     Line($"    {constructor.Accessibility} static bool TryNew(this in {poolType} {pool}{Comma(constructor.PoolParameters)}, [global::Patina.OwnsWhen(true)] out {handle} created)");
                     Line("    {");
                     Line("        unsafe");

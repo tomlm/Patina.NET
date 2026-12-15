@@ -231,6 +231,7 @@ internal static class RecyclableEmitter
 
             first = false;
             w.Line($"/// <summary>A recycled <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{arena}\"/>, built by its constructor. It lives as long as the arena's region.</summary>");
+            w.Line("[global::Patina.NoGC]");
             w.Line($"[return: global::Patina.RegionOf(nameof({arena}))]");
             w.Line("[return: global::Patina.Borrowed]");
             w.Line($"{constructor.Accessibility} static {self} Construct<[global::Patina.NoCopy] {names.TArena}>(ref {names.TArena} {arena}{Parameters(constructor, arena)})");
@@ -243,6 +244,7 @@ internal static class RecyclableEmitter
             w.Line();
 
             w.Line($"/// <summary>A recycled <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{pool}\"/>, built by its constructor. The caller owns it.</summary>");
+            w.Line("[global::Patina.NoGC]");
             w.Line("[return: global::Patina.Owned]");
             w.Line($"{constructor.Accessibility} static {self} Construct(in {Runtime}.ObjectPool<{self}> {pool}{Parameters(constructor, storedIn: null)})");
             w.Open("");
@@ -290,6 +292,7 @@ internal static class RecyclableEmitter
             w.Line("/// <c>Reset()</c> or <c>Dispose()</c>, and can't leave the arena's region (Patina's PAT032 and PAT035).");
             w.Line("/// </summary>");
             w.Line($"/// <typeparam name=\"{tSelf}\"><see cref=\"{EscapeCref(self)}\"/> itself.</typeparam>");
+            w.Line("[global::Patina.NoGC]");
             w.Line($"[return: global::Patina.RegionOf(nameof({arena}))]");
             w.Line("[return: global::Patina.Borrowed]");
             w.Line($"{constructor.Accessibility} static {tSelf} New{methodTypeParameters}(this in {Runtime}.Arena {arena}{Parameters(constructor, arena)})");
@@ -313,6 +316,7 @@ internal static class RecyclableEmitter
             w.Line("/// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its");
             w.Line("/// generated <c>Dispose</c> returns it to the pool.");
             w.Line("/// </summary>");
+            w.Line("[global::Patina.NoGC]");
             w.Line("[return: global::Patina.Owned]");
             w.Line($"{constructor.Accessibility} static {self} New{typeParameters}(this in {Runtime}.ObjectPool<{self}> {pool}{Parameters(constructor, storedIn: null)}){model.ConstraintClauses}");
             w.Line($"    => {recycling}.Construct(in {pool}{Arguments(constructor)});");

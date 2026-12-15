@@ -209,9 +209,10 @@ internal sealed class OwnershipManifest
             var id = tokens[0].Text;
             var isType = id.StartsWith("T:", StringComparison.Ordinal);
             var isMethod = id.StartsWith("M:", StringComparison.Ordinal);
-            if ((!isType && !isMethod) || id.Length <= 2)
+            var isProperty = id.StartsWith("P:", StringComparison.Ordinal);
+            if ((!isType && !isMethod && !isProperty) || id.Length <= 2)
             {
-                Error(0, $"'{id}' is not a type (T:) or method (M:) documentation comment ID");
+                Error(0, $"'{id}' is not a type (T:), method (M:) or property (P:) documentation comment ID");
                 continue;
             }
 
@@ -236,7 +237,9 @@ internal sealed class OwnershipManifest
 
                 var key = token.Substring(0, eq);
                 var value = token.Substring(eq + 1);
-                string? problem = isType ? ApplyTypeFact(entry, key, value) : ApplyMethodFact(entry, key, value);
+                string? problem = isType ? ApplyTypeFact(entry, key, value)
+                    : isProperty ? ApplyPropertyFact(entry, key, value)
+                    : ApplyMethodFact(entry, key, value);
                 if (problem is not null)
                 {
                     Error(i, problem);
@@ -255,9 +258,9 @@ internal sealed class OwnershipManifest
 
     private static string? ApplyTypeFact(ManifestEntry entry, string key, string value)
     {
-        if (key is not ("tracked" or "wrapper" or "nocopy"))
+        if (key is not ("tracked" or "wrapper" or "nocopy" or "nogc"))
         {
-            return $"Unknown type key '{key}'; expected 'tracked', 'wrapper', or 'nocopy'";
+            return $"Unknown type key '{key}'; expected 'tracked', 'wrapper', 'nocopy', or 'nogc'";
         }
 
         if (ParseFlag(key, value, out var flag) is { } problem)
@@ -273,11 +276,31 @@ internal sealed class OwnershipManifest
             case "wrapper":
                 entry.Wrapper = flag;
                 break;
+            case "nogc":
+                entry.NoGC = flag;
+                break;
             default:
                 entry.NoCopy = flag;
                 break;
         }
 
+        return null;
+    }
+
+    /// <summary>A property line: <c>nogc=true|false</c> for both of its accessors.</summary>
+    private static string? ApplyPropertyFact(ManifestEntry entry, string key, string value)
+    {
+        if (key != "nogc")
+        {
+            return $"Unknown property key '{key}'; expected 'nogc'";
+        }
+
+        if (ParseFlag(key, value, out var flag) is { } problem)
+        {
+            return problem;
+        }
+
+        entry.NoGC = flag;
         return null;
     }
 
@@ -325,6 +348,17 @@ internal sealed class OwnershipManifest
             }
 
             entry.NoCopy = noCopy;
+            return null;
+        }
+
+        if (key == "nogc")
+        {
+            if (ParseFlag(key, value, out var noGC) is { } problem)
+            {
+                return problem;
+            }
+
+            entry.NoGC = noGC;
             return null;
         }
 
@@ -386,7 +420,7 @@ internal sealed class OwnershipManifest
             return null;
         }
 
-        return $"Unknown method key '{key}'; expected 'returns', 'this', 'argN', 'borrowed', or 'nocopy'";
+        return $"Unknown method key '{key}'; expected 'returns', 'this', 'argN', 'borrowed', 'nocopy', or 'nogc'";
     }
 
     /// <summary>A comment starts at a '#' that begins the line or follows whitespace, so '#ctor' in an ID survives.</summary>

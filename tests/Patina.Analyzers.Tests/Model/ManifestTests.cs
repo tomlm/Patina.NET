@@ -13,6 +13,12 @@ namespace Patina.Analyzers.Tests.Model;
 
 public class ManifestTests
 {
+    /// <summary>Packages the built-in manifest has entries for, outside the .NET 8 reference assemblies.</summary>
+    private static readonly string[] OptionalPackages =
+    {
+        "System.IO.Pipelines.", "System.IO.Hashing.", "Microsoft.Extensions.ObjectPool.", "CommunityToolkit.", "Patina.Runtime.Native.",
+    };
+
     [Fact]
     public void BuiltIn_Manifest_Loads()
         => Assert.True(OwnershipManifest.BuiltIn.Count > 100);
@@ -20,13 +26,14 @@ public class ManifestTests
     [Fact]
     public async Task Every_BuiltIn_Entry_Resolves_Against_Net80()
     {
-        var compilation = await TestCompilation.CreateAsync();
+        var compilation = (await TestCompilation.CreateAsync()).AddReferences(TestCompilation.RuntimeReference);
         var unresolved = new List<string>();
         foreach (var entry in OwnershipManifest.BuiltIn.Entries)
         {
-            if (DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, compilation) is not null)
+            if (DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, compilation) is not null
+                || OptionalPackages.Any(prefix => entry.Id.Substring(2).StartsWith(prefix, StringComparison.Ordinal)))
             {
-                continue;
+                continue; // resolved, or a package a project may not reference (its entries apply when it does)
             }
 
             // Overload-agnostic method entry: M:Type.Name with no parameter list.
@@ -111,7 +118,7 @@ public class ManifestTests
     }
 
     [Theory]
-    [InlineData("X:My.Type tracked=true", "not a type (T:) or method (M:)")]
+    [InlineData("X:My.Type tracked=true", "not a type (T:), method (M:) or property (P:)")]
     [InlineData("T:My.Type", "has no ownership facts")]
     [InlineData("T:My.Type tracked=maybe", "Unknown value 'maybe'")]
     [InlineData("T:My.Type returns=owned", "Unknown type key 'returns'")]
