@@ -11,7 +11,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
     private static string Types(string members) => Code.Members(members) + """
 
         [Owned]
-        public struct Lease<T> : IDisposable
+        public struct Handle<T> : IDisposable
         {
             public T Value;
 
@@ -56,7 +56,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
     public Task Creating_A_Copying_Collection_Of_A_Move_Only_Type() => VerifyAnalyzerAsync(Types("""
         void M()
         {
-            var leases = new {|PAT026:List<Lease<int>>|}();
+            var leases = new {|PAT026:List<Handle<int>>|}();
             var sessions = new {|PAT026:Dictionary<string, Session>|}();
             var queue = new {|PAT026:Queue<Session>|}();
             var nested = new List<{|PAT026:List<Session>|}>();
@@ -66,7 +66,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
     [Fact]
     public Task Declarations_Of_A_Copying_Generic() => VerifyAnalyzerAsync(Types("""
-        private readonly {|PAT026:List<Lease<int>>|} _leases = new();
+        private readonly {|PAT026:List<Handle<int>>|} _leases = new();
 
         {|PAT026:IReadOnlyList<Session>|} Sessions { get; } = [];
 
@@ -74,8 +74,8 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
         void Locals()
         {
-            {|PAT026:List<Lease<int>>|} explicitType = new();
-            {|PAT026:Action<Lease<int>>|} callback = _ => { };
+            {|PAT026:List<Handle<int>>|} explicitType = new();
+            {|PAT026:Action<Handle<int>>|} callback = _ => { };
             int Local({|PAT026:HashSet<Session>|} set) => set.Count;
         }
         """));
@@ -85,14 +85,14 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         Types("""
             void M()
             {
-                var leases = new {|#0:List<Lease<int>>|}();
+                var leases = new {|#0:List<Handle<int>>|}();
             }
             """),
-        Diagnostic("PAT026").WithLocation(0).WithArguments("Lease<int>", "non-copyable ([Owned])", "List<T>", "T"));
+        Diagnostic("PAT026").WithLocation(0).WithArguments("Handle<int>", "non-copyable ([Owned])", "List<T>", "T"));
 
     [Fact]
     public Task Generic_Methods_With_Explicit_Or_Inferred_Type_Arguments() => VerifyAnalyzerAsync(Types("""
-        void M([Owns] Lease<int> lease)
+        void M([Owns] Handle<int> lease)
         {
             var empty = Array.{|PAT026:Empty<Session>|}();
             var copies = Enumerable.{|PAT026:Repeat|}(lease, 3);
@@ -116,11 +116,11 @@ public class PAT026_OwnedTypeInCopyingGenericTests
     public Task By_Reference_Only_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
         void Zeroed()
         {
-            var lease = new Lease<int>();
-            Helpers.Zero(ref lease, static (ref Lease<int> state) => state.Value = 0);
-            RefAction<Lease<int>> reset = static (ref Lease<int> state) => state.Value = 0;
+            var lease = new Handle<int>();
+            Helpers.Zero(ref lease, static (ref Handle<int> state) => state.Value = 0);
+            RefAction<Handle<int>> reset = static (ref Handle<int> state) => state.Value = 0;
             reset(ref lease);
-            Helpers.Read(in lease, static (in Lease<int> state) => Console.WriteLine(state.Value));
+            Helpers.Read(in lease, static (in Handle<int> state) => Console.WriteLine(state.Value));
             lease.Dispose();
         }
 
@@ -135,22 +135,22 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
     [Fact]
     public Task Move_Safe_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
-        void Spans(Span<Lease<int>> slots, ReadOnlySpan<Session> sessions)
+        void Spans(Span<Handle<int>> slots, ReadOnlySpan<Session> sessions)
         {
             slots[0].Value = sessions.Length;
         }
 
         void Collection()
         {
-            var list = new NoCopyList<Lease<int>>();
-            list.Add(new Lease<int>());
+            var list = new NoCopyList<Handle<int>>();
+            list.Add(new Handle<int>());
         }
 
         void OwnHelpers()
         {
-            var lease = new Lease<int>();
+            var lease = new Handle<int>();
             var moved = Own.Give(lease);
-            var explicitMove = Own.Give<Lease<int>>(moved);
+            var explicitMove = Own.Give<Handle<int>>(moved);
             explicitMove.Dispose();
         }
 
@@ -160,7 +160,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
             return new Session();
         }
 
-        ValueTask<Lease<int>> RentAsync() => ValueTask.FromResult(new Lease<int>());
+        ValueTask<Handle<int>> RentAsync() => ValueTask.FromResult(new Handle<int>());
 
         Task<Session> Ready() => Task.FromResult(new Session());
 
@@ -191,10 +191,10 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         Types("""
             void M()
             {
-                var ring = new Ring<Lease<int>>();
-                var copies = new {|PAT026:Copies<Lease<int>>|}();
-                var direct = Factory.{|PAT026:Copy|}(new Lease<int>());
-                var moved = Factory.Move(new Lease<int>());
+                var ring = new Ring<Handle<int>>();
+                var copies = new {|PAT026:Copies<Handle<int>>|}();
+                var direct = Factory.{|PAT026:Copy|}(new Handle<int>());
+                var moved = Factory.Move(new Handle<int>());
                 moved.Dispose();
             }
             """) + """

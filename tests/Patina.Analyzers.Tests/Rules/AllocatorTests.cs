@@ -12,22 +12,22 @@ namespace Patina.Analyzers.Tests.Rules;
 /// </summary>
 internal static class Allocators
 {
-    /// <summary>Test members plus small stand-in allocators: a Pool&lt;T&gt; handing out Lease&lt;T&gt;, and an Arena.</summary>
+    /// <summary>Test members plus small stand-in allocators: a TestPool&lt;T&gt; handing out Handle&lt;T&gt;, and an Arena.</summary>
     public static string Members(string members) => Code.Members(members) + """
 
         [Owned]
-        public struct Pool<T> : IDisposable
+        public struct TestPool<T> : IDisposable
         {
-            public Pool(int capacity) { }
+            public TestPool(int capacity) { }
 
             [return: AllocatedFrom]
-            public readonly Lease<T> New() => new Lease<T>();
+            public readonly Handle<T> New() => new Handle<T>();
 
             public void Dispose() { }
         }
 
         [Owned]
-        public struct Lease<T> : IDisposable
+        public struct Handle<T> : IDisposable
         {
             public T Value;
 
@@ -51,9 +51,9 @@ internal static class Allocators
 
         static class Keeper
         {
-            public static void Keep([Owns] Lease<int> lease) => lease.Dispose();
+            public static void Keep([Owns] Handle<int> lease) => lease.Dispose();
 
-            public static void KeepPool([Owns] Pool<int> pool) => pool.Dispose();
+            public static void KeepPool([Owns] TestPool<int> pool) => pool.Dispose();
         }
         """;
 }
@@ -64,7 +64,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
     public Task Allocator_Released_While_An_Allocation_Is_Live() => VerifyAnalyzerAsync(Allocators.Members("""
         void Explicit()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             {|PAT025:pool|}.Dispose();
             lease.Dispose();
@@ -72,7 +72,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void UsingLease()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             using var lease = pool.New();
             lease.Touch();
             {|PAT025:pool|}.Dispose();
@@ -80,14 +80,14 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void MovedToAnotherLocal()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var first = pool.New();
             var second = Own.Give(first);
             {|PAT025:pool|}.Dispose();
             second.Dispose();
         }
 
-        void OwnsParameterAllocator([Owns] Pool<int> pool)
+        void OwnsParameterAllocator([Owns] TestPool<int> pool)
         {
             var lease = pool.New();
             {|PAT025:pool|}.Dispose();
@@ -100,7 +100,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         Allocators.Members("""
             void M()
             {
-                var pool = new Pool<int>(4);
+                var pool = new TestPool<int>(4);
                 var lease = pool.New();
                 {|#0:pool|}.Dispose();
                 lease.Dispose();
@@ -113,7 +113,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         Allocators.Members("""
             void M(bool flag)
             {
-                var pool = new Pool<int>(4);
+                var pool = new TestPool<int>(4);
                 var {|PAT001:lease|} = pool.New();
                 if (flag) lease.Dispose();
                 {|#0:pool|}.Dispose();
@@ -123,15 +123,15 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
     [Fact]
     public Task Allocation_Returned_From_A_Using_Allocator() => VerifyAnalyzerAsync(Allocators.Members("""
-        Lease<int> Direct()
+        Handle<int> Direct()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             return {|PAT025:pool.New()|};
         }
 
-        Lease<int> ThroughALocal()
+        Handle<int> ThroughALocal()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             try
             {
                 var lease = pool.New();
@@ -144,9 +144,9 @@ public class PAT025_AllocationOutlivesAllocatorTests
             }
         }
 
-        Lease<int> ThroughOwnMove()
+        Handle<int> ThroughOwnMove()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             var lease = pool.New();
             return Own.Give({|PAT025:lease|});
         }
@@ -154,32 +154,32 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
     [Fact]
     public Task Allocation_Handed_To_An_Owner_That_Outlives_The_Allocator() => VerifyAnalyzerAsync(Allocators.Members("""
-        static Lease<int> s_kept;
+        static Handle<int> s_kept;
 
         void OwnsParameter()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             var lease = pool.New();
             Keeper.Keep({|PAT025:lease|});
         }
 
         void Escape()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             var lease = pool.New();
             Keeper.Keep(Own.Escape({|PAT025:lease|}));
         }
 
         void Static()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             var lease = pool.New();
             s_kept = {|PAT005:{|PAT025:lease|}|};
         }
 
         void LambdaRunLater()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             _ = Task.Run({|PAT025:() => lease.Dispose()|});
             pool.Dispose();
@@ -190,7 +190,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
     public Task Allocations_Released_First_Are_Quiet() => VerifyAnalyzerAsync(Allocators.Members("""
         int UsingScopes()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             using var lease = pool.New();
             lease.Touch();
             return 3;
@@ -198,7 +198,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void Explicit()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             lease.Touch();
             lease.Dispose();
@@ -207,7 +207,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void InLoop(int n)
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             for (var i = 0; i < n; i++)
             {
                 using var lease = pool.New();
@@ -217,7 +217,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void TryFinally()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             try
             {
                 var lease = pool.New();
@@ -238,7 +238,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
         void HandedOffBeforeTheAllocatorIsReleased()
         {
-            using var pool = new Pool<int>(4);
+            using var pool = new TestPool<int>(4);
             var lease = pool.New();
             var kept = Own.Give(lease);
             kept.Dispose();
@@ -247,17 +247,17 @@ public class PAT025_AllocationOutlivesAllocatorTests
 
     [Fact]
     public Task Allocators_This_Method_Does_Not_Own_Are_Not_Judged() => VerifyAnalyzerAsync(Allocators.Members("""
-        private Pool<int> _pool = new Pool<int>(4);
+        private TestPool<int> _pool = new TestPool<int>(4);
 
-        void Parameter(Pool<int> pool)
+        void Parameter(TestPool<int> pool)
         {
             var lease = pool.New();
             Keeper.Keep(lease);
         }
 
-        Lease<int> Field() => _pool.New();
+        Handle<int> Field() => _pool.New();
 
-        Lease<int> FieldThroughALocal()
+        Handle<int> FieldThroughALocal()
         {
             var lease = _pool.New();
             return lease;
@@ -268,15 +268,15 @@ public class PAT025_AllocationOutlivesAllocatorTests
     public Task Moving_The_Allocator_Stops_Judging_Its_Allocations() => VerifyAnalyzerAsync(Allocators.Members("""
         void HandedOff()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             Keeper.KeepPool(Own.Give(pool));
             lease.Dispose();
         }
 
-        (Pool<int> Pool, Lease<int> Lease) Together()
+        (TestPool<int> Pool, Handle<int> Handle) Together()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             return (Own.Escape(pool), Own.Escape(lease));
         }
@@ -286,10 +286,10 @@ public class PAT025_AllocationOutlivesAllocatorTests
     public Task A_Reassigned_Allocator_Does_Not_Judge_Earlier_Allocations() => VerifyAnalyzerAsync(Allocators.Members("""
         void M()
         {
-            var pool = new Pool<int>(4);
+            var pool = new TestPool<int>(4);
             var lease = pool.New();
             Keeper.KeepPool(Own.Give(pool));
-            pool = new Pool<int>(8);
+            pool = new TestPool<int>(8);
             pool.Dispose();
             lease.Dispose();
         }
