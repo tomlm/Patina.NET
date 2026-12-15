@@ -51,6 +51,19 @@ common ways to get pooled memory wrong are caught before they ship.
 
 ## Types
 
+Fast code allocates in a handful of recurring shapes, and each shape has its own lifetime: scratch space that lives for
+one method, a buffer that crosses an `await` or sits in a field, a list that grows, many buffers of one size reused
+over and over, objects reused instead of collected, and a batch of values that all die together. Today each shape is
+written by hand with `stackalloc`, `ArrayPool` and `try`/`finally`, and the lifetime exists only in the programmer's
+head, where nothing can check it.
+
+Patina.Runtime gives each shape a type. The type does the bookkeeping (exact lengths, growth, returning the memory to
+where it came from), and, more importantly, it makes the lifetime a value with one owner that is released with
+`Dispose`. That is what lets Patina check it: the analyzer can't follow an array through `ArrayPool.Return`, but it
+can follow an owned buffer, pool or arena through moves, borrows and `using`. So there are only as many types as there
+are shapes: **buffers** for one block of memory with one owner, **pools** for reusing memory or objects of one kind
+across owners, and the **arena** for many allocations that share one lifetime.
+
 **Buffers**
 
 | Type              | What it is                                                   |
@@ -200,7 +213,7 @@ int written = Encoding.UTF8.GetChars(utf8, chars.Span);
 return new string(chars.Span[..written]);
 ```
 
-## Ways to shoot yourself in the foot
+## Pitfalls of manual lifetime management
 
 A rented array looks like an ordinary array, but the compiler doesn't know it has to go back, that it is longer than
 you asked for, or that it belongs to someone else once returned. Each of these is a real bug that ships, and each is

@@ -25,4 +25,4 @@ Notes:
 - `PooledList<T>.Add` keeps its count and array in fields, where the hand-grown loop keeps them in registers; it is
   still faster than `List<T>` and allocates nothing.
 - `Buffer<T>.Rent` is the raw idiom with the bookkeeping moved into the type: the same cost. (These numbers were
-  measured as `PooledBuffer<T>`, which `Buffer<T>` replaced in 1.5.0 with the same rent and return path.)
+  measured as `PooledBuffer<T>`, which `Buffer<T>` replaced in 2.0.0 with the same rent and return path.)
