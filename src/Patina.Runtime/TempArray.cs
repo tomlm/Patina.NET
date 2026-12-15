@@ -7,12 +7,12 @@ namespace Patina.Runtime;
 
 /// <summary>
 /// Scratch space of exactly <see cref="Length"/> elements, the one-line form of "stackalloc if small, else rent":
-/// <c>using var buffer = new TempArray&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
+/// <c>using var array = new TempArray&lt;char&gt;(n);</c>. Up to 512 bytes of elements without references live
 /// inline in the struct (on the stack); anything larger, or any <typeparamref name="T"/> that holds references, is
 /// rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> and returned by <see cref="Dispose"/>.
 /// </summary>
 /// <remarks>
-/// <see cref="Span"/> is tied to the buffer variable by the compiler, so it cannot be returned or stored. Patina
+/// <see cref="Span"/> is tied to the array variable by the compiler, so it cannot be returned or stored. Patina
 /// checks the rest: a leak (PAT001), use after <see cref="Dispose"/> (PAT002), disposing twice (PAT004), and an
 /// implicit copy (PAT010), which would return the same rental twice.
 /// </remarks>
@@ -28,7 +28,7 @@ public ref struct TempArray<T>
     private int _length;
     private readonly bool _clearOnReturn;
 
-    /// <summary>Creates a buffer of exactly <paramref name="length"/> elements.</summary>
+    /// <summary>Creates an array of exactly <paramref name="length"/> elements.</summary>
     /// <param name="length">The number of elements.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="Dispose"/> (for secrets). Rentals of types with references are always cleared.</param>
     public TempArray(int length, bool clearOnReturn = false)
@@ -90,7 +90,7 @@ public ref struct TempArray<T>
         return moved;
     }
 
-    /// <summary>Returns the rental, if there is one, and empties the buffer.</summary>
+    /// <summary>Returns the rental, if there is one, and empties the array.</summary>
     public void Dispose()
     {
         if (_rented is { } rented)

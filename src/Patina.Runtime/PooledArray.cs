@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace Patina.Runtime;
 
 /// <summary>
-/// An owned buffer of exactly <see cref="Length"/> elements that gives its memory back when disposed, wherever it came
+/// An owned array of exactly <see cref="Length"/> elements that gives its memory back when disposed, wherever it came
 /// from and wherever it has been moved to:
 /// <list type="bullet">
 ///   <item><see cref="Rent"/>: rented from an <see cref="ArrayPool{T}"/> (<see cref="ArrayPool{T}.Shared"/> unless you pass
@@ -18,7 +18,7 @@ namespace Patina.Runtime;
 /// </list>
 /// It reads like an array: <see cref="Length"/>, a <c>ref</c> indexer, <see cref="Span"/>, <see cref="AsSpan()"/>,
 /// ranges (<c>b[1..3]</c>, through <see cref="Slice"/>) and <c>foreach</c> (by <c>ref</c> too). The elements start zeroed.
-/// When <typeparamref name="T"/> is disposable the buffer owns its elements too: disposing it disposes each one first.
+/// When <typeparamref name="T"/> is disposable the array owns its elements too: disposing it disposes each one first.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,9 +28,9 @@ namespace Patina.Runtime;
 /// </para>
 /// <para>
 /// A struct: copying one shares the memory. Patina treats a copy as a move (PAT010), so only one copy is ever disposed;
-/// to hand a buffer over, pass it to an <c>[Owns]</c> parameter or move it with <c>Own.Move</c>. <see cref="Span"/>,
+/// to hand an array over, pass it to an <c>[Owns]</c> parameter or move it with <c>Own.Move</c>. <see cref="Span"/>,
 /// <see cref="Memory"/> and <see cref="Segment"/> are views: using one after <see cref="Dispose"/> is PAT002, and letting
-/// one escape a buffer that is disposed here is PAT021. A buffer from a pool must not outlive the pool (PAT025).
+/// one escape an array that is disposed here is PAT021. An array from a pool must not outlive the pool (PAT025).
 /// </para>
 /// <para>
 /// <b>Owned elements.</b> When <typeparamref name="T"/> implements <see cref="IDisposable"/>, <see cref="Dispose"/> drops
@@ -38,8 +38,8 @@ namespace Patina.Runtime;
 /// Elements are taken out of their slots and disposed without boxing in optimized code (a Release build of this library,
 /// NativeAOT; a Debug build boxes a struct element); an empty element (<see langword="null"/>, or a
 /// <see langword="default"/> struct) drops nothing. Overwriting an element should drop the old value:
-/// <c>Own.Replace(ref b[i], value)</c>. The choice is made once per <typeparamref name="T"/>, so a buffer of plain data
-/// pays nothing for it. Such a buffer lends its elements only as a <see cref="Span"/> (which can't outlive the call that
+/// <c>Own.Replace(ref b[i], value)</c>. The choice is made once per <typeparamref name="T"/>, so an array of plain data
+/// pays nothing for it. Such an array lends its elements only as a <see cref="Span"/> (which can't outlive the call that
 /// borrows it): <see cref="Memory"/> and <see cref="Segment"/> throw, since a <see cref="Memory{T}"/> or an array kept
 /// past <see cref="Dispose"/> would let owned values be copied out after they are dropped.
 /// </para>
@@ -49,7 +49,7 @@ namespace Patina.Runtime;
 /// </para>
 /// </remarks>
 /// <typeparam name="T">
-/// The element type. <see cref="MoveSafeAttribute"/>: the buffer only moves its elements, so it may hold owned ones.
+/// The element type. <see cref="MoveSafeAttribute"/>: the array only moves its elements, so it may hold owned ones.
 /// </typeparam>
 [Owned]
 public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
@@ -149,16 +149,16 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
         return new PooledArray<T>(length == 0 ? [] : new T[length], length, pool: null, clearOnReturn: false);
     }
 
-    /// <summary>Whether the buffer holds memory (false for a default or disposed buffer).</summary>
+    /// <summary>Whether the array holds memory (false for a default or disposed array).</summary>
     public readonly bool IsAllocated => _array is not null;
 
     /// <summary>The number of usable elements; 0 after <see cref="Dispose"/>.</summary>
     public readonly int Length => _length;
 
-    /// <summary>Whether the buffer has no elements (including a default or disposed buffer).</summary>
+    /// <summary>Whether the array has no elements (including a default or disposed array).</summary>
     public readonly bool IsEmpty => _length == 0;
 
-    /// <summary>The elements, borrowed for as long as the buffer is held.</summary>
+    /// <summary>The elements, borrowed for as long as the array is held.</summary>
     public readonly Span<T> Span => new(_array, 0, _length);
 
     // Memory<T> and ArraySegment<T> may copy their T (PAT026). They are only handed out for a T the buffer doesn't
@@ -167,9 +167,9 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 
     /// <summary>
     /// The elements as <see cref="Memory{T}"/>, for <see cref="Memory{T}"/>-based APIs (<c>Stream.ReadAsync</c>, sockets,
-    /// pipelines) with no wrapper. Borrowed like <see cref="Span"/>: await the operation, then dispose the buffer.
+    /// pipelines) with no wrapper. Borrowed like <see cref="Span"/>: await the operation, then dispose the array.
     /// </summary>
-    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the buffer owns its elements: use <see cref="Span"/>.</exception>
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/>.</exception>
     public readonly Memory<T> Memory
     {
         get
@@ -180,7 +180,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     }
 
     /// <summary>The elements, for APIs that take an array, offset and count. Valid until <see cref="Dispose"/>.</summary>
-    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the buffer owns its elements: use <see cref="Span"/>.</exception>
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/>.</exception>
     public readonly ArraySegment<T> Segment
     {
         get
@@ -192,7 +192,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
 #pragma warning restore PAT026
 
     /// <summary>The first element: the value, for a pool of single values.</summary>
-    /// <exception cref="InvalidOperationException">The buffer holds no memory.</exception>
+    /// <exception cref="InvalidOperationException">The array holds no memory.</exception>
     public readonly ref T Value
     {
         get
@@ -207,7 +207,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     }
 
     /// <summary>An element, by reference.</summary>
-    /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is outside the buffer.</exception>
+    /// <exception cref="IndexOutOfRangeException"><paramref name="index"/> is outside the array.</exception>
     public readonly ref T this[int index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -238,7 +238,7 @@ public struct PooledArray<[MoveSafe] T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
-    /// Moves this Buffer out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// Moves this PooledArray out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
     /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
     /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
     /// </summary>

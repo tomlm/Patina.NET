@@ -81,8 +81,8 @@ public sealed unsafe class NativeMemoryManager<T> : MemoryManager<T>
     }
 
     /// <summary>
-    /// Points the manager at a lease's slot, which must not be returned while any <see cref="Memory{T}"/> from the
-    /// manager is in use. The lease stays with the caller.
+    /// Points the manager at a NativeArray's slot, which must not be returned while any <see cref="Memory{T}"/> from the
+    /// manager is in use. The array stays with the caller.
     /// </summary>
     /// <exception cref="InvalidOperationException">The current memory is still pinned.</exception>
     public void Retarget(in NativeArray<T> lease) => Retarget(lease.Pointer, lease.Length);

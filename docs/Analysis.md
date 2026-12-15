@@ -163,8 +163,10 @@ it: using one afterwards is PAT002/PAT003 ("which was reset").
 
 ### Allocators
 
-A value returned by an `[AllocatedFrom]` method (a pool's `New()`) is owned, and linked to the allocator it was
-allocated from when this method owns that allocator. The allocator must outlive it:
+A value returned by an `[AllocatedFrom]` method (a pool's `New()`, or `PooledArray<T>.Rent(n, pool)`, which names its
+pool argument) is owned, and linked to the allocator it was allocated from when this method owns that allocator: one it
+created, an `[Owns]` parameter, or a local `ArrayPool<T>` from `.WithLimit(n)` or `ArrayPool<T>.Create(...)`, whose
+lifetime is the method. The allocator must outlive it:
 
 ```csharp
 var pool  = new Pool<int>(4);

@@ -17,8 +17,8 @@ net8.0 and later. NativeAOT and trim compatible, no reflection. Depends on Patin
 
 ## When to use it
 
-Patina.Runtime's managed `BufferPool<T>` and `Arena` are the default: they never leak memory the GC can't see, and their
-buffers work with any `Memory<T>` API. Reach for the native types when the code must make no GC allocations at all,
+Patina.Runtime's managed types are the default (`PooledArray<T>` over .NET's `ArrayPool<T>`, and `Arena`): they never
+leak memory the GC can't see, and their arrays work with any `Memory<T>` API. Reach for the native types when the code must make no GC allocations at all,
 when it needs memory that never moves (pointers, alignment stricter than 8 bytes, interop), or when a large working
 set should stay out of the GC's view.
 
@@ -26,13 +26,13 @@ set should stay out of the GC's view.
 
 | Type                     | What it is                                                   |
 | ------------------------ | ------------------------------------------------------------ |
-| `NativeBufferPool<T>`    | A fixed number of fixed-length slots of an unmanaged `T` in one native block. `pool.New()` hands out a slot as a `NativeBuffer<T>`, and disposing it returns the slot. A copy returning a slot twice always throws. Implements `IBufferPool<T>` and `INativeAllocator`. |
-| `NativeBuffer<T>`        | A slot taken from a `NativeBufferPool<T>`: `Length`, `Span`, `Value`, a `ref` indexer. Owned: dispose it exactly once; it must not outlive its pool. |
+| `NativeArrayPool<T>`    | A fixed number of fixed-length slots of an unmanaged `T` in one native block, shaped like a limited `ArrayPool<T>`: `pool.Rent(n)` lends a slot's first `n` elements as a `NativeArray<T>` and throws when every slot is out; `pool.TryRent(n, out var array)` returns false instead. Disposing the array returns the slot, and a copy returning a slot twice always throws. Implements `INativeAllocator`. |
+| `NativeArray<T>`        | An array in a slot of a `NativeArrayPool<T>`: `Length`, `Span`, `Value`, a `ref` indexer. Owned: dispose it exactly once; it must not outlive its pool. |
 | `NativeArena`            | A bump arena over native chunks that double as it grows: `New<T>()`, `NewArray<T>(n)`, freed all at once by `Reset()`, `Trim()` or `Dispose()`. Implements `IArena` and `INativeAllocator`. |
 | `NativeHeap`             | The C runtime's aligned `malloc`/`free`, as a stateless `INativeAllocator`: each block freed on its own. |
 | `INativeAllocator`       | The low-level layer under all three: `Allocate(size, alignment)` and `Free(block)` on raw, zeroed blocks. |
 | `NativeAllocator`        | Typed allocation over any `INativeAllocator` (`NativeAllocator.New<T, TAlloc>(ref alloc)`, `NativeAllocator.Free`) and over any `IArena` (`NewObject<T, TArena>`). |
-| `NativeMemoryManager<T>` | Lends a native block or a `NativeBuffer<T>` to `Memory<T>`-based APIs (`Stream.ReadAsync`, sockets, pipelines). Create it once and retarget it. |
+| `NativeMemoryManager<T>` | Lends a native block or a `NativeArray<T>` to `Memory<T>`-based APIs (`Stream.ReadAsync`, sockets, pipelines). Create it once and retarget it. |
 
 ## Native objects: `[NativeObject]`
 
@@ -74,8 +74,8 @@ static unsafe long Churn<TAlloc>(ref TAlloc allocator) where TAlloc : INativeAll
 }
 ```
 
-Above it, `NativeArena` and `NativeBufferPool<T>` implement Patina.Runtime's `IArena` and `IBufferPool<T>`, so code written
-against those interfaces runs on either backing, managed or native:
+Above it, `NativeArena` implements Patina.Runtime's `IArena`, so code written against it runs on either backing, managed
+or native:
 
 ```csharp
 static int Sum<TArena>(ref TArena arena, int n) where TArena : struct, IArena
@@ -95,13 +95,13 @@ Sum(ref native, 8);
 
 ## What Patina checks
 
-These are ordinary owned types, checked by the same rules as any disposable: a pool, arena or buffer that isn't
-released (PAT001), used after it was released (PAT002), released twice (PAT004), copied (PAT010), a buffer that
+These are ordinary owned types, checked by the same rules as any disposable: a pool, arena or array that isn't
+released (PAT001), used after it was released (PAT002), released twice (PAT004), copied (PAT010), an array that
 outlives its pool (PAT025), and arena memory used after `Reset()` (PAT002) or escaping the arena (PAT021).
 
 ```csharp
-using var pool = new NativeBufferPool<int>(capacity: 4, slotLength: 16);
-using var slot = pool.New();
+using var pool = new NativeArrayPool<int>(capacity: 4, slotLength: 16);
+using var slot = pool.Rent();
 slot.Span.Fill(2);
 
 var copy = slot;                              // PAT010: both copies would return the same slot
@@ -111,6 +111,6 @@ var copy = slot;                              // PAT010: both copies would retur
 
 Patina.Runtime's one switch, `Patina.Runtime.DebugGuards` (MSBuild `PatinaRuntimeDebugGuards`, on in Debug builds),
 covers the native allocators too: freed slots and reset arena chunks are filled with `0xDD`, and disposing a
-`NativeBufferPool<T>` with slots still out throws.
+`NativeArrayPool<T>` with slots still out throws.
 
 Full documentation: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

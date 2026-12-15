@@ -338,8 +338,8 @@ finally { ArrayPool<byte>.Shared.Return(buffer); }
 Both are seven or more lines of ceremony, and both are easy to get subtly wrong: returning to the wrong pool, using the array after the `finally`, forgetting that `Rent` can return a larger array, or handing out a `Span` that outlives the rental. With `Patina.Runtime` they become:
 
 ```csharp
-using var chars = new ValueBuffer<char>(n);   // inline up to 512 bytes, rented above
-using var buffer = Buffer<byte>.Rent(size);
+using var chars = new TempArray<char>(n);   // inline up to 512 bytes, rented above
+using var buffer = PooledArray<byte>.Rent(size);
 using PooledList<int> ids = [1, 2, 3];        // growable, pooled
 ```
 
@@ -349,15 +349,15 @@ using PooledList<int> ids = [1, 2, 3];        // growable, pooled
 
 | Type | Kind | What it is |
 | --- | --- | --- |
-| `ValueBuffer<T>` | `[Owned] ref struct` | Exactly `Length` elements. Inline storage when `T` holds no references and the size fits in 512 bytes; otherwise rented from `ArrayPool<T>.Shared`. `Span`, `Length`, `Dispose`. |
-| `Buffer<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; the `Dispose` Patina generates for a type declaring `IDisposable` releases it. When `T` is disposable it owns the elements too, and lends them only as a `Span`. |
+| `TempArray<T>` | `[Owned] ref struct` | Exactly `Length` elements. Inline storage when `T` holds no references and the size fits in 512 bytes; otherwise rented from `ArrayPool<T>.Shared`. `Span`, `Length`, `Dispose`. |
+| `PooledArray<T>` | `[Owned] struct` | A rented array of exactly `Length` usable elements. `Span`, `Memory`, `Segment`, `Length`, `Dispose`. Storable in `[Owns]` fields; the `Dispose` Patina generates for a type declaring `IDisposable` releases it. When `T` is disposable it owns the elements too, and lends them only as a `Span`. |
 | `PooledList<T>` | `[Owned] struct` | A growable list over rented arrays. Growth returns the old array. `[CollectionBuilder]`, so `using PooledList<int> xs = [1, 2, 3];` works. `Add`, `AddRange`, indexer, `Span`, `Clear`, `RemoveAt`, `ToArray`, `foreach`, `Dispose`. |
 
 All three accept a `clearOnReturn` option: the rental is cleared before it goes back to the pool (always for reference-containing `T`, so the pool does not root objects).
 
-**Inline capacity.** `ValueBuffer<T>` stores small buffers in an `[InlineArray(64)]` of `ulong`: 512 bytes, 8-byte aligned, whatever `T` is. 512 bytes is the threshold the BCL uses for its own `stackalloc` fast paths (256 `char`s, 512 `byte`s), is safely below every platform's stack budget, and covers typical formatting, parsing, and small I/O scratch space. Measuring in bytes rather than elements keeps the stack cost fixed: a `ValueBuffer<long>` does not cost 8× a `ValueBuffer<byte>`. Only types without references can live there (the GC cannot see references inside a `ulong` array), so `ValueBuffer<string>` always rents. Both conditions are JIT-time constants, so the branch costs nothing.
+**Inline capacity.** `TempArray<T>` stores small buffers in an `[InlineArray(64)]` of `ulong`: 512 bytes, 8-byte aligned, whatever `T` is. 512 bytes is the threshold the BCL uses for its own `stackalloc` fast paths (256 `char`s, 512 `byte`s), is safely below every platform's stack budget, and covers typical formatting, parsing, and small I/O scratch space. Measuring in bytes rather than elements keeps the stack cost fixed: a `TempArray<long>` does not cost 8× a `TempArray<byte>`. Only types without references can live there (the GC cannot see references inside a `ulong` array), so `TempArray<string>` always rents. Both conditions are JIT-time constants, so the branch costs nothing.
 
-**`Span` cannot escape `ValueBuffer<T>`.** `ValueBuffer<T>.Span` is a `readonly` member marked `[UnscopedRef]`: the compiler ties the span's lifetime to the buffer variable, so `return buffer.Span;` is a compile error even on the rented path. Patina still checks the span *within* the method (a span used after `Dispose` is PAT002).
+**`Span` cannot escape `TempArray<T>`.** `TempArray<T>.Span` is a `readonly` member marked `[UnscopedRef]`: the compiler ties the span's lifetime to the buffer variable, so `return buffer.Span;` is a compile error even on the rented path. Patina still checks the span *within* the method (a span used after `Dispose` is PAT002).
 
 **Debug guards.** The `Patina.Runtime.DebugGuards` feature switch is on by default in Debug builds of projects that reference the package (its `buildTransitive` targets set it), and off otherwise; MSBuild `PatinaRuntimeDebugGuards=true|false` overrides that, and `AppContext.SetSwitch` before first use works too. It turns on:
 - poisoning: arrays are filled with a recognizable pattern (`0xDD` bytes for unmanaged `T`, `default` otherwise) before they return to the pool, so a stale `Span` or array reads garbage instead of plausible data;
@@ -371,11 +371,11 @@ No new attributes, move helpers, dataflow, or rules. Each type is `[Owned]` with
 
 | Rule | Example |
 | --- | --- |
-| PAT001 leak | `var b = Buffer<byte>.Rent(n);` never disposed |
+| PAT001 leak | `var b = PooledArray<byte>.Rent(n);` never disposed |
 | PAT002 use after release | `b.Dispose(); b.Span[0] = 1;`, or a `Span` taken before `Dispose` and used after |
 | PAT003/PAT004 double release | `b.Dispose(); b.Dispose();` |
 | PAT005 escape | storing a buffer into a non-owning field |
-| PAT006 owned member | an `[Owns] Buffer<T>` field a hand-written `Dispose` forgets |
+| PAT006 owned member | an `[Owns] PooledArray<T>` field a hand-written `Dispose` forgets |
 | PAT009 using-move | `using var b = …; Sink(Own.Move(b));` |
 | PAT010 implicit copy | `var c = b;` copies the struct, which would return the array twice |
 | PAT021 view outlives owner | `using var b = …; return b.Memory;` |
@@ -387,13 +387,13 @@ Writing the corpus for these types also found a general false positive, now fixe
 
 ### Usage patterns that never move out of a `using`
 
-- **The buffer stays here:** `using var b = new ValueBuffer<byte>(n);`. This is the common case.
+- **The buffer stays here:** `using var b = new TempArray<byte>(n);`. This is the common case.
 - **The buffer is handed to a callee that takes `[Owns]`:** don't declare it with `using`. Declare it plainly and pass it; the parameter's `[Owns]` is the move:
 
   ```csharp
-  var chunk = Buffer<byte>.Rent(size);
+  var chunk = PooledArray<byte>.Rent(size);
   Fill(chunk.Span);
-  Consume(chunk);   // void Consume([Owns] Buffer<byte> chunk)
+  Consume(chunk);   // void Consume([Owns] PooledArray<byte> chunk)
   ```
 
   If something can throw between creation and hand-off, release it on that path with `try { … Consume(chunk); } catch { chunk.Dispose(); throw; }`, or create it as late as possible.
@@ -405,16 +405,16 @@ Writing the corpus for these types also found a general false positive, now fixe
   try { Collect(ref ids); Send(ids.Span); }
   finally { ids.Dispose(); }
   ```
-- **`ValueBuffer<T>` moves only into an `[Owns]` parameter.** A `ref struct` cannot be a type argument on .NET 8, so `Own.Move(buffer)` does not compile; neither does moving it out of a `using`, so PAT009 cannot arise for it.
+- **`TempArray<T>` moves only into an `[Owns]` parameter.** A `ref struct` cannot be a type argument on .NET 8, so `Own.Move(buffer)` does not compile; neither does moving it out of a `using`, so PAT009 cannot arise for it.
 
 ### Limitations
 
 - These are structs: a by-value copy shares the rental. Patina catches copies into locals (PAT010), hand-offs, and (PAT024, Info) a mutable owned struct such as `PooledList<T>` passed by value to a borrowing parameter of its type. It does not follow copies through `object` or generic parameters.
-- `ValueBuffer<T>`'s inline storage is for unmanaged `T` only.
+- `TempArray<T>`'s inline storage is for unmanaged `T` only.
 - `PooledList<T>.Span` (and a `ref` from its indexer) is invalidated by an `Add` that grows the list, as with `CollectionsMarshal.AsSpan`. Patina knows `Dispose` invalidates views, but no annotation says a method may reallocate, so a span used after growth is not reported.
-- `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `ValueBuffer<T>`.
+- `Own.Move<T>` has no `allows ref struct` (Patina.Annotations targets netstandard2.0), so it cannot take a `TempArray<T>`.
 - The debug double-return check only sees arrays that went through `Patina.Runtime`.
-- `ValueBuffer<T>` carries 512 bytes of inline storage even when it rents. C# zeroes locals by default, so the rented path costs that zeroing (about 30 ns) unless the calling assembly uses `[SkipLocalsInit]`; then it matches the raw idiom.
+- `TempArray<T>` carries 512 bytes of inline storage even when it rents. C# zeroes locals by default, so the rented path costs that zeroing (about 30 ns) unless the calling assembly uses `[SkipLocalsInit]`; then it matches the raw idiom.
 
 ## Phase 2: Patina.Runtime
 
@@ -512,7 +512,7 @@ patina/
       Manifest/bcl.patina.txt    # embedded resource
     Patina.CodeFixes/            # netstandard2.0: CodeFixProviders (references Workspaces)
     Patina.Package/              # packs the three above into Patina.nupkg
-    Patina.Runtime/              # Phase 1.5: net8.0+, ValueBuffer<T>, Buffer<T>, PooledList<T> (Phase 2 adds Own<T>, OwnArray<T>, slab allocator)
+    Patina.Runtime/              # Phase 1.5: net8.0+, TempArray<T>, PooledArray<T>, PooledList<T> (Phase 2 adds Own<T>, OwnArray<T>, slab allocator)
     Patina.Generators/           # Phase 2: incremental source generator for [Owned] structs
   tests/
     Patina.Analyzers.Tests/      # xUnit + Microsoft.CodeAnalysis.CSharp.Analyzer.Testing
@@ -588,7 +588,7 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 7. **Code fixes, docs, release.** All seven fixes with Fix All, one `docs/rules/PATnnn.md` per rule, README with a quick start, version 1.0.0 published to NuGet.
 8. **`patina` CLI: manifest bootstrapper.** A `dotnet tool` (`patina manifest MyLib.dll -o mylib.patina.txt`) that drafts an ownership manifest for a third-party library from its IL. Roslyn supplies symbols and documentation IDs (so IDs match the analyzer); `System.Reflection.Metadata` supplies method bodies through each symbol's metadata token. It infers: constructors that store a disposable argument in a field their `Dispose` releases (`argN=owns`, or `owns-unless:<param>` when guarded by a flag set from a bool parameter); `returns=owned` for fresh `newobj` results and `returns=borrowed` for field loads; `argN=releases` / `releases-rental` and `this=releases` from release calls; and `tracked=true|false` from `SafeHandle`/native fields and finalizers versus flag-only `Dispose` bodies. Output is a draft for review, never fed to the analyzer automatically, with an evidence comment per line. Abstract, interface, and virtual members are skipped; implementation assemblies are required, since reference assemblies have no IL. *Done when:* precision and recall against `bcl.patina.txt` are measured and reported, and the tool drafts a usable manifest for at least one popular third-party package.
 
-9. **Patina.Runtime pooled buffers (Phase 1.5).** Design section above, then `ValueBuffer<T>` with unit tests, analyzer verification over it, `Buffer<T>`, `PooledList<T>`, an optional rent/try/finally → `ValueBuffer<T>` refactoring, sample and benchmarks, then packaging as its own `Patina.Runtime` package. *Done when:* every existing rule is shown to fire (and stay quiet) on the new types with no new rules, the corpus stays clean, and the sample publishes under NativeAOT with trimming and no warnings.
+9. **Patina.Runtime pooled buffers (Phase 1.5).** Design section above, then `TempArray<T>` with unit tests, analyzer verification over it, `PooledArray<T>`, `PooledList<T>`, an optional rent/try/finally → `TempArray<T>` refactoring, sample and benchmarks, then packaging as its own `Patina.Runtime` package. *Done when:* every existing rule is shown to fire (and stay quiet) on the new types with no new rules, the corpus stays clean, and the sample publishes under NativeAOT with trimming and no warnings.
 
 ### Guidance for the implementer
 
@@ -606,10 +606,10 @@ Build Phase 1 in seven milestones, in order; each ends with all tests green and 
 - [ ] How should ownership flow through plain `out` parameters? Try-patterns are covered by `[OwnsWhen(bool)]` and owned removals; `[Owns]` on an `out` parameter could mean "the caller receives ownership". Deferred until a real case needs it.
 - [x] Manifest from attributes in referenced assemblies: the analyzer matches Patina attributes by name on any symbol, so a library that references `Patina.Annotations` and annotates its API ships its ownership contract with no manifest.
 - [ ] Is `Own.Move` worth a C# language proposal (a `move` expression)? Deferred until an open-source trial supplies usage data and the bugs a `move` would catch.
-- [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves a `Buffer<T>` out of an `[Owns]` field.
+- [x] Phase 1.5: `Own.Take` works on owned structs: its `class` constraint was dropped (a second overload differing only by constraint is not legal C#), and it resets the location to `default`. `Own.Take(ref _buffer)` moves a `PooledArray<T>` out of an `[Owns]` field.
 - [x] Phase 1.5: PAT024 (Info) reports an owned struct with mutating members passed by value to a borrowing parameter of its own type (the `PooledList<T>` hazard). Info because many such calls only read; teams can raise it.
 - [x] Phase 1.5: a bare `Task.Run(...)` statement counts as running later, like `_ = Task.Run(...)`.
 - [x] Phase 1.5: `Patina.Runtime` shares `PatinaVersion` with the other packages (the publish workflow assumes one version); split only if it ships on its own schedule.
-- [x] Phase 1.5: no refactoring from rent/try/finally/return to `Buffer<T>` for now: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
+- [x] Phase 1.5: no refactoring from rent/try/finally/return to `PooledArray<T>` for now: `Rent` returns a longer array, so code that reads `.Length` or passes the array to `byte[]` APIs would change meaning; a safe rewrite needs every use to be span-shaped.
 - [x] Phase 1.5: the debug guards default on in Debug builds through the package's `buildTransitive` targets.
 - [x] Phase 2: `Shared<T>` stays out of the first runtime release; `Own<T>`, `OwnArray<T>`, and `Gc<T>` come first.

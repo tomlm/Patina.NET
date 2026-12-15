@@ -35,6 +35,7 @@ To check your own code as well, add `Patina.NET` instead; it depends on this pac
 | `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
 | `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value |
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver: release it before the receiver |
+| `[return: AllocatedFrom(nameof(pool))]` | method | The same, allocated from the argument passed for `pool` |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every span or pointer into the receiver without releasing it (`Reset()`) |
 | `[MoveSafe]` | generic type parameter | The generic only moves values of this type, never copies them, so `[Owned]` types may be used for it |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (`Build()`, `Complete()`): the caller's variable is moved |

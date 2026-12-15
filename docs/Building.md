@@ -28,7 +28,7 @@ src/
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
   Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
   Patina.Runtime/         net8.0: buffers, pools, arenas and owned arrays (the Patina.Runtime package)
-  Patina.Runtime.Native/  net8.0: NativeBufferPool<T>, NativeArena, NativeHeap, INativeAllocator (the Patina.Runtime.Native package)
+  Patina.Runtime.Native/  net8.0: NativeArrayPool<T>, NativeArena, NativeHeap, INativeAllocator (the Patina.Runtime.Native package)
   Patina.Cli/             the 'patina' command line (patina manifest), not packaged yet
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
