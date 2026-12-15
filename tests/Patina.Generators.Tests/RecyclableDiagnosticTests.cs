@@ -172,6 +172,78 @@ public class RecyclableDiagnosticTests
         Assert.Equal("Node", method.TypeArguments[0].Name);
     }
 
+    private const string TwoUnrelatedTypes = """
+        [Recyclable]
+        public sealed partial class Node
+        {
+            public readonly string Made;
+            public Node(int key) => Made = "Node(" + key + ")";
+            public Node() => Made = "Node()";
+        }
+
+        [Recyclable]
+        public sealed partial class Message
+        {
+            public readonly string Made;
+            public Message(int id) => Made = "Message(" + id + ")";
+            public Message() => Made = "Message()";
+        }
+
+        public static class Program
+        {
+            public static string Run()
+            {
+                var arena = new Arena();
+                try
+                {
+                    using var nodePool = new InstancePool<Node>();
+                    using var messagePool = new InstancePool<Message>();
+                    return string.Join(" ",
+                        arena.New<Node>(1).Made, arena.New<Message>(2).Made,
+                        arena.New<Node>().Made, arena.New<Message>().Made,
+                        nodePool.New(3).Made, messagePool.New(4).Made,
+                        InstancePool<Node>.Shared.New(5).Made, InstancePool<Message>.Shared.New(6).Made,
+                        nodePool.New().Made, messagePool.New().Made);
+                }
+                finally
+                {
+                    arena.Dispose();
+                }
+            }
+        }
+        """;
+
+    [Fact]
+    public void Unrelated_Types_With_The_Same_Constructor_Parameters_Bind_To_Their_Own_Factories()
+    {
+        // Every factory has the same parameter list (in Arena, int) or (in Arena); each one's IRecyclable<Node> or
+        // IRecyclable<Message> constraint removes the other type's from overload resolution, so nothing is ambiguous.
+        GeneratorHarness.Drive(GeneratorHarness.CreateCompilation(Usings + TwoUnrelatedTypes), out var output);
+        GeneratorHarness.AssertClean(output);
+
+        var tree = output.SyntaxTrees.First();
+        var model = output.GetSemanticModel(tree);
+        var factories = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Select(call => model.GetSymbolInfo(call).Symbol as IMethodSymbol)
+            .Where(method => method is { Name: "New" })
+            .Select(method => method!.ContainingType.Name + ":" + method.ReturnType.Name)
+            .ToArray();
+        Assert.Equal(
+            new[]
+            {
+                "NodeRecyclingExtensions:Node", "MessageRecyclingExtensions:Message",
+                "NodeRecyclingExtensions:Node", "MessageRecyclingExtensions:Message",
+                "NodeRecyclingExtensions:Node", "MessageRecyclingExtensions:Message",
+                "NodeRecyclingExtensions:Node", "MessageRecyclingExtensions:Message",
+                "NodeRecyclingExtensions:Node", "MessageRecyclingExtensions:Message",
+            },
+            factories);
+
+        Assert.Equal(
+            "Node(1) Message(2) Node() Message() Node(3) Message(4) Node(5) Message(6) Node() Message()",
+            GeneratorHarness.Execute(Usings + TwoUnrelatedTypes));
+    }
+
     [Fact]
     public void New_For_A_Subclass_That_Is_Not_Recyclable_Does_Not_Compile()
         => Assert.Contains("CS1501", CompilerErrors("""
