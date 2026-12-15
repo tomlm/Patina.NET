@@ -139,6 +139,17 @@ public class ArrayPoolLimitTests
     }
 
     [Fact]
+    public void A_Limited_Pool_Counts_What_It_Has_Out()
+    {
+        var pool = ArrayPool<int>.Shared.WithLimit(4);
+        Assert.Equal(0, pool.RentedCount());
+        using var a = PooledArray<int>.Rent(8, pool);
+        using var b = PooledArray<int>.Rent(8, pool);
+        Assert.Equal(2, pool.RentedCount());
+        Assert.Throws<NotSupportedException>(() => ArrayPool<int>.Shared.RentedCount());
+    }
+
+    [Fact]
     public void Invalid_Limits_Throw()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => ArrayPool<int>.Shared.WithLimit(0));

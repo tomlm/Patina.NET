@@ -32,6 +32,20 @@ public static class ArrayPoolExtensions
     }
 
     /// <summary>
+    /// The arrays rented from <paramref name="pool"/> and not yet returned, for a pool from <see cref="WithLimit{T}"/>
+    /// (which counts them). For diagnostics and tests: by the time it returns, other threads may have rented or returned more.
+    /// </summary>
+    /// <param name="pool">A pool from <see cref="WithLimit{T}"/>.</param>
+    /// <exception cref="NotSupportedException"><paramref name="pool"/> has no limit, so it doesn't count.</exception>
+    public static int RentedCount<[MoveSafe] T>(this ArrayPool<T> pool)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        return pool is LimitedArrayPool<T> limited
+            ? limited.Rented
+            : throw new NotSupportedException("Only a pool from WithLimit counts the arrays it has out.");
+    }
+
+    /// <summary>
     /// Rents an array of at least <paramref name="minimumLength"/> elements from <paramref name="pool"/>, or returns false
     /// when <paramref name="pool"/> came from <see cref="WithLimit{T}"/> and is at its limit. Any other pool always
     /// succeeds. Return the array to <paramref name="pool"/>.

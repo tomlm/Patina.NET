@@ -80,7 +80,7 @@ objects alive.
 
 | Type                | What it is                                                   |
 | ------------------- | ------------------------------------------------------------ |
-| `ArrayPool<T>.WithLimit(n)` | .NET's own `ArrayPool<T>`, with a limit: wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once. `Rent` throws at the limit; `pool.TryRent(n, out var array)` and `PooledArray<T>.TryRent(n, pool, out var array)` return false. Thread-safe. |
+| `ArrayPool<T>.WithLimit(n)` | .NET's own `ArrayPool<T>`, with a limit: wraps any pool (`Shared`, or one from `ArrayPool<T>.Create`) so that at most `n` arrays are out at once. `Rent` throws at the limit; `pool.TryRent(n, out var array)` and `PooledArray<T>.TryRent(n, pool, out var array)` return false; `pool.RentedCount()` says how many are out. Thread-safe. |
 | `RecyclePool<T>`   | A pool of objects of one class (`[Recyclable]`, or `IRecyclable<T>` by hand), each individually owned and returned when its owner drops it: `pool.New(args)` runs the constructor. `RecyclePool<T>.Shared` is a thread-safe pool per class, built like `ArrayPool<T>.Shared`. |
 | `Arena`             | Values (`New<T>()`, `NewArray<T>(n)`) bump-allocated in pooled chunks, and recycled objects of any number of classes (`arena.New<Node>(args)` for a `[Recyclable]` class, `NewObject<T>()` underneath), all released at once by `Reset()` or `Dispose()`. Patina keeps arena memory and arena objects from outliving it (PAT021, PAT032-PAT035). |
 
