@@ -56,7 +56,7 @@ internal static class Regions
         }
 
         [ArenaObject]
-        public sealed class Node
+        public sealed partial class Node
         {
             public Node? Left, Right;
 
@@ -281,7 +281,7 @@ public class PAT032_ArenaObjectEscapesTests
         using Patina;
 
         [ArenaObject]
-        sealed class Node
+        sealed partial class Node
         {
             static Node? s_last;
             Node? _next;
@@ -419,7 +419,7 @@ public class PAT032_ArenaObjectEscapesTests
         }
 
         [ArenaObject]
-        public sealed class Node
+        public sealed partial class Node
         {
         }
         """,
@@ -641,7 +641,7 @@ public class PAT034_InvalidRegionAnnotationTests
         using Patina;
 
         [ArenaObject]
-        sealed class Node
+        sealed partial class Node
         {
             [return: RegionOf]
             static Node {|#0:A|}() => new Node();

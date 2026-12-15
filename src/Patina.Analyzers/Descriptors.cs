@@ -258,21 +258,21 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT036_InvalidRecyclable = Create(
         "PAT036",
         "Invalid [Recyclable] type",
-        "[Recyclable] type '{0}' {1}",
+        "{0} type '{1}' {2}",
         DiagnosticSeverity.Error,
-        "[Recyclable] makes Patina generate the factories that take a recycled object from an arena or a pool and run the class's constructor on it. It applies to a concrete partial class (every containing type partial too) that code outside it can name: not a struct or ref struct (a value isn't handed out again), not an abstract or static class (the allocator creates objects of it), not a private or file-local type (the factories are top-level classes). The constructor runs through [UnsafeAccessor], which needs .NET 8, and .NET 9 for a generic class.");
+        "[Recyclable], or [ArenaObject] on a class, makes Patina generate the factories that take a recycled object from an arena or a pool and run the class's constructor on it. It applies to a concrete partial class (every containing type partial too) that code outside it can name: not a struct or ref struct (a value isn't handed out again), not an abstract or static class (the allocator creates objects of it), not a private or file-local type (the factories are top-level classes). The constructor runs through [UnsafeAccessor], which needs .NET 8, and .NET 9 for a generic class.");
 
     public static readonly DiagnosticDescriptor PAT037_RecyclableBaseHasFields = Create(
         "PAT037",
         "[Recyclable] base class has instance fields",
-        "[Recyclable] type '{0}' derives from '{1}', which declares instance fields and isn't [Recyclable]; mark '{1}' [Recyclable] (and partial) too, or derive from a class without fields",
+        "{0} type '{1}' derives from '{2}', which declares instance fields and isn't [Recyclable] or [ArenaObject]; mark '{2}' {0} (and partial) too, or derive from a class without fields",
         DiagnosticSeverity.Error,
-        "A recycled object isn't zeroed again: before each construction the generated code sets every field the class declares to default, so a field the constructor doesn't assign doesn't keep the last user's value. It can do that for a base class only when the base is [Recyclable] too (its reset runs first). A base class with fields of its own that isn't [Recyclable] would leave them as the last user left them.");
+        "A recycled object isn't zeroed again: before each construction the generated code sets every field the class declares to default, so a field the constructor doesn't assign doesn't keep the last user's value. It can do that for a base class only when the base is recyclable too, [Recyclable] or an [ArenaObject] class (its reset runs first). A base class with fields of its own that is neither would leave them as the last user left them.");
 
     public static readonly DiagnosticDescriptor PAT038_RecyclableHasNoConstructor = Create(
         "PAT038",
         "[Recyclable] type has no accessible constructor",
-        "[Recyclable] type '{0}' has no public or internal constructor for the generated factories to run",
+        "{0} type '{1}' has no public or internal constructor for the generated factories to run",
         DiagnosticSeverity.Error,
         "The generated arena.New<T>(...) and pool.New(...) factories run a constructor of the class on each recycled object, one pair per public or internal constructor, with the constructor's accessibility. A class whose constructors are all private or protected gets none.");
 

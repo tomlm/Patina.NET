@@ -523,7 +523,7 @@ public class ContractFixTests
         }
 
         [ArenaObject]
-        sealed class Node
+        sealed partial class Node
         {
         }
         """,
@@ -555,7 +555,7 @@ public class ContractFixTests
         }
 
         [ArenaObject]
-        sealed class Node
+        sealed partial class Node
         {
         }
         """,

@@ -348,7 +348,7 @@ public class DeclaredDisposableTests
     public async Task PAT047_Owns_On_An_ArenaObject()
         => Assert.Equal(new[] { "PAT047" }, await IdsAsync("""
             [ArenaObject]
-            public sealed class Cell
+            public sealed partial class Cell
             {
                 [Owns] Recorder? _body;
             }
