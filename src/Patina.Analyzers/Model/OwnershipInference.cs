@@ -93,8 +93,8 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
 /// API still declares its attributes, as Rust requires signatures to (PAT042 reports what a public body implies).
 /// </summary>
 /// <remarks>
-/// <para>Per parameter: <c>[Owns]</c> when the body releases it (<c>Dispose</c>, a <c>[Releases]</c>, <c>[Consuming]</c>
-/// or <c>[return: Given]</c> method, a <c>using</c> alias), stores it in an <c>[Owns]</c> member, or passes it to an
+/// <para>Per parameter: <c>[Owns]</c> when the body releases it (<c>Dispose</c>, a <c>[Releases]</c> or <c>[Consuming]</c>
+/// method, a <c>using</c> alias), gives it away with <c>Own.Give</c>, stores it in an <c>[Owns]</c> member, or passes it to an
 /// owning parameter. For an arena-object or delegate parameter, <c>[Borrowed]</c> when it is only used, or
 /// <c>[StoredIn]</c> when it is kept in the receiver or in an object of another parameter's region. Per method:
 /// <c>[return: Owned]</c> (or a borrow) when every return agrees, <c>[return: RegionOf]</c>, and <c>[return: This]</c>.</para>

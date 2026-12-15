@@ -252,7 +252,7 @@ public sealed class DiscardFixer : PatinaFixer
     }
 }
 
-/// <summary>PAT010: make the move explicit.</summary>
+/// <summary>PAT010: make the give explicit with <c>Own.Give</c>.</summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AliasFixer)), Shared]
 public sealed class AliasFixer : PatinaFixer
 {

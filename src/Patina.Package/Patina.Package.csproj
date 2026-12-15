@@ -12,7 +12,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageId>Patina.NET</PackageId>
     <Title>Patina</Title>
-    <Description>Compile-time ownership checking for .NET: Rust-style move and borrow rules for disposables, pooled buffers, and native memory, delivered as a Roslyn analyzer.</Description>
+    <Description>Compile-time ownership checking for .NET: Rust-style ownership and borrow rules for disposables, pooled buffers, and native memory, delivered as a Roslyn analyzer.</Description>
     <PackageTags>analyzer;roslyn;ownership;idisposable;dispose;arraypool;borrow-checker</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeSymbols>false</IncludeSymbols>
