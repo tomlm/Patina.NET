@@ -6,7 +6,7 @@ hands one out, a collection that owns its elements, a try-method that keeps its 
 attribute to say so. The attributes and the `Own` helper live in the `Patina.Annotations` package, which `Patina.NET`
 includes.
 
-Library authors can annotate a public API with just `Patina.Annotations` (no dependencies, no analyzer). Consumers
+Library authors can annotate a public API with just `Patina.Annotations` (no analyzer; no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0). Consumers
 who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
 referenced assemblies.
 
