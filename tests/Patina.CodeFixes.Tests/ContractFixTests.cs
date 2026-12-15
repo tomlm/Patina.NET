@@ -43,7 +43,7 @@ public class ContractFixTests
                     }
 
                     stream.ReadByte();
-                    return Own.Take(ref stream);
+                    return Own.Give(stream);
                 }
                 finally
                 {
@@ -55,7 +55,7 @@ public class ContractFixTests
         EquivalenceKeys.UsingToFinally);
 
     [Fact]
-    public Task Struct_Moved_Out_Of_A_Using_Uses_Its_Move() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Struct_Handed_Out_Of_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
         """
         using System;
         using Patina;
@@ -67,7 +67,7 @@ public class ContractFixTests
                 using var lease = new Lease();
                 if (urgent)
                 {
-                    Keeper.Keep(Own.Give({|PAT009:lease|}));
+                    Keeper.Keep({|PAT009:lease|});
                 }
             }
         }
@@ -76,9 +76,6 @@ public class ContractFixTests
         struct Lease : IDisposable
         {
             private object? _value;
-
-            [return: Given]
-            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -99,7 +96,7 @@ public class ContractFixTests
                 using var lease = new Lease();
                 if (urgent)
                 {
-                    Keeper.Keep(lease.Give());
+                    Keeper.Keep(Own.Give(lease));
                 }
             }
         }
@@ -109,9 +106,6 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Given]
-            public Lease Give() { var moved = this; this = default; return moved; }
-
             public void Dispose() => _value = null;
         }
 
@@ -120,10 +114,10 @@ public class ContractFixTests
             public static void Keep([Owns] Lease lease) => lease.Dispose();
         }
         """,
-        EquivalenceKeys.UseGive);
+        EquivalenceKeys.InsertGive);
 
     [Fact]
-    public Task Struct_Returned_From_A_Using_Uses_Its_Move() => VerifyFix<UsingMoveFixer>.RunAsync(
+    public Task Struct_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
         """
         using System;
         using Patina;
@@ -142,9 +136,6 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Given]
-            public Lease Give() { var moved = this; this = default; return moved; }
-
             public void Dispose() => _value = null;
         }
 
@@ -162,7 +153,7 @@ public class ContractFixTests
             Lease Open()
             {
                 using var lease = new Lease();
-                return lease.Give();
+                return Own.Give(lease);
             }
         }
 
@@ -170,9 +161,6 @@ public class ContractFixTests
         struct Lease : IDisposable
         {
             private object? _value;
-
-            [return: Given]
-            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -182,7 +170,38 @@ public class ContractFixTests
             public static void Keep([Owns] Lease lease) => lease.Dispose();
         }
         """,
-        EquivalenceKeys.UseGive);
+        EquivalenceKeys.InsertGive);
+
+    [Fact]
+    public Task Class_Returned_From_A_Using_Is_Wrapped_In_Give() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            Stream Open(string path)
+            {
+                using var stream = File.OpenRead(path);
+                stream.ReadByte();
+                return {|PAT009:stream|};
+            }
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        class C
+        {
+            Stream Open(string path)
+            {
+                using var stream = File.OpenRead(path);
+                stream.ReadByte();
+                return Own.Give(stream);
+            }
+        }
+        """,
+        EquivalenceKeys.InsertGive);
 
     [Fact]
     public Task Rental_Goes_Back_To_Its_Own_Pool() => VerifyFix<WrongPoolFixer>.RunAsync(

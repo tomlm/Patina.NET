@@ -15,12 +15,6 @@ internal static class FixHelpers
     /// <summary>A Patina name (<c>Own</c>, <c>Owns</c>, <c>Owned</c>); callers pass "Patina" to <see cref="ReplaceAsync"/> so the using is added.</summary>
     public static IdentifierNameSyntax PatinaName(string name) => IdentifierName(name);
 
-    /// <summary><c>Own.Take(ref x)</c>.</summary>
-    public static ExpressionSyntax OwnTake(string variable)
-        => InvocationExpression(
-            MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, PatinaName("Own"), IdentifierName("Take")),
-            ArgumentList(SingletonSeparatedList(Argument(IdentifierName(variable)).WithRefKindKeyword(Token(SyntaxKind.RefKeyword).WithTrailingTrivia(Space)))));
-
     /// <summary><c>Own.{helper}(expression)</c>.</summary>
     public static InvocationExpressionSyntax OwnCall(string helper, ExpressionSyntax argument)
         => InvocationExpression(

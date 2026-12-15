@@ -63,7 +63,18 @@ public class LeakFixerTests
         EquivalenceKeys.AddUsing);
 
     [Fact]
-    public Task Add_Using_Is_Not_Offered_When_The_Value_Moves() => VerifyFix<LeakFixer>.NotOfferedAsync(
+    public Task Add_Using_Is_Not_Offered_When_The_Value_Is_Handed_Off() => VerifyFix<LeakFixer>.NotOfferedAsync(
+        Header + """
+            void M(string path, bool c)
+            {
+                var {|PAT001:s|} = File.OpenRead(path);
+                if (c) Sink(s);
+            }
+        """ + Footer,
+        EquivalenceKeys.AddUsing);
+
+    [Fact]
+    public Task Add_Using_Is_Offered_When_The_Value_Is_Given_With_Own_Give() => VerifyFix<LeakFixer>.RunAsync(
         Header + """
             void M(string path, bool c)
             {
@@ -71,10 +82,17 @@ public class LeakFixerTests
                 if (c) Sink(Own.Give(s));
             }
         """ + Footer,
+        Header + """
+            void M(string path, bool c)
+            {
+                using var s = File.OpenRead(path);
+                if (c) Sink(Own.Give(s));
+            }
+        """ + Footer,
         EquivalenceKeys.AddUsing);
 
     [Fact]
-    public Task Wrap_In_Try_Finally_Takes_Moves() => VerifyFix<LeakFixer>.RunAsync(
+    public Task Wrap_In_Try_Finally_Keeps_Own_Give() => VerifyFix<LeakFixer>.RunAsync(
         Header + """
             int M(string path, bool c)
             {
@@ -96,7 +114,7 @@ public class LeakFixerTests
                 {
                     if (c)
                     {
-                        Sink(Own.Take(ref s));
+                        Sink(Own.Give(s));
                         return 0;
                     }
 
@@ -111,7 +129,7 @@ public class LeakFixerTests
         EquivalenceKeys.TryFinally);
 
     [Fact]
-    public Task Wrap_In_Try_Finally_Takes_Implicit_Moves_Releases_And_Returns() => VerifyFix<LeakFixer>.RunAsync(
+    public Task Wrap_In_Try_Finally_Gives_Hand_Offs_Releases_And_Returns() => VerifyFix<LeakFixer>.RunAsync(
         Header + """
             Stream M(string path, int k)
             {
@@ -140,24 +158,24 @@ public class LeakFixerTests
         Header + """
             Stream M(string path, int k)
             {
-                Stream? s = File.OpenRead(path);
+                Stream s = File.OpenRead(path);
                 try
                 {
                     if (k == 0)
                     {
-                        Sink(Own.Take(ref s));
+                        Sink(Own.Give(s));
                         return Stream.Null;
                     }
 
                     if (k == 1)
                     {
-                        Own.Take(ref s).Dispose();
+                        Own.Give(s).Dispose();
                         return Stream.Null;
                     }
 
                     if (k == 2)
                     {
-                        return Own.Take(ref s);
+                        return Own.Give(s);
                     }
 
                     s.ReadByte();
