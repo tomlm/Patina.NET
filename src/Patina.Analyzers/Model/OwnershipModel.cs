@@ -294,32 +294,32 @@ internal sealed class OwnershipModel
         }
 
         var returnsThis = IsReturnsThis(method) || inferred is { ReturnsThis: true };
-        var movesReceiver = !returnsThis && IsClearingMove(method);
+        var givesReceiver = !returnsThis && IsClearingGive(method);
         return new MethodOwnership(
-            returnsThis ? ReturnOwnership.Borrowed : movesReceiver ? ReturnOwnership.Owned : returns,
+            returnsThis ? ReturnOwnership.Borrowed : givesReceiver ? ReturnOwnership.Owned : returns,
             awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method, out var allocatorParameter),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
-            consumesThis: !returnsThis && !movesReceiver && IsConsuming(method),
+            consumesThis: !returnsThis && !givesReceiver && IsConsuming(method),
             returnsThis: returnsThis,
-            movesReceiver: movesReceiver,
+            givesReceiver: givesReceiver,
             allocatedFromParameter: allocatorParameter);
     }
 
     /// <summary>
-    /// A clearing move written as a method, <c>[return: Moved]</c> on an instance method of a struct that returns the
-    /// struct: <c>x.Move()</c> returns <c>x</c>'s value and leaves <c>x</c> default, as <c>Own.Move(ref x)</c> does.
+    /// A clearing move written as a method, <c>[return: Given]</c> on an instance method of a struct that returns the
+    /// struct: <c>x.Give()</c> returns <c>x</c>'s value and leaves <c>x</c> default, as <c>Own.Give(ref x)</c> does.
     /// Whether the method really clears its receiver is PAT041's to check.
     /// </summary>
-    public static bool IsClearingMove(IMethodSymbol method)
+    public static bool IsClearingGive(IMethodSymbol method)
         => !method.IsStatic
            && method.MethodKind == MethodKind.Ordinary
            && method.ContainingType is { IsValueType: true } type
            && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
-           && HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved);
+           && HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given);
 
     /// <summary>
     /// An instance method declared <c>[Consuming]</c>, on itself, a method it overrides, or an interface method it
@@ -1078,7 +1078,7 @@ internal sealed class OwnershipModel
         return Patina.Generation.OwnedCollection.TryGetElements(type, out _, out _);
     }
 
-    /// <summary>Recognizes <c>Patina.Own.Move/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>
+    /// <summary>Recognizes <c>Patina.Own.Give/Take/Escape/Forget</c>, including user-defined copies of <c>Own</c>.</summary>
     public static OwnHelper GetOwnHelper(IMethodSymbol method)
     {
         var type = method.ContainingType;
@@ -1089,7 +1089,7 @@ internal sealed class OwnershipModel
 
         return method.Name switch
         {
-            "Move" => OwnHelper.Move,
+            "Give" => OwnHelper.Give,
             "Take" => OwnHelper.Take,
             "Escape" => OwnHelper.Escape,
             "Claim" => OwnHelper.Claim,
@@ -1146,7 +1146,7 @@ internal static class PatinaNames
     public const string MoveSafe = "MoveSafeAttribute";
     public const string Consuming = "ConsumingAttribute";
     public const string ReturnsThis = "ThisAttribute";
-    public const string Moved = "MovedAttribute";
+    public const string Given = "GivenAttribute";
     public const string ArenaObject = "ArenaObjectAttribute";
     public const string RegionOf = "RegionOfAttribute";
     public const string StoredIn = "StoredInAttribute";

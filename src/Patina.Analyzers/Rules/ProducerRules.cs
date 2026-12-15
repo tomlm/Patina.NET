@@ -60,9 +60,9 @@ internal static class ProducerRules
             return;
         }
 
-        // 'x.Move();' ([return: Moved]): x is emptied and its value thrown away, whatever x held.
+        // 'x.Give();' ([return: Given]): x is emptied and its value thrown away, whatever x held.
         if (producer is IInvocationOperation { Instance: not null } receiverMove
-            && model.GetMethodOwnership(receiverMove.TargetMethod, tracking).MovesReceiver
+            && model.GetMethodOwnership(receiverMove.TargetMethod, tracking).GivesReceiver
             && Judge(model, tracking, producer).Verdict == Verdict.Discarded)
         {
             report(Diagnostic.Create(
@@ -154,9 +154,9 @@ internal static class ProducerRules
                 return (Verdict.Fine, string.Empty);
 
             case IArgumentOperation argument:
-                // Own.Move(...) as an argument is the caller saying "the callee takes it", even if the callee
+                // Own.Give(...) as an argument is the caller saying "the callee takes it", even if the callee
                 // does not declare [Owns] (an unannotated library). Trust it, like Own.Escape.
-                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Move)
+                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Give)
                 {
                     return (Verdict.Fine, string.Empty);
                 }
@@ -194,7 +194,7 @@ internal static class ProducerRules
 
         if (argument.Parent is IInvocationOperation helper && OwnershipModel.GetOwnHelper(helper.TargetMethod) != OwnHelper.None)
         {
-            return (Verdict.Fine, string.Empty); // Own.Move/Escape/Forget decide
+            return (Verdict.Fine, string.Empty); // Own.Give/Escape/Forget decide
         }
 
         if (parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol method)

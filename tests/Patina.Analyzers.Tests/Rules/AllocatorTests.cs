@@ -33,8 +33,8 @@ internal static class Allocators
 
             public readonly void Touch() { }
 
-            [return: Moved]
-            public Lease<T> Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public Lease<T> Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() { }
         }
@@ -85,7 +85,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var first = pool.New();
-            var second = Own.Move(first);
+            var second = Own.Give(first);
             {|PAT025:pool|}.Dispose();
             second.Dispose();
         }
@@ -151,7 +151,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             using var pool = new Pool<int>(4);
             var lease = pool.New();
-            return Own.Move({|PAT025:lease|});
+            return Own.Give({|PAT025:lease|});
         }
         """));
 
@@ -243,7 +243,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             using var pool = new Pool<int>(4);
             var lease = pool.New();
-            var kept = Own.Move(lease);
+            var kept = Own.Give(lease);
             kept.Dispose();
         }
         """));
@@ -273,7 +273,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var lease = pool.New();
-            Keeper.KeepPool(Own.Move(pool));
+            Keeper.KeepPool(Own.Give(pool));
             lease.Dispose();
         }
 
@@ -291,7 +291,7 @@ public class PAT025_AllocationOutlivesAllocatorTests
         {
             var pool = new Pool<int>(4);
             var lease = pool.New();
-            Keeper.KeepPool(Own.Move(pool));
+            Keeper.KeepPool(Own.Give(pool));
             pool = new Pool<int>(8);
             pool.Dispose();
             lease.Dispose();

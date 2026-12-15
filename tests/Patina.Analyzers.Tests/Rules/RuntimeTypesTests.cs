@@ -172,7 +172,7 @@ public class RuntimeTypesTests
         }
 
         // A ref struct cannot be a type argument on .NET 8, so TempArray<T> moves only into an [Owns] parameter,
-        // and the compiler already refuses Own.Move out of a using.
+        // and the compiler already refuses Own.Give out of a using.
         static void Consume([Owns] TempArray<byte> buffer) => buffer.Dispose();
 
         static void HandOff(int n)
@@ -247,7 +247,7 @@ public class RuntimeTypesTests
         static void Move(int n)
         {
             var a = ArrayPool<byte>.Shared.New(n);
-            var b = Own.Move(a);
+            var b = Own.Give(a);
             b.Dispose();
         }
         """));
@@ -300,7 +300,7 @@ public class RuntimeTypesTests
         static void OutOfUsing(int n)
         {
             using var buffer = ArrayPool<byte>.Shared.New(n);
-            Consume(Own.Move({|PAT009:buffer|}));
+            Consume(Own.Give({|PAT009:buffer|}));
         }
 
         static Memory<byte> ReturnsView(int n)

@@ -200,7 +200,7 @@ public class PAT009_MoveOutOfUsingTests
         Stream OpenMoved(string p)
         {
             using var conn = File.OpenRead(p);
-            return Own.Move({|PAT009:conn|});
+            return Own.Give({|PAT009:conn|});
         }
 
         IEnumerable<Stream> Yielded(string p)
@@ -225,7 +225,7 @@ public class PAT009_MoveOutOfUsingTests
         void N(string p)
         {
             using var s = File.OpenRead(p);
-            Sink(Own.Move({|PAT009:s|}));
+            Sink(Own.Give({|PAT009:s|}));
         }
         """));
 
@@ -234,21 +234,21 @@ public class PAT009_MoveOutOfUsingTests
         string M(string p)
         {
             using var fs = File.OpenRead(p);
-            using var reader = new StreamReader(Own.Move(fs));
+            using var reader = new StreamReader(Own.Give(fs));
             return reader.ReadToEnd();
         }
 
         int Nested(string p)
         {
             using var fs = File.OpenRead(p);
-            using var gz = new System.IO.Compression.GZipStream(new BufferedStream(Own.Move(fs)), System.IO.Compression.CompressionMode.Decompress);
+            using var gz = new System.IO.Compression.GZipStream(new BufferedStream(Own.Give(fs)), System.IO.Compression.CompressionMode.Decompress);
             return gz.ReadByte();
         }
 
         string Statement(string p)
         {
             using (var fs = File.OpenRead(p))
-            using (var reader = new StreamReader(Own.Move(fs)))
+            using (var reader = new StreamReader(Own.Give(fs)))
             {
                 return reader.ReadToEnd();
             }
@@ -260,7 +260,7 @@ public class PAT009_MoveOutOfUsingTests
         StreamReader M(string p)
         {
             using var fs = File.OpenRead(p);
-            var reader = new StreamReader(Own.Move({|PAT009:fs|}));
+            var reader = new StreamReader(Own.Give({|PAT009:fs|}));
             return reader;
         }
         """));
@@ -314,10 +314,10 @@ public class PAT010_ImplicitCopyTests
         Stream M(string p, bool c)
         {
             var s = File.OpenRead(p);
-            Sink(Own.Move(s));
+            Sink(Own.Give(s));
 
             var t = File.OpenRead(p);
-            var u = Own.Move(t);
+            var u = Own.Give(t);
             _owned = u;
 
             var leaveOpen = File.OpenRead(p);
@@ -355,7 +355,7 @@ public class PAT012_MoveInLoopTests
             var s = File.OpenRead(p);
             do
             {
-                Sink(Own.Move({|PAT012:s|}));
+                Sink(Own.Give({|PAT012:s|}));
             }
             while (Flag());
         }
@@ -380,7 +380,7 @@ public class PAT012_MoveInLoopTests
             while (Flag())
             {
                 var s = File.OpenRead(p);
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
             }
         }
 
@@ -389,7 +389,7 @@ public class PAT012_MoveInLoopTests
             var s = File.OpenRead(p);
             while (Flag())
             {
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
                 s = File.OpenRead(p);
             }
 
@@ -403,7 +403,7 @@ public class PAT012_MoveInLoopTests
             {
                 if (Flag())
                 {
-                    Sink(Own.Move(s));
+                    Sink(Own.Give(s));
                     break;
                 }
             }

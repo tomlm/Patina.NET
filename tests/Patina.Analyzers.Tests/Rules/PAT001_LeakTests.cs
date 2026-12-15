@@ -107,7 +107,7 @@ public class PAT001_LeakTests
             }
             else
             {
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
             }
         }
         """));
@@ -139,7 +139,7 @@ public class PAT001_LeakTests
                     s.Dispose();
                     break;
                 case 1:
-                    Sink(Own.Move(s));
+                    Sink(Own.Give(s));
                     break;
                 default:
                     s.Close();
@@ -268,7 +268,7 @@ public class PAT001_LeakTests
             do
             {
                 var s = File.OpenRead(paths[0]);
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
             }
             while (Flag());
         }
@@ -331,7 +331,7 @@ public class PAT001_LeakTests
         void Transfers(string p)
         {
             var a = File.OpenRead(p);
-            Sink(Own.Move(a));
+            Sink(Own.Give(a));
 
             var c = File.OpenRead(p);
             Own.Escape(c);
@@ -346,7 +346,7 @@ public class PAT001_LeakTests
             var list = new List<Stream> { Own.Escape(f) };
 
             var g = File.OpenRead(p);
-            var moved = Own.Move(g);
+            var moved = Own.Give(g);
             moved.Dispose();
         }
         """));
@@ -356,7 +356,7 @@ public class PAT001_LeakTests
         void M(string p)
         {
             var a = File.OpenRead(p);
-            var {|PAT001:b|} = Own.Move(a);
+            var {|PAT001:b|} = Own.Give(a);
             b.ReadByte();
         }
         """));
@@ -366,7 +366,7 @@ public class PAT001_LeakTests
         string M(string p)
         {
             var s = File.OpenRead(p);
-            using var reader = new StreamReader(Own.Move(s));
+            using var reader = new StreamReader(Own.Give(s));
             return reader.ReadToEnd();
         }
         """));
@@ -383,7 +383,7 @@ public class PAT001_LeakTests
         string N(string p)
         {
             var s = File.OpenRead(p);
-            using var reader = new StreamReader(Own.Move(s), Encoding.UTF8, true, 1024, leaveOpen: false);
+            using var reader = new StreamReader(Own.Give(s), Encoding.UTF8, true, 1024, leaveOpen: false);
             return reader.ReadToEnd();
         }
 
@@ -420,7 +420,7 @@ public class PAT001_LeakTests
 
         void Release([Owns] Stream s) => s.Dispose();
 
-        void Forward([Owns] Stream s) => Sink(Own.Move(s));
+        void Forward([Owns] Stream s) => Sink(Own.Give(s));
         """));
 
     [Fact]

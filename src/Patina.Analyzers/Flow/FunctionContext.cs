@@ -327,7 +327,7 @@ internal sealed class FunctionContext
             }
         }
 
-        // Variables assigned Own.Move(x), Own.Take(ref x), or an alias of a tracked variable, to a fixed point.
+        // Variables assigned Own.Give(x), Own.Take(ref x), or an alias of a tracked variable, to a fixed point.
         bool added;
         do
         {
@@ -345,11 +345,11 @@ internal sealed class FunctionContext
                 var source = value switch
                 {
                     IInvocationOperation { Arguments.Length: 1 } invocation
-                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Move or OwnHelper.Take
+                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Give or OwnHelper.Take
                         => invocation.Arguments[0].Value,
                     IInvocationOperation { Instance: { } moved } receiverMove
-                        when Model.GetMethodOwnership(receiverMove.TargetMethod, Tracking).MovesReceiver
-                        => moved, // var b = a.Move();
+                        when Model.GetMethodOwnership(receiverMove.TargetMethod, Tracking).GivesReceiver
+                        => moved, // var b = a.Give();
                     ILocalReferenceOperation or IParameterReferenceOperation => value,
                     _ => null,
                 };

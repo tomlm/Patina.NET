@@ -42,7 +42,7 @@ internal static class ReceiverContractRules
                 : method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation)
                     ? "only an ordinary instance method can consume its receiver"
                     : !model.IsTracked(method.ContainingType, tracking)
-                        ? $"'{method.ContainingType.Name}' is not tracked by Patina, so its values have no owner to move; mark it [Owned] or make it disposable"
+                        ? $"'{method.ContainingType.Name}' is not tracked by Patina, so its values have no owner to give them away; mark it [Owned] or make it disposable"
                         : null;
             if (reason is not null)
             {
@@ -107,10 +107,10 @@ internal static class ReceiverContractRules
         }
     }
 
-    /// <summary>PAT041 (signature): <c>[return: Moved]</c> on a method that can't be a clearing move.</summary>
+    /// <summary>PAT041 (signature): <c>[return: Given]</c> on a method that can't be a clearing move.</summary>
     private static void AnalyzeMovedSignature(SymbolAnalysisContext context, OwnershipModel model, DisposableTracking tracking, IMethodSymbol method)
     {
-        var moved = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved);
+        var moved = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given);
         if (moved is null)
         {
             return;
@@ -118,33 +118,33 @@ internal static class ReceiverContractRules
 
         var type = method.ContainingType;
         var reason = method.IsStatic
-            ? "is static, so there is no receiver to move"
+            ? "is static, so there is no receiver to give away"
             : method.MethodKind != MethodKind.Ordinary
                 ? "must be an ordinary instance method"
                 : type is not { IsValueType: true }
-                    ? $"belongs to '{type?.Name}', which is not a struct: a class method can't empty the caller's variable; use Own.Move(ref x)"
+                    ? $"belongs to '{type?.Name}', which is not a struct: a class method can't empty the caller's variable; use Own.Give(ref x)"
                     : !model.IsTracked(type, tracking)
                         ? $"belongs to '{type.Name}', which Patina doesn't track; mark it [Owned]"
                         : !SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
-                            ? $"returns '{method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'; it must return '{type.Name}', the value it moves out"
+                            ? $"returns '{method.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'; it must return '{type.Name}', the value it gives away"
                             : method.IsReadOnly || type.IsReadOnly
                                 ? "is readonly, so it can't clear its receiver"
                                 : null;
         if (reason is not null)
         {
             var location = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
-            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT041_InvalidMovedMethod, location, method.Name, reason));
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT041_InvalidGivenMethod, location, method.Name, reason));
         }
     }
 
     /// <summary>
-    /// PAT041 (body): a <c>[return: Moved]</c> method must leave its receiver default on every path that returns:
+    /// PAT041 (body): a <c>[return: Given]</c> method must leave its receiver default on every path that returns:
     /// <c>this = default;</c> or <c>Own.Take(ref this)</c>. Paths that throw don't return, so they don't count.
     /// </summary>
     public static void AnalyzeMovedBody(OperationBlockAnalysisContext context)
     {
         if (context.OwningSymbol is not IMethodSymbol { IsStatic: false, ContainingType.IsValueType: true } method
-            || FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved) is null)
+            || FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given) is null)
         {
             return;
         }
@@ -167,7 +167,7 @@ internal static class ReceiverContractRules
             {
                 var location = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
                 context.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.PAT041_InvalidMovedMethod,
+                    Descriptors.PAT041_InvalidGivenMethod,
                     location,
                     method.Name,
                     "does not assign 'this = default' on every path, so the caller's variable may keep the value it handed out"));
@@ -229,7 +229,7 @@ internal static class ReceiverContractRules
                         when OperationHelpers.Unwrap(value) is IDefaultValueOperation:
                         return true;
                     case IInvocationOperation invocation
-                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Take or OwnHelper.Move
+                        when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Take or OwnHelper.Give
                              && invocation.Arguments.Length == 1
                              && invocation.Arguments[0].Parameter?.RefKind == RefKind.Ref
                              && OperationHelpers.Unwrap(invocation.Arguments[0].Value) is IInstanceReferenceOperation:
@@ -243,7 +243,7 @@ internal static class ReceiverContractRules
             foreach (var node in branchValue.DescendantsAndSelf())
             {
                 if (node is IInvocationOperation invocation
-                    && OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Take or OwnHelper.Move
+                    && OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Take or OwnHelper.Give
                     && invocation.Arguments.Length == 1
                     && invocation.Arguments[0].Parameter?.RefKind == RefKind.Ref
                     && OperationHelpers.Unwrap(invocation.Arguments[0].Value) is IInstanceReferenceOperation)
@@ -256,7 +256,7 @@ internal static class ReceiverContractRules
         return false;
     }
 
-    /// <summary>PAT028: a <c>[Consuming]</c> call, or a clearing <c>x.Move()</c>, whose receiver is borrowed.</summary>
+    /// <summary>PAT028: a <c>[Consuming]</c> call, or a clearing <c>x.Give()</c>, whose receiver is borrowed.</summary>
     public static void AnalyzeInvocation(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
     {
         var invocation = (IInvocationOperation)context.Operation;
@@ -266,7 +266,7 @@ internal static class ReceiverContractRules
         }
 
         var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
-        if (ownership.MovesReceiver)
+        if (ownership.GivesReceiver)
         {
             var moveReason = DescribeMoveSource(OperationHelpers.Unwrap(invocation.Instance));
             if (moveReason is not null)
@@ -333,10 +333,10 @@ internal static class ReceiverContractRules
                 return through is null ? null : ChainBorrow(through, local.Name);
 
             case IFieldReferenceOperation { Field: var field }:
-                return $"field '{field.Name}' still belongs to its object; move it out first with Own.Take(ref {field.Name})";
+                return $"field '{field.Name}' still belongs to its object; take it out first with Own.Take(ref {field.Name})";
 
             case IPropertyReferenceOperation { Property: var property }:
-                return $"property '{property.Name}' still belongs to its object; move the value out of it first";
+                return $"property '{property.Name}' still belongs to its object; take the value out of it first";
 
             case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
                 if (through is not null)
@@ -349,12 +349,12 @@ internal static class ReceiverContractRules
                     : $"'this' is only borrowed in '{containing.Name}'; mark '{containing.Name}' [Consuming] to take ownership of its receiver";
 
             default:
-                return null; // a temporary: new, a call's result, Own.Move/Take
+                return null; // a temporary: new, a call's result, Own.Give/Take
         }
     }
 
     /// <summary>
-    /// Why <c>x.Move()</c> can't move out of <paramref name="receiver"/>: it is only borrowed, or the call would run on a
+    /// Why <c>x.Give()</c> can't move out of <paramref name="receiver"/>: it is only borrowed, or the call would run on a
     /// defensive copy and leave the original holding the value. Null when the move is sound: an owned local or
     /// parameter, a <c>ref</c> parameter, a mutable field (like <c>Own.Take(ref _field)</c>), or a temporary.
     /// </summary>
@@ -370,7 +370,7 @@ internal static class ReceiverContractRules
 
                 if (parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter)
                 {
-                    return $"'{parameter.Name}' is a '{RefKindName(parameter.RefKind)}' parameter: the move would empty a copy and leave the caller's value in place";
+                    return $"'{parameter.Name}' is a '{RefKindName(parameter.RefKind)}' parameter: giving it away would empty a copy and leave the caller's value in place";
                 }
 
                 if (parameter.RefKind is RefKind.Ref or RefKind.Out)
@@ -384,14 +384,14 @@ internal static class ReceiverContractRules
 
             case IFieldReferenceOperation { Field: var field }:
                 return field.IsReadOnly
-                    ? $"field '{field.Name}' is readonly: the move would empty a copy and leave the field holding the value"
+                    ? $"field '{field.Name}' is readonly: giving it away would empty a copy and leave the field holding the value"
                     : null;
 
             case IPropertyReferenceOperation { Property: var property }:
                 // A 'ref' return (RentedArray<T>'s indexer) is the storage itself; a value or 'ref readonly' return is a copy.
                 return property.ReturnsByRef
                     ? null
-                    : $"{(property.IsIndexer ? "the indexer" : $"property '{property.Name}'")} returns a copy: the move would empty the copy and leave the stored value in place";
+                    : $"{(property.IsIndexer ? "the indexer" : $"property '{property.Name}'")} returns a copy: giving it away would empty the copy and leave the stored value in place";
 
             default:
                 return null; // a local, 'this', a temporary, a 'ref' return
@@ -399,7 +399,7 @@ internal static class ReceiverContractRules
     }
 
     private static string ChainBorrow(string method, string root)
-        => $"'{method}' returns its receiver ([return: This]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Move({root})";
+        => $"'{method}' returns its receiver ([return: This]), so its result is a borrow of '{root}'; consume '{root}' itself, or start the chain from Own.Give({root})";
 
     private static string RefKindName(RefKind kind)
         => kind switch

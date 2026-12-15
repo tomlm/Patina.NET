@@ -52,7 +52,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT029_ReturnsThisViolated,
         Descriptors.PAT030_ReturnsThisNotSatisfied,
         Descriptors.PAT031_ConsumingAndReturnsThis,
-        Descriptors.PAT041_InvalidMovedMethod,
+        Descriptors.PAT041_InvalidGivenMethod,
         Descriptors.PAT042_UndeclaredOwnership,
         Descriptors.PAT043_InvalidNativeObject,
         Descriptors.PAT044_NativeObjectHasManagedField,

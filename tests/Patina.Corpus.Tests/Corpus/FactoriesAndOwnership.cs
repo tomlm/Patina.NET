@@ -29,7 +29,7 @@ internal static class Sessions
         var stream = File.OpenRead(path);
         try
         {
-            return new Session(Own.Move(stream));
+            return new Session(Own.Give(stream));
         }
         catch
         {

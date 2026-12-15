@@ -12,7 +12,7 @@ public class PAT002_UseAfterMoveOrReleaseTests
         class C {
             void M(string p) {
                 var s = File.OpenRead(p);
-                Sink(Own.Move(s));
+                Sink(Own.Give(s));
                 {|PAT002:s|}.ReadByte();
             }
             void Sink([Owns] Stream s) => s.Dispose();
@@ -24,7 +24,7 @@ public class PAT002_UseAfterMoveOrReleaseTests
         void M(string path)
         {
             var s = File.OpenRead(path);
-            using var r = new StreamReader(Own.Move(s));
+            using var r = new StreamReader(Own.Give(s));
             {|PAT002:s|}.ReadByte();
         }
         """));
@@ -110,8 +110,8 @@ public class PAT002_UseAfterMoveOrReleaseTests
         void M(string p)
         {
             var s = File.OpenRead(p);
-            Sink(Own.Move(s));
-            Sink(Own.Move({|PAT002:s|}));
+            Sink(Own.Give(s));
+            Sink(Own.Give({|PAT002:s|}));
         }
         """));
 
@@ -132,7 +132,7 @@ public class PAT002_UseAfterMoveOrReleaseTests
         void M(string p)
         {
             Stream? s = File.OpenRead(p);
-            Sink(Own.Move(s));
+            Sink(Own.Give(s));
             if (s != null && s is not null)
             {
                 s = null;
@@ -159,7 +159,7 @@ public class PAT003_PossibleUseAfterTests
         void M(string p, bool c)
         {
             var {|PAT001:s|} = File.OpenRead(p);
-            if (c) Sink(Own.Move(s));
+            if (c) Sink(Own.Give(s));
             {|PAT003:s|}.ReadByte();
         }
         """));
@@ -276,7 +276,7 @@ public class PAT004_DoubleReleaseTests
         void M(string p)
         {
             var s = File.OpenRead(p);
-            Sink(Own.Move(s));
+            Sink(Own.Give(s));
             {|PAT002:s|}.Dispose();
         }
         """));

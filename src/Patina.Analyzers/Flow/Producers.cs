@@ -12,7 +12,7 @@ internal static class Producers
 {
     /// <summary>
     /// <c>new</c> of a tracked type, a collection expression of a tracked type, an owned-returning call, an awaited owned-returning async call,
-    /// <c>Own.Move</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[return: This]</c> call on any of these.
+    /// <c>Own.Give</c> of a producer, <c>Own.Take</c> of owned storage, or a <c>[return: This]</c> call on any of these.
     /// </summary>
     /// <param name="captures">Resolves flow captures when classifying control-flow-graph operations.</param>
     public static ReturnOwnership Classify(OwnershipModel model, DisposableTracking tracking, IOperation? operation, Func<CaptureId, ReturnOwnership>? captures = null)
@@ -43,9 +43,9 @@ internal static class Producers
             case IInvocationOperation invocation:
                 switch (OwnershipModel.GetOwnHelper(invocation.TargetMethod))
                 {
-                    case OwnHelper.Move:
-                        // Own.Move(File.OpenRead(p)) is as owned as its argument; Own.Move(local) is decided by flow.
-                        // Own.Move(ref _field) clears owned storage, as Own.Take does.
+                    case OwnHelper.Give:
+                        // Own.Give(File.OpenRead(p)) is as owned as its argument; Own.Give(local) is decided by flow.
+                        // Own.Give(ref _field) clears owned storage, as Own.Take does.
                         if (invocation.Arguments.Length != 1)
                         {
                             return ReturnOwnership.Borrowed;
@@ -71,9 +71,9 @@ internal static class Producers
                             return invocation.Instance is { } receiver ? Classify(model, tracking, receiver, captures) : ReturnOwnership.Borrowed;
                         }
 
-                        if (ownership.MovesReceiver && invocation.Instance is { } moved)
+                        if (ownership.GivesReceiver && invocation.Instance is { } moved)
                         {
-                            // x.Move() ([return: Moved]): like Own.Move(ref x). Moving out of owned storage (_field.Move())
+                            // x.Give() ([return: Given]): like Own.Give(ref x). Moving out of owned storage (_field.Give())
                             // yields an owned value; a local or parameter is decided by the flow, a temporary by itself.
                             return IsOwnedStorage(model, tracking, moved) ? ReturnOwnership.Owned : Classify(model, tracking, moved, captures);
                         }
@@ -129,7 +129,7 @@ internal static class Producers
 
     /// <summary>
     /// Whether a wrapper's constructor takes ownership of something: an argument to an owning parameter (with a
-    /// constant <c>leaveOpen</c> that does not keep it open) that is a fresh owned value, <c>Own.Move</c> of one, a
+    /// constant <c>leaveOpen</c> that does not keep it open) that is a fresh owned value, <c>Own.Give</c> of one, a
     /// plain local, or an <c>[Owns]</c> parameter. A <c>using</c> local, a borrowed parameter, a field, or a
     /// property stays with its owner.
     /// </summary>
@@ -166,11 +166,11 @@ internal static class Producers
                 return !OwnershipSyntax.IsUsingLocal(local.Local);
             case IParameterReferenceOperation parameterReference:
                 return OwnershipModel.IsOwnsParameter(parameterReference.Parameter);
-            case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Move:
+            case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Give:
                 return IsOwnedArgument(model, tracking, move.Arguments[0].Value, captures);
             case IInvocationOperation { Instance: ILocalReferenceOperation } receiverMove
-                when model.GetMethodOwnership(receiverMove.TargetMethod, tracking).MovesReceiver:
-                return true; // x.Move(): moved out even of a 'using' local, which is left empty
+                when model.GetMethodOwnership(receiverMove.TargetMethod, tracking).GivesReceiver:
+                return true; // x.Give(): moved out even of a 'using' local, which is left empty
             case IFlowCaptureReferenceOperation:
                 return true; // a ternary or coalesce: assume owned, as before
             case var other:

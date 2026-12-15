@@ -67,7 +67,7 @@ public class ContractFixTests
                 using var lease = new Lease();
                 if (urgent)
                 {
-                    Keeper.Keep(Own.Move({|PAT009:lease|}));
+                    Keeper.Keep(Own.Give({|PAT009:lease|}));
                 }
             }
         }
@@ -77,8 +77,8 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Moved]
-            public Lease Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -99,7 +99,7 @@ public class ContractFixTests
                 using var lease = new Lease();
                 if (urgent)
                 {
-                    Keeper.Keep(lease.Move());
+                    Keeper.Keep(lease.Give());
                 }
             }
         }
@@ -109,8 +109,8 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Moved]
-            public Lease Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -120,7 +120,7 @@ public class ContractFixTests
             public static void Keep([Owns] Lease lease) => lease.Dispose();
         }
         """,
-        EquivalenceKeys.UseMove);
+        EquivalenceKeys.UseGive);
 
     [Fact]
     public Task Struct_Returned_From_A_Using_Uses_Its_Move() => VerifyFix<UsingMoveFixer>.RunAsync(
@@ -142,8 +142,8 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Moved]
-            public Lease Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -162,7 +162,7 @@ public class ContractFixTests
             Lease Open()
             {
                 using var lease = new Lease();
-                return lease.Move();
+                return lease.Give();
             }
         }
 
@@ -171,8 +171,8 @@ public class ContractFixTests
         {
             private object? _value;
 
-            [return: Moved]
-            public Lease Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public Lease Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -182,7 +182,7 @@ public class ContractFixTests
             public static void Keep([Owns] Lease lease) => lease.Dispose();
         }
         """,
-        EquivalenceKeys.UseMove);
+        EquivalenceKeys.UseGive);
 
     [Fact]
     public Task Rental_Goes_Back_To_Its_Own_Pool() => VerifyFix<WrongPoolFixer>.RunAsync(
@@ -324,7 +324,7 @@ public class ContractFixTests
         {
             public virtual int M([Owns] Stream borrowed)
             {
-                using var s = Own.Move(borrowed);
+                using var s = Own.Give(borrowed);
                 return s.ReadByte();
             }
         }

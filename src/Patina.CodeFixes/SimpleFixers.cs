@@ -266,9 +266,9 @@ public sealed class AliasFixer : PatinaFixer
         }
 
         var fix = new PatinaFix(
-            $"Write Own.Move({value})",
-            EquivalenceKeys.InsertMove,
-            c => FixHelpers.ReplaceAsync(document, value, FixHelpers.OwnCall("Move", value.WithoutTrivia()).WithTriviaFrom(value), c, "Patina"));
+            $"Write Own.Give({value})",
+            EquivalenceKeys.InsertGive,
+            c => FixHelpers.ReplaceAsync(document, value, FixHelpers.OwnCall("Give", value.WithoutTrivia()).WithTriviaFrom(value), c, "Patina"));
         return Task.FromResult(ImmutableArray.Create(fix));
     }
 }
@@ -350,7 +350,7 @@ public sealed class ClaimFixer : PatinaFixer
                     EquivalenceKeys.TakeField,
                     c => FixHelpers.ReplaceAsync(document, claim, TakeCall(claim, claimed).WithTriviaFrom(claim), c)));
 
-            // Own.Claim(p) on a borrowed parameter -> [Owns] p, and Own.Move(p) where it was claimed.
+            // Own.Claim(p) on a borrowed parameter -> [Owns] p, and Own.Give(p) where it was claimed.
             case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol { MethodKind: not MethodKind.AnonymousFunction } } parameter
                 when !OwnershipModel.IsOwnsParameter(parameter)
                      && parameter.DeclaringSyntaxReferences.Length == 1
@@ -359,7 +359,7 @@ public sealed class ClaimFixer : PatinaFixer
                      && declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } member
                      && member.Span.Contains(claim.Span):
                 return ImmutableArray.Create(new PatinaFix(
-                    $"Mark '{parameter.Name}' [Owns] and move it instead of claiming it",
+                    $"Mark '{parameter.Name}' [Owns] and give it instead of claiming it",
                     EquivalenceKeys.OwnsParameterInsteadOfClaim,
                     c =>
                     {
@@ -367,7 +367,7 @@ public sealed class ClaimFixer : PatinaFixer
                             new SyntaxNode[] { declaration, claim },
                             (original, rewritten) => original == declaration
                                 ? FixHelpers.AddAttributeFirst((ParameterSyntax)rewritten, FixHelpers.OwnsAttribute())
-                                : Renamed((InvocationExpressionSyntax)rewritten, "Move"));
+                                : Renamed((InvocationExpressionSyntax)rewritten, "Give"));
                         return FixHelpers.ReplaceAsync(document, member, updated, c, "Patina");
                     }));
 

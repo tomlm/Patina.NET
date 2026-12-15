@@ -47,7 +47,7 @@ internal sealed class SegmentReader
                 return total;
             }
 
-            Append(new Segment(Patina.Own.Move(owner)));
+            Append(new Segment(Patina.Own.Give(owner)));
             total += read;
         }
     }

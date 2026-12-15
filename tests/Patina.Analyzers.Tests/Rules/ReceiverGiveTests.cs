@@ -7,11 +7,11 @@ using static Patina.Analyzers.Tests.Infrastructure.Verify;
 namespace Patina.Analyzers.Tests.Rules;
 
 /// <summary>
-/// The clearing move written as a struct method, <c>x.Move()</c> (<c>[return: Moved]</c>): it moves <c>x</c> exactly as
-/// <c>Own.Move(ref x)</c> does, and, unlike it, works on a <c>using</c> variable, whose <c>Dispose</c> then has nothing
+/// The clearing move written as a struct method, <c>x.Give()</c> (<c>[return: Given]</c>): it moves <c>x</c> exactly as
+/// <c>Own.Give(ref x)</c> does, and, unlike it, works on a <c>using</c> variable, whose <c>Dispose</c> then has nothing
 /// left to release.
 /// </summary>
-public class ReceiverMoveTests
+public class ReceiverGiveTests
 {
     [Fact]
     public Task Move_Out_Of_A_Using_Variable_Is_Quiet() => VerifyAnalyzerAsync(Allocators.Members("""
@@ -20,21 +20,21 @@ public class ReceiverMoveTests
             using var lease = pool.New();
             if (urgent)
             {
-                Keeper.Keep(lease.Move());   // moved; the using disposes an empty lease
+                Keeper.Keep(lease.Give());   // moved; the using disposes an empty lease
             }
         }
 
         void Always(Pool<int> pool)
         {
             using var lease = pool.New();
-            Keeper.Keep(lease.Move());
+            Keeper.Keep(lease.Give());
         }
 
         Lease<int> Returned(Pool<int> pool)
         {
             using var lease = pool.New();
             lease.Touch();
-            return lease.Move();
+            return lease.Give();
         }
 
         void InALoop(Pool<int> pool, int n)
@@ -44,7 +44,7 @@ public class ReceiverMoveTests
                 using var lease = pool.New();
                 if (i % 2 == 0)
                 {
-                    Keeper.Keep(lease.Move());
+                    Keeper.Keep(lease.Give());
                     continue;
                 }
 
@@ -58,7 +58,7 @@ public class ReceiverMoveTests
         void M(Pool<int> pool)
         {
             using var lease = pool.New();
-            Keeper.Keep(Own.Move({|PAT009:lease|}));
+            Keeper.Keep(Own.Give({|PAT009:lease|}));
         }
         """));
 
@@ -67,22 +67,22 @@ public class ReceiverMoveTests
         void Local(Pool<int> pool)
         {
             var lease = pool.New();
-            Keeper.Keep(lease.Move());
+            Keeper.Keep(lease.Give());
             {|PAT002:lease|}.Touch();
         }
 
         void Using(Pool<int> pool)
         {
             using var lease = pool.New();
-            Keeper.Keep(lease.Move());
+            Keeper.Keep(lease.Give());
             {|PAT002:lease|}.Touch();
         }
 
         void Twice(Pool<int> pool)
         {
             using var lease = pool.New();
-            Keeper.Keep(lease.Move());
-            Keeper.Keep({|PAT002:lease|}.Move());
+            Keeper.Keep(lease.Give());
+            Keeper.Keep({|PAT002:lease|}.Give());
         }
         """));
 
@@ -93,7 +93,7 @@ public class ReceiverMoveTests
             using var lease = pool.New();
             if (urgent)
             {
-                Keeper.Keep(lease.Move());
+                Keeper.Keep(lease.Give());
             }
 
             {|PAT003:lease|}.Touch();
@@ -105,13 +105,13 @@ public class ReceiverMoveTests
         void Leaked(Pool<int> pool)
         {
             using var lease = pool.New();
-            var {|PAT001:moved|} = lease.Move();
+            var {|PAT001:moved|} = lease.Give();
         }
 
         void Released(Pool<int> pool)
         {
             using var lease = pool.New();
-            var moved = lease.Move();
+            var moved = lease.Give();
             moved.Touch();
             moved.Dispose();
         }
@@ -119,7 +119,7 @@ public class ReceiverMoveTests
         void Dropped(Pool<int> pool)
         {
             using var lease = pool.New();
-            {|PAT008:lease.Move()|};
+            {|PAT008:lease.Give()|};
         }
         """));
 
@@ -130,22 +130,22 @@ public class ReceiverMoveTests
             var lease = pool.New();
             if (urgent)
             {
-                Keeper.Keep(lease.Move());
+                Keeper.Keep(lease.Give());
             }
 
-            lease.Dispose();                 // empty on the moved path: quiet, as after Own.Move(ref lease)
+            lease.Dispose();                 // empty on the moved path: quiet, as after Own.Give(ref lease)
         }
         """));
 
     [Fact]
     public Task Moving_Out_Of_A_Borrow_Or_A_Copy_Is_PAT028() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Borrowed(Lease<int> lease) => Keeper.Keep({|PAT028:lease|}.Move());
+        void Borrowed(Lease<int> lease) => Keeper.Keep({|PAT028:lease|}.Give());
 
-        void In(in Lease<int> lease) => Keeper.Keep({|PAT028:lease|}.Move());
+        void In(in Lease<int> lease) => Keeper.Keep({|PAT028:lease|}.Give());
 
-        void Ref(ref Lease<int> lease) => Keeper.Keep(lease.Move());
+        void Ref(ref Lease<int> lease) => Keeper.Keep(lease.Give());
 
-        void Owned([Owns] Lease<int> lease) => Keeper.Keep(lease.Move());
+        void Owned([Owns] Lease<int> lease) => Keeper.Keep(lease.Give());
         """ + """
 
         sealed class Holder : IDisposable
@@ -155,13 +155,13 @@ public class ReceiverMoveTests
 
             public Lease<int> Prop => default;
 
-            public Lease<int> TakeIt() => _lease.Move();
+            public Lease<int> TakeIt() => _lease.Give();
 
-            public Lease<int> TakeElement(Lease<int>[] leases) => leases[0].Move();
+            public Lease<int> TakeElement(Lease<int>[] leases) => leases[0].Give();
 
-            public Lease<int> TakeFrozen() => {|PAT028:_frozen|}.Move();
+            public Lease<int> TakeFrozen() => {|PAT028:_frozen|}.Give();
 
-            public Lease<int> TakeProp() => {|PAT028:Prop|}.Move();
+            public Lease<int> TakeProp() => {|PAT028:Prop|}.Give();
 
             public void Dispose()
             {
@@ -179,8 +179,8 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
-            public A Move() { var moved = this; this = default; return moved; }
+            [return: Given]
+            public A Give() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
         }
@@ -190,8 +190,8 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
-            public B Move() => Own.Take(ref this);
+            [return: Given]
+            public B Give() => Own.Take(ref this);
 
             public void Dispose() => _value = null;
         }
@@ -201,8 +201,8 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
-            public Guarded Move()
+            [return: Given]
+            public Guarded Give()
             {
                 if (_value is null)
                 {
@@ -226,7 +226,7 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
+            [return: Given]
             public NotCleared {|#0:Move|}() => this;
 
             public void Dispose() => _value = null;
@@ -237,7 +237,7 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
+            [return: Given]
             public SomePaths {|#1:Move|}(bool clear)
             {
                 var moved = this;
@@ -257,7 +257,7 @@ public class ReceiverMoveTests
         {
             private object? _value;
 
-            [return: Moved]
+            [return: Given]
             public object {|#2:Move|}() { var moved = this; this = default; return moved; }
 
             public void Dispose() => _value = null;
@@ -265,14 +265,14 @@ public class ReceiverMoveTests
 
         public struct Untracked
         {
-            [return: Moved]
+            [return: Given]
             public Untracked {|#3:Move|}() { var moved = this; this = default; return moved; }
         }
 
         [Owned]
         public sealed class Klass : IDisposable
         {
-            [return: Moved]
+            [return: Given]
             public Klass {|#4:Move|}() => this;
 
             public void Dispose() { }
@@ -280,7 +280,7 @@ public class ReceiverMoveTests
         """,
         new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(0).WithArguments("Move", "does not assign 'this = default' on every path, so the caller's variable may keep the value it handed out"),
         new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(1).WithArguments("Move", "does not assign 'this = default' on every path, so the caller's variable may keep the value it handed out"),
-        new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(2).WithArguments("Move", "returns 'object'; it must return 'WrongType', the value it moves out"),
+        new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(2).WithArguments("Move", "returns 'object'; it must return 'WrongType', the value it gives away"),
         new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(3).WithArguments("Move", "belongs to 'Untracked', which Patina doesn't track; mark it [Owned]"),
-        new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(4).WithArguments("Move", "belongs to 'Klass', which is not a struct: a class method can't empty the caller's variable; use Own.Move(ref x)"));
+        new DiagnosticResult("PAT041", DiagnosticSeverity.Error).WithLocation(4).WithArguments("Move", "belongs to 'Klass', which is not a struct: a class method can't empty the caller's variable; use Own.Give(ref x)"));
 }

@@ -70,7 +70,7 @@ public class PAT011_PoolTests
         void Moved()
         {
             var rented = _private.Rent(16);
-            var moved = Own.Move(rented);
+            var moved = Own.Give(rented);
             ArrayPool<byte>.Shared.Return({|PAT011:moved|});
         }
 

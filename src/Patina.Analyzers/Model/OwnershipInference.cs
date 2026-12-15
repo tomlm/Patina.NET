@@ -94,7 +94,7 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
 /// </summary>
 /// <remarks>
 /// <para>Per parameter: <c>[Owns]</c> when the body releases it (<c>Dispose</c>, a <c>[Releases]</c>, <c>[Consuming]</c>
-/// or <c>[return: Moved]</c> method, a <c>using</c> alias), stores it in an <c>[Owns]</c> member, or passes it to an
+/// or <c>[return: Given]</c> method, a <c>using</c> alias), stores it in an <c>[Owns]</c> member, or passes it to an
 /// owning parameter. For an arena-object or delegate parameter, <c>[Borrowed]</c> when it is only used, or
 /// <c>[StoredIn]</c> when it is kept in the receiver or in an object of another parameter's region. Per method:
 /// <c>[return: Owned]</c> (or a borrow) when every return agrees, <c>[return: RegionOf]</c>, and <c>[return: This]</c>.</para>
@@ -505,7 +505,7 @@ internal sealed class OwnershipInference
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Borrowed)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.ReturnsThis)
-               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Moved);
+               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Given);
     }
 
     private static bool ReturnsThisInferable(IMethodSymbol method)
@@ -514,7 +514,7 @@ internal sealed class OwnershipInference
            && method.ContainingType is { TypeKind: TypeKind.Class } type
            && IsReceiverType(type, method.ReturnType)
            && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis)
-           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved)
+           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Given)
            && !OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.Consuming);
 
     private static bool RegionOfInferable(IMethodSymbol method)
@@ -572,14 +572,14 @@ internal sealed class OwnershipInference
             {
                 case IInvocationOperation invocation when invocation.Instance == child:
                     var receiverOwnership = _model.GetMethodOwnership(invocation.TargetMethod, _tracking);
-                    return receiverOwnership.ReleasesReceiver || receiverOwnership.Consuming || receiverOwnership.MovesReceiver;
+                    return receiverOwnership.ReleasesReceiver || receiverOwnership.Consuming || receiverOwnership.GivesReceiver;
 
                 case IArgumentOperation { Parameter: { } callee } argument:
                     if (argument.Parent is IInvocationOperation helper)
                     {
                         switch (OwnershipModel.GetOwnHelper(helper.TargetMethod))
                         {
-                            case OwnHelper.Move or OwnHelper.Take or OwnHelper.Claim:
+                            case OwnHelper.Give or OwnHelper.Take or OwnHelper.Claim:
                                 value = helper;
                                 continue;
                             case OwnHelper.Escape:
@@ -1166,7 +1166,7 @@ internal sealed class OwnershipInference
 
                 result.Add(operation);
 
-                // var a = p; a = p; (also through Own.Move/Own.Take): 'a' is the same value.
+                // var a = p; a = p; (also through Own.Give/Own.Take): 'a' is the same value.
                 var aliasTarget = AliasOf(operation);
                 if (aliasTarget is not null && aliases.Add(aliasTarget))
                 {
@@ -1185,7 +1185,7 @@ internal sealed class OwnershipInference
         {
             switch (OperationHelpers.GetConsumer(value, out var child))
             {
-                case IArgumentOperation { Parent: IInvocationOperation helper } when OwnershipModel.GetOwnHelper(helper.TargetMethod) is OwnHelper.Move or OwnHelper.Take:
+                case IArgumentOperation { Parent: IInvocationOperation helper } when OwnershipModel.GetOwnHelper(helper.TargetMethod) is OwnHelper.Give or OwnHelper.Take:
                     value = helper;
                     continue;
                 case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:

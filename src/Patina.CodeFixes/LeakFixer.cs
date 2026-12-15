@@ -46,7 +46,7 @@ public sealed class LeakFixer : PatinaFixer
         var compilation = semanticModel.Compilation;
         var disposable = FixHelpers.IsDisposable(local.Type, compilation);
         var asyncOnly = !disposable && FixHelpers.IsAsyncDisposable(local.Type, compilation) && FixHelpers.IsInAsyncFunction(statement);
-        var moved = diagnostic.Properties.ContainsKey(Descriptors.MovedProperty);
+        var moved = diagnostic.Properties.ContainsKey(Descriptors.GivenProperty);
         var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
 
         if (!moved && (disposable || asyncOnly) && statement.Parent is BlockSyntax or GlobalStatementSyntax && !IsWritten(statement, local, semanticModel, cancellationToken))
@@ -223,7 +223,7 @@ public sealed class LeakFixer : PatinaFixer
                 {
                     return own switch
                     {
-                        OwnHelper.Move => Use.MoveCall,
+                        OwnHelper.Give => Use.MoveCall,
                         OwnHelper.Escape or OwnHelper.Forget or OwnHelper.Claim => Use.Transfer,
                         _ => Use.Unsupported,
                     };
@@ -274,8 +274,8 @@ public sealed class LeakFixer : PatinaFixer
 
 /// <summary>
 /// PAT009: a <c>using</c> local is moved out (returned, handed to an owner), so the <c>using</c> would dispose a
-/// value someone else now owns. For a struct with a clearing <c>Move()</c> (<c>[return: Moved]</c>), the hand-off
-/// becomes <c>x.Move()</c>, which empties the variable so the <c>using</c> releases nothing; that fix comes first.
+/// value someone else now owns. For a struct with a clearing <c>Move()</c> (<c>[return: Given]</c>), the hand-off
+/// becomes <c>x.Give()</c>, which empties the variable so the <c>using</c> releases nothing; that fix comes first.
 /// Otherwise, drop the <c>using</c> and release it in a <c>finally</c> instead, where every hand-off becomes
 /// <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
 /// </summary>
@@ -291,9 +291,9 @@ public sealed class UsingMoveFixer : PatinaFixer
             && node is ExpressionSyntax movedReference
             && FindClearingMove(structLocal.Type) is { } move)
         {
-            // 'Own.Move(x)' or plain 'x' becomes 'x.Move()'.
+            // 'Own.Give(x)' or plain 'x' becomes 'x.Give()'.
             var target = movedReference.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: InvocationExpressionSyntax helper } }
-                         && semanticModel.GetSymbolInfo(helper, cancellationToken).Symbol is IMethodSymbol { Name: "Move", ContainingType: { Name: "Own", ContainingNamespace.Name: "Patina" } }
+                         && semanticModel.GetSymbolInfo(helper, cancellationToken).Symbol is IMethodSymbol { Name: "Give", ContainingType: { Name: "Own", ContainingNamespace.Name: "Patina" } }
                 ? (ExpressionSyntax)helper
                 : movedReference;
             var call = SyntaxFactory.InvocationExpression(
@@ -304,7 +304,7 @@ public sealed class UsingMoveFixer : PatinaFixer
                 .WithTriviaFrom(target);
             return ImmutableArray.Create(new PatinaFix(
                 $"Use '{structLocal.Name}.{move.Name}()'",
-                EquivalenceKeys.UseMove,
+                EquivalenceKeys.UseGive,
                 c => FixHelpers.ReplaceAsync(document, target, call, c)));
         }
 
@@ -342,13 +342,13 @@ public sealed class UsingMoveFixer : PatinaFixer
             c => FixHelpers.ReplaceAsync(document, block, wrapped, c, "Patina")));
     }
 
-    /// <summary>The struct's parameterless <c>[return: Moved]</c> method, if it has one.</summary>
+    /// <summary>The struct's parameterless <c>[return: Given]</c> method, if it has one.</summary>
     private static IMethodSymbol? FindClearingMove(ITypeSymbol type)
     {
         foreach (var member in type.GetMembers())
         {
             if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0, MethodKind: MethodKind.Ordinary } method
-                && method.GetReturnTypeAttributes().Any(a => a.AttributeClass is { Name: "MovedAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } }))
+                && method.GetReturnTypeAttributes().Any(a => a.AttributeClass is { Name: "GivenAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } }))
             {
                 return method;
             }

@@ -13,11 +13,11 @@ internal enum FlowEventKind : byte
     /// <summary>The variable was released (disposed, returned, freed).</summary>
     Release,
 
-    /// <summary>The variable was explicitly moved: <c>Own.Move</c>, <c>return</c>, an <c>[Owns]</c> member.</summary>
-    Move,
+    /// <summary>The variable was explicitly moved: <c>Own.Give</c>, <c>return</c>, an <c>[Owns]</c> member.</summary>
+    Give,
 
-    /// <summary>The variable was moved by aliasing it (<c>var b = a;</c>) without <c>Own.Move</c>.</summary>
-    ImplicitMove,
+    /// <summary>The variable was moved by aliasing it (<c>var b = a;</c>) without <c>Own.Give</c>.</summary>
+    ImplicitGive,
 
     /// <summary>The variable was moved out of a <c>using</c> scope that will still dispose it.</summary>
     MoveOutOfUsing,

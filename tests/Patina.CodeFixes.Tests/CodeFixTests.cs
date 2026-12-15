@@ -68,7 +68,7 @@ public class LeakFixerTests
             void M(string path, bool c)
             {
                 var {|PAT001:s|} = File.OpenRead(path);
-                if (c) Sink(Own.Move(s));
+                if (c) Sink(Own.Give(s));
             }
         """ + Footer,
         EquivalenceKeys.AddUsing);
@@ -81,7 +81,7 @@ public class LeakFixerTests
                 var {|PAT001:s|} = File.OpenRead(path);
                 if (c)
                 {
-                    Sink(Own.Move(s));
+                    Sink(Own.Give(s));
                     return 0;
                 }
 
@@ -778,9 +778,9 @@ public class AliasFixerTests
             void M(string path)
             {
                 var a = File.OpenRead(path);
-                using var b = Own.Move(a);
+                using var b = Own.Give(a);
             }
         }
         """,
-        EquivalenceKeys.InsertMove);
+        EquivalenceKeys.InsertGive);
 }
