@@ -27,7 +27,7 @@ public class GiveTests
     }
 
     [Fact]
-    public void Pools_And_Arenas_Move()
+    public void Pools_And_Arenas_Are_Given()
     {
         using var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
         using var movedPool = Own.Give(pool);

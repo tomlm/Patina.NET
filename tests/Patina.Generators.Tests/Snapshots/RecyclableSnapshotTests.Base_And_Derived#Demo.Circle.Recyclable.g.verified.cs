@@ -79,7 +79,7 @@ namespace Demo
         /// <summary>A recycled <see cref="global::Demo.Circle"/> from <paramref name="arena"/>, built by its constructor. It lives as long as the arena's region.</summary>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        public static global::Demo.Circle Construct<[global::Patina.MoveSafe] TArena>(ref TArena arena, double radius)
+        public static global::Demo.Circle Construct<[global::Patina.NoCopy] TArena>(ref TArena arena, double radius)
             where TArena : struct, global::Patina.Runtime.IArena
         {
             var self = global::Demo.Circle.__PatinaRecycling_Circle.Take(ref arena);
@@ -109,7 +109,7 @@ namespace Demo
         /// <typeparam name="TSelf"><see cref="global::Demo.Circle"/> itself.</typeparam>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        public static TSelf New<[global::Patina.MoveSafe] TSelf>(this in global::Patina.Runtime.Arena arena, double radius)
+        public static TSelf New<[global::Patina.NoCopy] TSelf>(this in global::Patina.Runtime.Arena arena, double radius)
             where TSelf : class, global::Patina.Runtime.IRecyclable<TSelf>, global::Patina.Runtime.IRecyclable<global::Demo.Circle>
         {
             if (typeof(TSelf) != typeof(global::Demo.Circle))

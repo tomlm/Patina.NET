@@ -55,7 +55,7 @@ public class ClearingGiveTests
 
             void StructUse()
             {
-                var lease = new Lease<int>();
+                var lease = new Handle<int>();
                 Keeper.Keep(Own.Give(lease));
                 {|PAT002:lease|}.Touch();
             }
@@ -82,9 +82,9 @@ public class ClearingGiveTests
 
         void Struct()
         {
-            var lease = new Lease<int>();
+            var lease = new Handle<int>();
             Keeper.Keep(Own.Give(lease));
-            lease = new Lease<int>();
+            lease = new Handle<int>();
             lease.Touch();
             lease.Dispose();
         }
@@ -107,7 +107,7 @@ public class ClearingGiveTests
 
         void Struct()
         {
-            var lease = new Lease<int>();
+            var lease = new Handle<int>();
             try
             {
                 Keeper.Keep(Own.Give(lease));
@@ -118,7 +118,7 @@ public class ClearingGiveTests
             }
         }
 
-        void ParameterMoved([Owns] Stream s)
+        void ParameterGiven([Owns] Stream s)
         {
             try
             {
@@ -155,7 +155,7 @@ public class ClearingGiveTests
 
         void Struct()
         {
-            var lease = new Lease<int>();
+            var lease = new Handle<int>();
             try
             {
                 lease.Touch();
@@ -187,7 +187,7 @@ public class ClearingGiveTests
 
         void Struct(bool flag)
         {
-            var lease = new Lease<int>();
+            var lease = new Handle<int>();
             try
             {
                 if (flag)

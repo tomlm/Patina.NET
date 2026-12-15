@@ -71,7 +71,7 @@ internal static class ClaimRules
         }
     }
 
-    /// <summary>Claiming a local or an [Owns] parameter is a plain move of a value you own, not an assertion.</summary>
+    /// <summary>Claiming a local or an [Owns] parameter is a plain give of a value you own, not an assertion.</summary>
     private static bool IsAlreadyOwned(IOperation? claimed)
         => claimed is ILocalReferenceOperation
            || (claimed is IParameterReferenceOperation parameter && OwnershipModel.IsOwnsParameter(parameter.Parameter));

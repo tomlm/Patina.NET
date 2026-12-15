@@ -4,7 +4,7 @@ namespace Patina.Analyzers.Flow;
 
 /// <summary>
 /// Per-variable ownership state. States combine as flags at control-flow joins, so a value can be
-/// "maybe moved" (<c>Live | Moved</c>) or "maybe released" (<c>Live | Released</c>).
+/// "maybe given away" (<c>Live | Given</c>) or "maybe released" (<c>Live | Released</c>).
 /// </summary>
 [Flags]
 internal enum OwnState : ushort
@@ -51,8 +51,8 @@ internal enum OwnState : ushort
     AllocationEscaped = 512,
 
     /// <summary>
-    /// Moved out with the clearing <c>Own.Give(ref x)</c>: ownership left and the variable was reset to its default. Any
-    /// use is an error, as after <see cref="Given"/>, except a drop of what is left: <c>x?.Dispose()</c>, or
+    /// Given away with <c>Own.Give(x)</c>: ownership left and the variable was reset to its default. Any
+    /// use is an error, as after an implicit give (<see cref="Given"/>), except a drop of what is left: <c>x?.Dispose()</c>, or
     /// <c>x.Dispose()</c> on a struct, does nothing at run time, so it is not reported and discharges any path where
     /// the variable is still Live.
     /// </summary>

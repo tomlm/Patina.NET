@@ -45,10 +45,10 @@ namespace Patina.Runtime;
 /// </para>
 /// </remarks>
 /// <typeparam name="T">
-/// The element type. <see cref="MoveSafeAttribute"/>: the array only moves its elements, so it may hold owned ones.
+/// The element type. <see cref="NoCopyAttribute"/>: the array never copies its elements, so it may hold owned ones.
 /// </typeparam>
 [Owned]
-public struct RentedArray<[MoveSafe] T> : IMemoryOwner<T>
+public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
 {
     // Whether the buffer owns its elements: decided once per T, and a constant the JIT folds for a struct T.
     private static readonly bool s_ownsElements = typeof(IDisposable).IsAssignableFrom(typeof(T));

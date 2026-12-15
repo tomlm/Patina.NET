@@ -81,7 +81,7 @@ public class ConsumingCallSiteTests
             return b.Build();
         }
 
-        Request MovedIntoTheChain()
+        Request GivenToTheChain()
         {
             var b = new RequestBuilder();
             return Own.Give(b).Url("x").Build();
@@ -128,7 +128,7 @@ public class ConsumingCallSiteTests
         """));
 
     [Fact]
-    public Task Owned_Struct_Receiver_Is_Moved() => VerifyAnalyzerAsync(Builders.Members("""
+    public Task Owned_Struct_Receiver_Is_Given() => VerifyAnalyzerAsync(Builders.Members("""
         void M()
         {
             var ticket = new Ticket();
@@ -209,7 +209,7 @@ public class ConsumingCallSiteTests
 public class ConsumingBodyTests
 {
     [Fact]
-    public Task This_Must_Be_Released_Moved_Or_Emptied() => VerifyAnalyzerAsync(Code.Members("""
+    public Task This_Must_Be_Released_Given_Or_Emptied() => VerifyAnalyzerAsync(Code.Members("""
         [Owned]
         sealed class Connection : IDisposable
         {
@@ -312,7 +312,7 @@ public class PAT027_InvalidConsumingTests
         Error("PAT027").WithLocation(0).WithArguments("Build", "'Plain' is not tracked by Patina, so its values have no owner to give them away; mark it [Owned] or make it disposable"));
 }
 
-public class PAT029_ReturnsThisTests
+public class PAT029_ReturnsReceiverTests
 {
     [Fact]
     public Task Body_Must_Return_This() => VerifyAnalyzerAsync(Code.Members("""
@@ -377,7 +377,7 @@ public class PAT029_ReturnsThisTests
         Error("PAT029").WithLocation(0).WithArguments("Text", "returns 'string', which is not 'Fluent' or a base type or interface of it"));
 }
 
-public class PAT030_ReturnsThisOverrideTests
+public class PAT030_ReturnsReceiverOverrideTests
 {
     [Fact]
     public Task Overrides_And_Implementations_Must_Satisfy_It() => VerifyAnalyzerAsync(Code.Members("""
@@ -452,7 +452,7 @@ public class PAT030_ReturnsThisOverrideTests
         """));
 }
 
-public class PAT031_ConsumingAndReturnsThisTests
+public class PAT031_ConsumingAndReturnsReceiverTests
 {
     [Fact]
     public Task Both_Attributes_Are_Reported() => VerifyAnalyzerAsync(Code.Members("""
@@ -472,7 +472,7 @@ public class PAT031_ConsumingAndReturnsThisTests
         Error("PAT031").WithLocation(0).WithArguments("Both"));
 }
 
-public class ReturnsThisCallSiteTests
+public class ReturnsReceiverCallSiteTests
 {
     [Fact]
     public Task Result_On_A_Variable_Is_A_Borrow() => VerifyAnalyzerAsync(Builders.Members("""

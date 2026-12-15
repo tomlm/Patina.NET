@@ -8,7 +8,7 @@ internal enum ReturnOwnership : byte
     /// <summary>A borrow (or an untracked value): the caller must not release it.</summary>
     Borrowed,
 
-    /// <summary>The caller owns the value and must release or move it.</summary>
+    /// <summary>The caller owns the value and must release it or give it away.</summary>
     Owned,
 
     /// <summary>The caller holds a pool rental that must go back to the same pool.</summary>
@@ -21,7 +21,7 @@ internal enum ParameterOwnershipKind : byte
     /// <summary>The callee only uses the value for the duration of the call.</summary>
     Borrows,
 
-    /// <summary>The callee takes ownership; the caller's variable is moved.</summary>
+    /// <summary>The callee takes ownership; the caller's variable is given away.</summary>
     Owns,
 
     /// <summary>The callee releases the value.</summary>
@@ -30,13 +30,13 @@ internal enum ParameterOwnershipKind : byte
     /// <summary>The callee returns a rental to its pool.</summary>
     ReleasesRental,
 
-    /// <summary>Ownership moves unless the named boolean argument is <see langword="true"/>.</summary>
+    /// <summary>Ownership passes unless the named boolean argument is <see langword="true"/>.</summary>
     OwnsUnless,
 
-    /// <summary>Ownership moves only if the named boolean argument is <see langword="true"/>.</summary>
+    /// <summary>Ownership passes only if the named boolean argument is <see langword="true"/>.</summary>
     OwnsIf,
 
-    /// <summary>Ownership moves only when the method returns <see cref="ParameterOwnership.WhenReturns"/> (<c>[OwnsWhen(bool)]</c>).</summary>
+    /// <summary>Ownership passes only when the method returns <see cref="ParameterOwnership.WhenReturns"/> (<c>[OwnsWhen(bool)]</c>).</summary>
     OwnsWhen,
 }
 
@@ -57,7 +57,7 @@ internal readonly struct ParameterOwnership
     /// <summary>For <see cref="ParameterOwnershipKind.OwnsUnless"/> and <see cref="ParameterOwnershipKind.OwnsIf"/>, the controlling parameter.</summary>
     public string? ConditionParameter { get; }
 
-    /// <summary>For <see cref="ParameterOwnershipKind.OwnsWhen"/>, the return value that means ownership moved.</summary>
+    /// <summary>For <see cref="ParameterOwnershipKind.OwnsWhen"/>, the return value that means ownership passed.</summary>
     public bool WhenReturns { get; }
 
     public override string ToString()
@@ -75,13 +75,13 @@ internal sealed class MethodOwnership
         bool returnDeclaredBorrowed = false,
         bool allocatedFromReceiver = false,
         bool invalidatesBorrows = false,
-        bool consumesThis = false,
-        bool returnsThis = false,
+        bool consumesReceiver = false,
+        bool returnsReceiver = false,
         int allocatedFromParameter = -1)
     {
         AllocatedFromParameter = allocatedFromParameter;
-        Consuming = consumesThis;
-        ReturnsThis = returnsThis;
+        Consuming = consumesReceiver;
+        ReturnsReceiver = returnsReceiver;
         AllocatedFromReceiver = allocatedFromReceiver;
         InvalidatesBorrows = invalidatesBorrows;
         Returns = returns;
@@ -116,8 +116,8 @@ internal sealed class MethodOwnership
     public bool InvalidatesBorrows { get; }
 
     /// <summary>
-    /// The method is <c>[Consuming]</c>: calling it moves the receiver into the method, which becomes responsible
-    /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[return: This]</c> wins).
+    /// The method is <c>[Consuming]</c>: calling it gives the receiver to the method, which becomes responsible
+    /// for it. Never set together with <see cref="ReturnsReceiver"/> (that combination is PAT031; <c>[return: This]</c> wins).
     /// </summary>
     public bool Consuming { get; }
 
@@ -127,7 +127,7 @@ internal sealed class MethodOwnership
     /// and a borrow of it otherwise. <see cref="Returns"/> is then <see cref="ReturnOwnership.Borrowed"/>; the call
     /// site decides.
     /// </summary>
-    public bool ReturnsThis { get; }
+    public bool ReturnsReceiver { get; }
 
     /// <summary>Ownership of the returned value.</summary>
     public ReturnOwnership Returns { get; }

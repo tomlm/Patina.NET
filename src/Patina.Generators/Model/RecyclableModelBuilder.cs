@@ -16,22 +16,81 @@ internal static class RecyclableModelBuilder
 {
     public const string AttributeMetadataName = "Patina.Runtime.RecyclableAttribute";
 
+    /// <summary><c>[ArenaObject]</c>, which on a class implies <c>[Recyclable]</c>.</summary>
+    public const string ArenaObjectMetadataName = "Patina.ArenaObjectAttribute";
+
     internal static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
         .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    /// <summary>Whether <paramref name="type"/> carries <c>[Recyclable]</c>.</summary>
+    /// <summary>
+    /// Whether <paramref name="type"/> gets the recycling plumbing: it carries <c>[Recyclable]</c>, or it is a class
+    /// marked <c>[ArenaObject]</c> (see <see cref="IsArenaObjectClass"/>).
+    /// </summary>
     public static bool IsRecyclable(ITypeSymbol? type)
+        => type is INamedTypeSymbol named && (HasRecyclableAttribute(named) || IsArenaObjectClass(named));
+
+    /// <summary>Whether <paramref name="type"/> carries <c>[Recyclable]</c> itself.</summary>
+    public static bool HasRecyclableAttribute(INamedTypeSymbol type)
+        => FindRecyclableAttribute(type) is not null;
+
+    /// <summary>The <c>[Recyclable]</c> on <paramref name="type"/>, if it has one.</summary>
+    public static AttributeData? FindRecyclableAttribute(INamedTypeSymbol type)
     {
-        if (type is not INamedTypeSymbol named)
+        foreach (var attribute in type.OriginalDefinition.GetAttributes())
+        {
+            if (attribute.AttributeClass is { Name: "RecyclableAttribute", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } } })
+            {
+                return attribute;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A class marked <c>[ArenaObject]</c>, in an assembly that references Patina.Runtime (the plumbing is built on
+    /// it): it lives in arenas, so it is recyclable as if it were also marked <c>[Recyclable]</c>. An <c>[ArenaObject]</c>
+    /// struct (a native arena object) is not.
+    /// </summary>
+    public static bool IsArenaObjectClass(INamedTypeSymbol type)
+    {
+        var definition = type.OriginalDefinition;
+        if (definition.TypeKind != TypeKind.Class)
         {
             return false;
         }
 
-        foreach (var attribute in named.OriginalDefinition.GetAttributes())
+        foreach (var attribute in definition.GetAttributes())
         {
-            if (attribute.AttributeClass is { Name: "RecyclableAttribute", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } } })
+            if (attribute.AttributeClass is { Name: "ArenaObjectAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } })
             {
-                return true;
+                return ReferencesRuntime(definition.ContainingAssembly);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ReferencesRuntime(IAssemblySymbol? assembly)
+    {
+        if (assembly is null)
+        {
+            return false;
+        }
+
+        if (assembly.Name == "Patina.Runtime")
+        {
+            return true;
+        }
+
+        foreach (var module in assembly.Modules)
+        {
+            foreach (var reference in module.ReferencedAssemblies)
+            {
+                if (reference.Name == "Patina.Runtime")
+                {
+                    return true;
+                }
             }
         }
 
@@ -55,9 +114,10 @@ internal static class RecyclableModelBuilder
         }
 
         var location = type.Locations.FirstOrDefault() ?? Location.None;
+        var asked = HasRecyclableAttribute(type) ? "[Recyclable]" : "[ArenaObject]";   // what the messages name
         if (InvalidReason(type, compilation) is { } reason)
         {
-            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableInvalidType, location, type.Name, reason));
+            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableInvalidType, location, asked, type.Name, reason));
             return null;
         }
 
@@ -74,7 +134,7 @@ internal static class RecyclableModelBuilder
 
             if (current.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(IsResettable) is not null)
             {
-                problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableBaseHasFields, location, type.Name, current.Name));
+                problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableBaseHasFields, location, asked, type.Name, current.Name));
                 return null;
             }
         }
@@ -82,7 +142,7 @@ internal static class RecyclableModelBuilder
         var constructors = FactoryConstructors(type).ToList();
         if (constructors.Count == 0)
         {
-            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableNoConstructor, location, type.Name));
+            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableNoConstructor, location, asked, type.Name));
             return null;
         }
 

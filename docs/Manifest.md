@@ -16,12 +16,12 @@ Each line is a documentation comment ID followed by facts:
 # this=releases
 # tracked=true | false
 # wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
-# movesafe=true  (on a generic type or method: never duplicates a value of its type parameters; see PAT026)
+# nocopy=true  (on a generic type or method: never duplicates a value of its type parameters; see PAT026)
 # borrowed=<param>[,<param>...]  (on a method: these parameters only borrow, as if declared [Borrowed]; see PAT032)
 T:MyLib.Handle tracked=true
 T:MyLib.LineReader wrapper=true
-T:MyLib.Collections.Ring`1 movesafe=true
-M:MyLib.Pipes.Send``1 movesafe=true
+T:MyLib.Collections.Ring`1 nocopy=true
+M:MyLib.Pipes.Send``1 nocopy=true
 M:MyLib.Native.Open returns=owned
 M:MyLib.Native.Close(System.IntPtr) arg0=releases
 M:MyLib.Wrapper.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveOpen
@@ -32,8 +32,8 @@ A `wrapper=true` type built over a value it does not get to own (a `using` local
 or `leaveOpen: true`) is a borrow: `new StreamReader(s).ReadToEnd()` over a `using` stream is clean. The built-in
 manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dropping one loses buffered data.
 
-`movesafe=true` marks every type parameter of a generic type or method as if it were declared `[MoveSafe]`, so
-`[Owned]` (move-only) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
+`nocopy=true` marks every type parameter of a generic type or method as if it were declared `[NoCopy]`, so
+`[Owned]` (non-copyable) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
 built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, and the channel
 types.
 

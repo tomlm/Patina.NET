@@ -34,11 +34,11 @@ internal readonly record struct InferredParameter(bool Owns, InferredRegion Regi
 /// </summary>
 internal sealed class InferredMethod : IEquatable<InferredMethod>
 {
-    public InferredMethod(ImmutableArray<InferredParameter> parameters, ReturnOwnership? returns, bool returnsThis, bool hasRegionOf, string? regionOf)
+    public InferredMethod(ImmutableArray<InferredParameter> parameters, ReturnOwnership? returns, bool returnsReceiver, bool hasRegionOf, string? regionOf)
     {
         Parameters = parameters;
         Returns = returns;
-        ReturnsThis = returnsThis;
+        ReturnsReceiver = returnsReceiver;
         HasRegionOf = hasRegionOf;
         RegionOf = regionOf;
     }
@@ -49,7 +49,7 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
     public ReturnOwnership? Returns { get; }
 
     /// <summary><c>[return: This]</c>: an instance method of a class whose every return is <c>this</c>.</summary>
-    public bool ReturnsThis { get; }
+    public bool ReturnsReceiver { get; }
 
     /// <summary><c>[return: RegionOf]</c> inferred; <see cref="RegionOf"/> is the parameter's name, or null for the receiver.</summary>
     public bool HasRegionOf { get; }
@@ -59,7 +59,7 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
     public bool Equals(InferredMethod? other)
         => other is not null
            && Returns == other.Returns
-           && ReturnsThis == other.ReturnsThis
+           && ReturnsReceiver == other.ReturnsReceiver
            && HasRegionOf == other.HasRegionOf
            && RegionOf == other.RegionOf
            && SameParameters(Parameters, other.Parameters);
@@ -84,7 +84,7 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
 
     public override bool Equals(object? obj) => Equals(obj as InferredMethod);
 
-    public override int GetHashCode() => Parameters.Length ^ (ReturnsThis ? 1 : 0);
+    public override int GetHashCode() => Parameters.Length ^ (ReturnsReceiver ? 1 : 0);
 }
 
 /// <summary>
@@ -93,8 +93,8 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
 /// API still declares its attributes, as Rust requires signatures to (PAT042 reports what a public body implies).
 /// </summary>
 /// <remarks>
-/// <para>Per parameter: <c>[Owns]</c> when the body releases it (<c>Dispose</c>, a <c>[Releases]</c>, <c>[Consuming]</c>
-/// or <c>[return: Given]</c> method, a <c>using</c> alias), stores it in an <c>[Owns]</c> member, or passes it to an
+/// <para>Per parameter: <c>[Owns]</c> when the body releases it (<c>Dispose</c>, a <c>[Releases]</c> or <c>[Consuming]</c>
+/// method, a <c>using</c> alias), gives it away with <c>Own.Give</c>, stores it in an <c>[Owns]</c> member, or passes it to an
 /// owning parameter. For an arena-object or delegate parameter, <c>[Borrowed]</c> when it is only used, or
 /// <c>[StoredIn]</c> when it is kept in the receiver or in an object of another parameter's region. Per method:
 /// <c>[return: Owned]</c> (or a borrow) when every return agrees, <c>[return: RegionOf]</c>, and <c>[return: This]</c>.</para>
@@ -405,7 +405,7 @@ internal sealed class OwnershipInference
         }
 
         var returns = ReturnInferable(method) ? InferReturns(method, body) : null;
-        var returnsThis = ReturnsThisInferable(method) && AllReturnsAreThis(body);
+        var returnsReceiver = ReturnsReceiverInferable(method) && AllReturnsAreThis(body);
         var hasRegionOf = false;
         string? regionOf = null;
         if (RegionOfInferable(method) && !AllReturnsAreThis(body)) // returning 'this' is [return: This]'s to say
@@ -413,7 +413,7 @@ internal sealed class OwnershipInference
             hasRegionOf = TryInferRegionOf(method, body, out regionOf);
         }
 
-        return new InferredMethod(parameters.MoveToImmutable(), returns, returnsThis, hasRegionOf, regionOf);
+        return new InferredMethod(parameters.MoveToImmutable(), returns, returnsReceiver, hasRegionOf, regionOf);
     }
 
     /// <summary>No body to read: every region parameter escapes, nothing else is inferred.</summary>
@@ -504,15 +504,15 @@ internal sealed class OwnershipInference
         return !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Owned)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.Borrowed)
                && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.AllocatedFrom)
-               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.ReturnsThis);
+               && !OwnershipModel.HasPatinaAttribute(returnAttributes, PatinaNames.ReturnsReceiver);
     }
 
-    private static bool ReturnsThisInferable(IMethodSymbol method)
+    private static bool ReturnsReceiverInferable(IMethodSymbol method)
         => method.MethodKind == MethodKind.Ordinary
            && !method.IsStatic && !method.ReturnsVoid && !method.IsAsync && !method.ReturnsByRef && !method.ReturnsByRefReadonly
            && method.ContainingType is { TypeKind: TypeKind.Class } type
            && IsReceiverType(type, method.ReturnType)
-           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis)
+           && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver)
            && !OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.Consuming);
 
     private static bool RegionOfInferable(IMethodSymbol method)

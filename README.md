@@ -133,8 +133,8 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[Releases]` | Custom release methods and pools (`Close()`, `pool.Put(buffer)`) |
 | `[Owned]` | Track a type that isn't disposable, or a library type |
 | `[return: AllocatedFrom]` / `[InvalidatesBorrows]` | Allocators: what a pool hands out must not outlive the pool (PAT025); an arena's `Reset()` invalidates its spans |
-| `[MoveSafe]` | A generic that only moves its `T`, so `[Owned]` (move-only) types may use it; other generics are reported (PAT026) |
-| `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031). Renamed in 1.4.1 from `[ConsumesThis]` / `[ReturnsThis]` |
+| `[NoCopy]` | A generic that never copies its `T`, so `[Owned]` (non-copyable) types may use it; other generics are reported (PAT026) |
+| `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031) |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
 | `Own.Give`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
@@ -226,13 +226,13 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
   slot isn't reported)
 - [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
-- [Recycled objects](docs/Recyclable.md): `[Recyclable]` classes whose arena and pool objects are built by their real
+- [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
   constructors
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
 - [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays
 - [Patina.Runtime.Native](src/Patina.Runtime.Native): pools, arenas and a heap over native memory
-- [Design document](docs/Design%20Document.md): the full design, architecture, and open questions
+- [Original design](docs/history/original-design.md): the original implementation plan, kept for history
 - [Building from source](docs/Building.md)
 
 ## Roadmap
@@ -241,7 +241,7 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
   the `[Owns]`/`[return: Owned]` code fixes to a codebase until nothing changes, leaving the judgment calls for review.
 - **Phase 2, Patina.Runtime:** beyond the buffers, pools and arenas above, GC-free owned data (`Own<T>`, `OwnArray<T>`, `Gc<T>`) behind generation-checked handles, reusing the same analyzer.
 
-The full design is in the [design document](docs/Design%20Document.md).
+The original implementation plan is kept for history in [docs/history](docs/history/original-design.md).
 
 ## Prior art
 

@@ -95,7 +95,7 @@ namespace Demo
         /// <summary>A recycled <see cref="global::Demo.Outer.Cell{T}"/> from <paramref name="arena"/>, built by its constructor. It lives as long as the arena's region.</summary>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        internal static global::Demo.Outer.Cell<T> Construct<[global::Patina.MoveSafe] TArena>(ref TArena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
+        internal static global::Demo.Outer.Cell<T> Construct<[global::Patina.NoCopy] TArena>(ref TArena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
             where TArena : struct, global::Patina.Runtime.IArena
         {
             var self = global::Demo.Outer.Cell<T>.__PatinaRecycling_Cell.Take(ref arena);
@@ -125,7 +125,7 @@ namespace Demo
         /// <typeparam name="TSelf"><see cref="global::Demo.Outer.Cell{T}"/> itself.</typeparam>
         [return: global::Patina.RegionOf(nameof(arena))]
         [return: global::Patina.Borrowed]
-        internal static TSelf New<[global::Patina.MoveSafe] TSelf, T>(this in global::Patina.Runtime.Arena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
+        internal static TSelf New<[global::Patina.NoCopy] TSelf, T>(this in global::Patina.Runtime.Arena arena, [global::Patina.StoredIn(nameof(arena))] T value, int @class = -1, [global::Patina.StoredIn(nameof(arena))] string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1))
             where TSelf : class, global::Patina.Runtime.IRecyclable<TSelf>, global::Patina.Runtime.IRecyclable<global::Demo.Outer.Cell<T>> where T : notnull
         {
             if (typeof(TSelf) != typeof(global::Demo.Outer.Cell<T>))

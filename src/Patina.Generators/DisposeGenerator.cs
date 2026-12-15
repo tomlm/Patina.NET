@@ -37,11 +37,21 @@ public sealed class DisposeGenerator : IIncrementalGenerator
             .Where(static model => model is not null)
             .Collect();
 
-        context.RegisterSourceOutput(models.Combine(recyclable), static (output, pair) =>
+        // So does an [ArenaObject] class, which is recyclable without saying so.
+        var arenaObjects = context.SyntaxProvider.ForAttributeWithMetadataName(
+                RecyclableModelBuilder.ArenaObjectMetadataName,
+                static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                static (attributeContext, cancellationToken) => attributeContext.TargetSymbol is INamedTypeSymbol type
+                    ? DisposeModelBuilder.Build(type, attributeContext.SemanticModel.Compilation, problems: null, cancellationToken)
+                    : null)
+            .Where(static model => model is not null)
+            .Collect();
+
+        context.RegisterSourceOutput(models.Combine(recyclable).Combine(arenaObjects), static (output, triple) =>
         {
-            // One model per [Owns] member (and per [Recyclable] type) was built; emit each type once.
+            // One model per [Owns] member (and per [Recyclable] or [ArenaObject] type) was built; emit each type once.
             var emitted = new HashSet<string>();
-            foreach (var model in pair.Left.AddRange(pair.Right))
+            foreach (var model in triple.Left.Left.AddRange(triple.Left.Right).AddRange(triple.Right))
             {
                 if (model is not null && emitted.Add(model.HintName))
                 {

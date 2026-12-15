@@ -31,6 +31,22 @@ var m = pool.New(2);                        // the same, from a pool
 
 Ordinary `new Node(1)` still works and allocates on the GC heap.
 
+## `[ArenaObject]` or `[Recyclable]`
+
+A class that lives in arenas wants two things: the recycling above, and the region checks that keep its objects from
+outliving their arena. `[ArenaObject]` on a class gives both, so it needs no `[Recyclable]` beside it. `[Recyclable]`
+alone is for a class you reuse through `ObjectPool<T>`, whose objects are each owned by whoever took them.
+
+| You write | Meaning |
+| --- | --- |
+| `[ArenaObject] partial class Node` | Lives in arenas: the generated recycling plumbing **and** the region checks |
+| `[Recyclable] partial class Message` | Reusable through `ObjectPool<T>`; each object individually owned; no region checks |
+| `[ArenaObject, Recyclable]` | Allowed but redundant: PAT050 (Info), whose fix removes `[Recyclable]` |
+| `[ArenaObject] struct` (native arena objects) | No recycling: it isn't a class |
+
+Use one class for each role. An `[ArenaObject]` class in an `ObjectPool<T>` is PAT049 (Warning): a pooled object isn't
+bound to an arena, so the region checks would report escapes that aren't there.
+
 The constructor runs through `[UnsafeAccessor(UnsafeAccessorKind.Method, Name = ".ctor")]` (.NET 8 and later), which the
 runtime binds directly: no reflection, the cost of an ordinary call, and it works with NativeAOT and trimming. The
 generator ships in the [Patina.NET](https://www.nuget.org/packages/Patina.NET) package; the attribute and the
@@ -134,7 +150,7 @@ var builders = MsObjectPool.ObjectPool.Create(new MsObjectPool.StringBuilderPool
 
 The factories carry the same annotations as `NewObject`, so the existing rules see their results the same way:
 
-- `arena.New<T>(...)` is `[return: RegionOf(nameof(arena))]`. With `[ArenaObject]` on the class, Patina reports an
+- `arena.New<T>(...)` is `[return: RegionOf(nameof(arena))]`. For an `[ArenaObject]` class, Patina reports an
   object escaping its arena (PAT032) or used after `Reset()` (PAT035). Arguments the constructor may keep are
   `[StoredIn(nameof(arena))]`, so linking objects of the same arena is fine.
 - `pool.New(...)` is `[return: Owned]`: the caller owns the object, which must be disposed or given away (PAT001 and the rest).
@@ -143,12 +159,14 @@ And the new rules:
 
 | Rule | Fires when |
 | --- | --- |
-| [PAT036](rules/PAT036.md) | `[Recyclable]` on a type the generator can't take: not `partial`, abstract, static, a struct, private, or generic on .NET 8 |
-| [PAT037](rules/PAT037.md) | The base class has instance fields and isn't `[Recyclable]` |
+| [PAT036](rules/PAT036.md) | `[Recyclable]`, or `[ArenaObject]` on a class, on a type the generator can't take: not `partial`, abstract, static, a struct, private, or generic on .NET 8 |
+| [PAT037](rules/PAT037.md) | The base class has instance fields and isn't `[Recyclable]` or an `[ArenaObject]` class |
 | [PAT038](rules/PAT038.md) | No public or internal constructor |
 | [PAT039](rules/PAT039.md) | `arena.NewObject<T>()` or `pool.NewObject()` on a `[Recyclable]` class, which skips its constructor |
 | [PAT047](rules/PAT047.md) | An `[Owns]` member on a `[Recyclable]` class that isn't `IDisposable`, which no arena ever disposes |
 | [PAT040](rules/PAT040.md) | `arena.New<Derived>(...)` binds to a base class's factory |
+| [PAT049](rules/PAT049.md) | An `[ArenaObject]` class used with `ObjectPool<T>` |
+| [PAT050](rules/PAT050.md) | `[Recyclable]` beside `[ArenaObject]` on a class, which already implies it |
 
 ## The debug check
 

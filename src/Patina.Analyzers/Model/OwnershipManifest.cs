@@ -31,10 +31,10 @@ internal sealed class ManifestEntry
     public bool ReleasesReceiver { get; set; }
 
     /// <summary>
-    /// <c>movesafe=true</c> on a generic type or method: it never duplicates a value of any of its type parameters,
-    /// as if each were declared <c>[MoveSafe]</c> (PAT026).
+    /// <c>nocopy=true</c> on a generic type or method: it never duplicates a value of any of its type parameters,
+    /// as if each were declared <c>[NoCopy]</c> (PAT026).
     /// </summary>
-    public bool? MoveSafe { get; set; }
+    public bool? NoCopy { get; set; }
 
     public Dictionary<int, ParameterOwnership> Arguments { get; } = new();
 
@@ -65,9 +65,9 @@ internal sealed class ManifestEntry
             Returns = returns;
         }
 
-        if (other.MoveSafe is { } moveSafe)
+        if (other.NoCopy is { } noCopy)
         {
-            MoveSafe = moveSafe;
+            NoCopy = noCopy;
         }
 
         ReleasesReceiver |= other.ReleasesReceiver;
@@ -244,9 +244,9 @@ internal sealed class OwnershipManifest
 
     private static string? ApplyTypeFact(ManifestEntry entry, string key, string value)
     {
-        if (key is not ("tracked" or "wrapper" or "movesafe"))
+        if (key is not ("tracked" or "wrapper" or "nocopy"))
         {
-            return $"Unknown type key '{key}'; expected 'tracked', 'wrapper', or 'movesafe'";
+            return $"Unknown type key '{key}'; expected 'tracked', 'wrapper', or 'nocopy'";
         }
 
         if (ParseFlag(key, value, out var flag) is { } problem)
@@ -263,7 +263,7 @@ internal sealed class OwnershipManifest
                 entry.Wrapper = flag;
                 break;
             default:
-                entry.MoveSafe = flag;
+                entry.NoCopy = flag;
                 break;
         }
 
@@ -306,14 +306,14 @@ internal sealed class OwnershipManifest
             }
         }
 
-        if (key == "movesafe")
+        if (key == "nocopy")
         {
-            if (ParseFlag(key, value, out var moveSafe) is { } problem)
+            if (ParseFlag(key, value, out var noCopy) is { } problem)
             {
                 return problem;
             }
 
-            entry.MoveSafe = moveSafe;
+            entry.NoCopy = noCopy;
             return null;
         }
 
@@ -375,7 +375,7 @@ internal sealed class OwnershipManifest
             return null;
         }
 
-        return $"Unknown method key '{key}'; expected 'returns', 'this', 'argN', 'borrowed', or 'movesafe'";
+        return $"Unknown method key '{key}'; expected 'returns', 'this', 'argN', 'borrowed', or 'nocopy'";
     }
 
     /// <summary>A comment starts at a '#' that begins the line or follows whitespace, so '#ctor' in an ID survives.</summary>

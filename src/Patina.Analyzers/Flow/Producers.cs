@@ -65,7 +65,7 @@ internal static class Producers
                         }
 
                         var ownership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
-                        if (ownership.ReturnsThis)
+                        if (ownership.ReturnsReceiver)
                         {
                             // new Builder().Url("x") is the owned temporary itself; b.Url("x") is a borrow of b.
                             return invocation.Instance is { } receiver ? Classify(model, tracking, receiver, captures) : ReturnOwnership.Borrowed;

@@ -188,9 +188,9 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT026_OwnedTypeInCopyingGeneric = Create(
         "PAT026",
         "Owned type passed to a copying generic",
-        "'{0}' is {1}, but '{2}' may copy its '{3}'; use a generic whose type parameter is [MoveSafe]",
+        "'{0}' is {1}, but '{2}' may copy its '{3}'; use a generic whose type parameter is [NoCopy]",
         DiagnosticSeverity.Warning,
-        "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [MoveSafe] (it only moves values), or pass the value by ref.");
+        "Generic code assumes it can copy a value of a type parameter freely: List<T> copies elements when it grows, Dictionary<TKey, TValue> on rehash, LINQ into its iterators. An [Owned] type used there gets a second owner. Use a generic that declares the type parameter [NoCopy] (it never copies values), or pass the value by ref.");
 
     public static readonly DiagnosticDescriptor PAT027_InvalidConsuming = Create(
         "PAT027",
@@ -204,23 +204,23 @@ internal static class Descriptors
         "[Consuming] called on a borrowed receiver",
         "'{0}' takes ownership of its receiver ([Consuming]), but {1}",
         DiagnosticSeverity.Warning,
-        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Give(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
+        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field taken out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
 
-    public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
+    public static readonly DiagnosticDescriptor PAT029_ReturnsReceiverViolated = Create(
         "PAT029",
         "[return: This] method does not return its receiver",
         "[return: This] method '{0}' {1}",
         DiagnosticSeverity.Error,
         "A [return: This] method must be an instance method whose return type is its containing type (or a base type or interface of it), and every return must be 'return this;' or '=> this'. Callers rely on the result being the receiver: an owned temporary stays owned through the call, and a variable's result is only a borrow.");
 
-    public static readonly DiagnosticDescriptor PAT030_ReturnsThisNotSatisfied = Create(
+    public static readonly DiagnosticDescriptor PAT030_ReturnsReceiverNotSatisfied = Create(
         "PAT030",
         "Override does not satisfy [return: This]",
         "'{0}' {1} '{2}', which is [return: This], but returns '{3}'; mark it [return: This] and return 'this' on every path",
         DiagnosticSeverity.Error,
         "An override or interface implementation of a [return: This] method is called through the base declaration, so callers treat its result as the receiver. It must return 'this' on every path; mark it [return: This] to state the contract where it is implemented.");
 
-    public static readonly DiagnosticDescriptor PAT031_ConsumingAndReturnsThis = Create(
+    public static readonly DiagnosticDescriptor PAT031_ConsumingAndReturnsReceiver = Create(
         "PAT031",
         "[Consuming] and [return: This] on the same method",
         "'{0}' is marked both [Consuming] and [return: This]; a method that returns its receiver hands ownership straight back, so remove [Consuming]",
@@ -258,21 +258,21 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT036_InvalidRecyclable = Create(
         "PAT036",
         "Invalid [Recyclable] type",
-        "[Recyclable] type '{0}' {1}",
+        "{0} type '{1}' {2}",
         DiagnosticSeverity.Error,
-        "[Recyclable] makes Patina generate the factories that take a recycled object from an arena or a pool and run the class's constructor on it. It applies to a concrete partial class (every containing type partial too) that code outside it can name: not a struct or ref struct (a value isn't handed out again), not an abstract or static class (the allocator creates objects of it), not a private or file-local type (the factories are top-level classes). The constructor runs through [UnsafeAccessor], which needs .NET 8, and .NET 9 for a generic class.");
+        "[Recyclable], or [ArenaObject] on a class, makes Patina generate the factories that take a recycled object from an arena or a pool and run the class's constructor on it. It applies to a concrete partial class (every containing type partial too) that code outside it can name: not a struct or ref struct (a value isn't handed out again), not an abstract or static class (the allocator creates objects of it), not a private or file-local type (the factories are top-level classes). The constructor runs through [UnsafeAccessor], which needs .NET 8, and .NET 9 for a generic class.");
 
     public static readonly DiagnosticDescriptor PAT037_RecyclableBaseHasFields = Create(
         "PAT037",
         "[Recyclable] base class has instance fields",
-        "[Recyclable] type '{0}' derives from '{1}', which declares instance fields and isn't [Recyclable]; mark '{1}' [Recyclable] (and partial) too, or derive from a class without fields",
+        "{0} type '{1}' derives from '{2}', which declares instance fields and isn't [Recyclable] or [ArenaObject]; mark '{2}' {0} (and partial) too, or derive from a class without fields",
         DiagnosticSeverity.Error,
-        "A recycled object isn't zeroed again: before each construction the generated code sets every field the class declares to default, so a field the constructor doesn't assign doesn't keep the last user's value. It can do that for a base class only when the base is [Recyclable] too (its reset runs first). A base class with fields of its own that isn't [Recyclable] would leave them as the last user left them.");
+        "A recycled object isn't zeroed again: before each construction the generated code sets every field the class declares to default, so a field the constructor doesn't assign doesn't keep the last user's value. It can do that for a base class only when the base is recyclable too, [Recyclable] or an [ArenaObject] class (its reset runs first). A base class with fields of its own that is neither would leave them as the last user left them.");
 
     public static readonly DiagnosticDescriptor PAT038_RecyclableHasNoConstructor = Create(
         "PAT038",
         "[Recyclable] type has no accessible constructor",
-        "[Recyclable] type '{0}' has no public or internal constructor for the generated factories to run",
+        "{0} type '{1}' has no public or internal constructor for the generated factories to run",
         DiagnosticSeverity.Error,
         "The generated arena.New<T>(...) and pool.New(...) factories run a constructor of the class on each recycled object, one pair per public or internal constructor, with the constructor's accessibility. A class whose constructors are all private or protected gets none.");
 
@@ -338,6 +338,20 @@ internal static class Descriptors
         "Own.Give empties the readonly field '{0}'",
         DiagnosticSeverity.Info,
         "Own.Give clears the variable it gives from, and it does so for a readonly field too: C# passes the field by 'in', and Own.Give resets it to default through that reference. That is legal, and it is what a give means, but a reader who sees 'readonly' expects the field never to change after construction. Make the field non-readonly, or keep it and suppress this note where the surprise is intended.");
+
+    public static readonly DiagnosticDescriptor PAT049_ArenaObjectInObjectPool = Create(
+        "PAT049",
+        "Arena object class used with an ObjectPool",
+        "'{0}' is an [ArenaObject] class, but ObjectPool<{0}> hands out objects that no arena owns; use separate types for arena and pool use",
+        DiagnosticSeverity.Warning,
+        "[ArenaObject] says a class lives in arenas, so Patina applies the region rules to every value of it: it can't be returned past its arena, stored somewhere that outlives it (PAT032), or used after the arena is reset (PAT035). An object from an ObjectPool<T> is owned by whoever took it, not by an arena, so those checks don't fit it and report escapes that aren't there. Declare one class for arena use ([ArenaObject]) and another for pool use ([Recyclable]), sharing code through a base class or composition if needed.");
+
+    public static readonly DiagnosticDescriptor PAT050_RedundantRecyclable = Create(
+        "PAT050",
+        "Redundant [Recyclable] on an arena object class",
+        "'{0}' is [ArenaObject], which on a class implies [Recyclable]; [Recyclable] can be removed",
+        DiagnosticSeverity.Info,
+        "On a class, [ArenaObject] gets the same generated recycling as [Recyclable] (the factories that run its constructor on a recycled object), plus the region rules. Writing both changes nothing.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

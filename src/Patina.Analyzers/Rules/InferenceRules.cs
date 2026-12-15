@@ -78,7 +78,7 @@ internal static class InferenceRules
             missing.Add(($"return:RegionOf:{implied.RegionOf}", implied.RegionOf is null ? "[return: RegionOf]" : $"[return: RegionOf(nameof({implied.RegionOf}))]"));
         }
 
-        if (implied.ReturnsThis && !OwnershipModel.IsReturnsThis(method))
+        if (implied.ReturnsReceiver && !OwnershipModel.IsReturnsReceiver(method))
         {
             missing.Add(("return:This", "[return: This]"));
         }

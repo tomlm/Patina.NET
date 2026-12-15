@@ -4,14 +4,14 @@ using static Patina.Analyzers.Tests.Infrastructure.Verify;
 
 namespace Patina.Analyzers.Tests.Rules;
 
-/// <summary>PAT026: move-only ([Owned]) types used as type arguments of generics that may copy them.</summary>
+/// <summary>PAT026: non-copyable ([Owned]) types used as type arguments of generics that may copy them.</summary>
 public class PAT026_OwnedTypeInCopyingGenericTests
 {
     /// <summary>Test members plus an owned struct, an owned class, and a disposable that is tracked but not [Owned].</summary>
     private static string Types(string members) => Code.Members(members) + """
 
         [Owned]
-        public struct Lease<T> : IDisposable
+        public struct Handle<T> : IDisposable
         {
             public T Value;
 
@@ -33,7 +33,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
         public delegate void InAction<T>(in T state);
 
-        public sealed class MoveList<[MoveSafe] T>
+        public sealed class NoCopyList<[NoCopy] T>
         {
             private T _last = default!;
 
@@ -53,10 +53,10 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """;
 
     [Fact]
-    public Task Creating_A_Copying_Collection_Of_A_Move_Only_Type() => VerifyAnalyzerAsync(Types("""
+    public Task Creating_A_Copying_Collection_Of_A_Non_Copyable_Type() => VerifyAnalyzerAsync(Types("""
         void M()
         {
-            var leases = new {|PAT026:List<Lease<int>>|}();
+            var leases = new {|PAT026:List<Handle<int>>|}();
             var sessions = new {|PAT026:Dictionary<string, Session>|}();
             var queue = new {|PAT026:Queue<Session>|}();
             var nested = new List<{|PAT026:List<Session>|}>();
@@ -66,7 +66,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
     [Fact]
     public Task Declarations_Of_A_Copying_Generic() => VerifyAnalyzerAsync(Types("""
-        private readonly {|PAT026:List<Lease<int>>|} _leases = new();
+        private readonly {|PAT026:List<Handle<int>>|} _leases = new();
 
         {|PAT026:IReadOnlyList<Session>|} Sessions { get; } = [];
 
@@ -74,8 +74,8 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
         void Locals()
         {
-            {|PAT026:List<Lease<int>>|} explicitType = new();
-            {|PAT026:Action<Lease<int>>|} callback = _ => { };
+            {|PAT026:List<Handle<int>>|} explicitType = new();
+            {|PAT026:Action<Handle<int>>|} callback = _ => { };
             int Local({|PAT026:HashSet<Session>|} set) => set.Count;
         }
         """));
@@ -85,14 +85,14 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         Types("""
             void M()
             {
-                var leases = new {|#0:List<Lease<int>>|}();
+                var leases = new {|#0:List<Handle<int>>|}();
             }
             """),
-        Diagnostic("PAT026").WithLocation(0).WithArguments("Lease<int>", "move-only ([Owned])", "List<T>", "T"));
+        Diagnostic("PAT026").WithLocation(0).WithArguments("Handle<int>", "non-copyable ([Owned])", "List<T>", "T"));
 
     [Fact]
     public Task Generic_Methods_With_Explicit_Or_Inferred_Type_Arguments() => VerifyAnalyzerAsync(Types("""
-        void M([Owns] Lease<int> lease)
+        void M([Owns] Handle<int> lease)
         {
             var empty = Array.{|PAT026:Empty<Session>|}();
             var copies = Enumerable.{|PAT026:Repeat|}(lease, 3);
@@ -102,25 +102,25 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """).Replace("using System;", "using System;\nusing System.Linq;"));
 
     [Fact]
-    public Task MoveSafe_Type_Parameter_Forwarded_To_A_Copying_Generic() => VerifyAnalyzerAsync(
+    public Task NoCopy_Type_Parameter_Forwarded_To_A_Copying_Generic() => VerifyAnalyzerAsync(
         Types("""
-            sealed class Slots<[MoveSafe] T>
+            sealed class Slots<[NoCopy] T>
             {
                 private readonly {|#0:List<T>|} _copying = new();
-                private readonly MoveList<T> _moving = new();
+                private readonly NoCopyList<T> _moving = new();
             }
             """),
-        Diagnostic("PAT026").WithLocation(0).WithArguments("T", "[MoveSafe] (it may be move-only)", "List<T>", "T"));
+        Diagnostic("PAT026").WithLocation(0).WithArguments("T", "[NoCopy] (it may be non-copyable)", "List<T>", "T"));
 
     [Fact]
     public Task By_Reference_Only_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
         void Zeroed()
         {
-            var lease = new Lease<int>();
-            Helpers.Zero(ref lease, static (ref Lease<int> state) => state.Value = 0);
-            RefAction<Lease<int>> reset = static (ref Lease<int> state) => state.Value = 0;
+            var lease = new Handle<int>();
+            Helpers.Zero(ref lease, static (ref Handle<int> state) => state.Value = 0);
+            RefAction<Handle<int>> reset = static (ref Handle<int> state) => state.Value = 0;
             reset(ref lease);
-            Helpers.Read(in lease, static (in Lease<int> state) => Console.WriteLine(state.Value));
+            Helpers.Read(in lease, static (in Handle<int> state) => Console.WriteLine(state.Value));
             lease.Dispose();
         }
 
@@ -134,24 +134,24 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """));
 
     [Fact]
-    public Task Move_Safe_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
-        void Spans(Span<Lease<int>> slots, ReadOnlySpan<Session> sessions)
+    public Task NoCopy_Generics_Are_Quiet() => VerifyAnalyzerAsync(Types("""
+        void Spans(Span<Handle<int>> slots, ReadOnlySpan<Session> sessions)
         {
             slots[0].Value = sessions.Length;
         }
 
         void Collection()
         {
-            var list = new MoveList<Lease<int>>();
-            list.Add(new Lease<int>());
+            var list = new NoCopyList<Handle<int>>();
+            list.Add(new Handle<int>());
         }
 
         void OwnHelpers()
         {
-            var lease = new Lease<int>();
-            var moved = Own.Give(lease);
-            var explicitMove = Own.Give<Lease<int>>(moved);
-            explicitMove.Dispose();
+            var lease = new Handle<int>();
+            var given = Own.Give(lease);
+            var explicitGive = Own.Give<Handle<int>>(given);
+            explicitGive.Dispose();
         }
 
         async Task<Session> OpenAsync()
@@ -160,7 +160,7 @@ public class PAT026_OwnedTypeInCopyingGenericTests
             return new Session();
         }
 
-        ValueTask<Lease<int>> RentAsync() => ValueTask.FromResult(new Lease<int>());
+        ValueTask<Handle<int>> RentAsync() => ValueTask.FromResult(new Handle<int>());
 
         Task<Session> Ready() => Task.FromResult(new Session());
 
@@ -187,15 +187,15 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """));
 
     [Fact]
-    public Task A_Manifest_Marks_A_Library_Generic_Move_Safe() => VerifyAnalyzerAsync(
+    public Task A_Manifest_Marks_A_Library_Generic_NoCopy() => VerifyAnalyzerAsync(
         Types("""
             void M()
             {
-                var ring = new Ring<Lease<int>>();
-                var copies = new {|PAT026:Copies<Lease<int>>|}();
-                var direct = Factory.{|PAT026:Copy|}(new Lease<int>());
-                var moved = Factory.Move(new Lease<int>());
-                moved.Dispose();
+                var ring = new Ring<Handle<int>>();
+                var copies = new {|PAT026:Copies<Handle<int>>|}();
+                var direct = Factory.{|PAT026:Copy|}(new Handle<int>());
+                var passed = Factory.Pass(new Handle<int>());
+                passed.Dispose();
             }
             """) + """
 
@@ -205,14 +205,14 @@ public class PAT026_OwnedTypeInCopyingGenericTests
 
             public static class Factory
             {
-                public static T Move<T>(T value) => value;
+                public static T Pass<T>(T value) => value;
 
                 public static T Copy<T>(T value) => value;
             }
             """,
-        test => test.TestState.AdditionalFiles.Add(("movesafe.patina.txt", """
-            T:Ring`1 movesafe=true
-            M:Factory.Move``1 movesafe=true
+        test => test.TestState.AdditionalFiles.Add(("nocopy.patina.txt", """
+            T:Ring`1 nocopy=true
+            M:Factory.Pass``1 nocopy=true
             """)));
 
     [Fact]

@@ -317,7 +317,7 @@ public class PAT001_LeakTests
     // ----------------------------------------------------------------------------------- transfers
 
     [Fact]
-    public Task Move_Return_And_Escape_Transfer_Ownership() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Give_Return_And_Escape_Transfer_Ownership() => VerifyAnalyzerAsync(Code.Members("""
         Stream Open(string p)
         {
             var s = File.OpenRead(p);
@@ -346,13 +346,13 @@ public class PAT001_LeakTests
             var list = new List<Stream> { Own.Escape(f) };
 
             var g = File.OpenRead(p);
-            var moved = Own.Give(g);
-            moved.Dispose();
+            var given = Own.Give(g);
+            given.Dispose();
         }
         """));
 
     [Fact]
-    public Task Value_Moved_Into_Local_Must_Be_Released() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Value_Given_To_A_Local_Must_Be_Released() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var a = File.OpenRead(p);
@@ -362,7 +362,7 @@ public class PAT001_LeakTests
         """));
 
     [Fact]
-    public Task Wrapper_Taking_Ownership_Moves_Stream() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Wrapper_Taking_Ownership_Is_Given_The_Stream() => VerifyAnalyzerAsync(Code.Members("""
         string M(string p)
         {
             var s = File.OpenRead(p);
@@ -626,7 +626,7 @@ public class PAT001_LeakTests
         """));
 
     [Fact]
-    public Task Iterator_Yield_Return_Moves() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Iterator_Yield_Return_Gives() => VerifyAnalyzerAsync(Code.Members("""
         IEnumerable<Stream> M(string[] paths)
         {
             foreach (var p in paths)

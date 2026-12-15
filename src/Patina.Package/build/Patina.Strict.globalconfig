@@ -2,8 +2,8 @@
 #
 # Every Patina rule that defaults to Warning becomes an Error, so ownership mistakes fail the build
 # even in projects that don't treat warnings as errors. Rules that are already errors stay errors.
-# Info rules (PAT013, PAT019, PAT024) keep their default; raise PAT019 yourself to forbid unverified
-# assertions such as Own.Move to a parameter that doesn't declare [Owns].
+# Info rules (PAT013, PAT019, PAT024, PAT042, PAT045, PAT048, PAT050) keep their default; raise PAT019
+# yourself to forbid unverified assertions such as Own.Give to a parameter that doesn't declare [Owns].
 #
 # A project's own .editorconfig still wins for any rule it sets, so a single rule can be relaxed.
 is_global = true
@@ -28,4 +28,5 @@ dotnet_diagnostic.PAT026.severity = error
 dotnet_diagnostic.PAT028.severity = error
 dotnet_diagnostic.PAT039.severity = error
 dotnet_diagnostic.PAT047.severity = error
+dotnet_diagnostic.PAT049.severity = error
 dotnet_diagnostic.PAT900.severity = error

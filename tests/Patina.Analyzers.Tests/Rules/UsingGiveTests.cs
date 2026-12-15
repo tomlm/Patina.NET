@@ -14,7 +14,7 @@ public class UsingGiveTests
 {
     [Fact]
     public Task Give_Out_Of_A_Using_Variable_Is_Quiet() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Conditional(Pool<int> pool, bool urgent)
+        void Conditional(TestPool<int> pool, bool urgent)
         {
             using var lease = pool.New();
             if (urgent)
@@ -23,20 +23,20 @@ public class UsingGiveTests
             }
         }
 
-        void Always(Pool<int> pool)
+        void Always(TestPool<int> pool)
         {
             using var lease = pool.New();
             Keeper.Keep(Own.Give(lease));
         }
 
-        Lease<int> Returned(Pool<int> pool)
+        Handle<int> Returned(TestPool<int> pool)
         {
             using var lease = pool.New();
             lease.Touch();
             return Own.Give(lease);
         }
 
-        void InALoop(Pool<int> pool, int n)
+        void InALoop(TestPool<int> pool, int n)
         {
             for (var i = 0; i < n; i++)
             {
@@ -60,7 +60,7 @@ public class UsingGiveTests
 
     [Fact]
     public Task A_Using_Variable_Handed_Off_Without_Own_Give_Is_PAT009() => VerifyAnalyzerAsync(Allocators.Members("""
-        void M(Pool<int> pool)
+        void M(TestPool<int> pool)
         {
             using var lease = pool.New();
             Keeper.Keep({|PAT009:lease|});
@@ -69,21 +69,21 @@ public class UsingGiveTests
 
     [Fact]
     public Task Use_After_Give_Is_PAT002() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Local(Pool<int> pool)
+        void Local(TestPool<int> pool)
         {
             var lease = pool.New();
             Keeper.Keep(Own.Give(lease));
             {|PAT002:lease|}.Touch();
         }
 
-        void Using(Pool<int> pool)
+        void Using(TestPool<int> pool)
         {
             using var lease = pool.New();
             Keeper.Keep(Own.Give(lease));
             {|PAT002:lease|}.Touch();
         }
 
-        void Twice(Pool<int> pool)
+        void Twice(TestPool<int> pool)
         {
             using var lease = pool.New();
             Keeper.Keep(Own.Give(lease));
@@ -93,7 +93,7 @@ public class UsingGiveTests
 
     [Fact]
     public Task Use_After_A_Conditional_Give_Is_PAT003() => VerifyAnalyzerAsync(Allocators.Members("""
-        void M(Pool<int> pool, bool urgent)
+        void M(TestPool<int> pool, bool urgent)
         {
             using var lease = pool.New();
             if (urgent)
@@ -107,13 +107,13 @@ public class UsingGiveTests
 
     [Fact]
     public Task The_Result_Is_Owned() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Leaked(Pool<int> pool)
+        void Leaked(TestPool<int> pool)
         {
             using var lease = pool.New();
             var {|PAT001:given|} = Own.Give(lease);
         }
 
-        void Released(Pool<int> pool)
+        void Released(TestPool<int> pool)
         {
             using var lease = pool.New();
             var given = Own.Give(lease);
@@ -121,7 +121,7 @@ public class UsingGiveTests
             given.Dispose();
         }
 
-        void Dropped(Pool<int> pool)
+        void Dropped(TestPool<int> pool)
         {
             using var lease = pool.New();
             {|PAT008:Own.Give(lease)|};
@@ -130,7 +130,7 @@ public class UsingGiveTests
 
     [Fact]
     public Task Disposing_Or_Reassigning_What_Is_Left_Is_Quiet() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Disposed(Pool<int> pool, bool urgent)
+        void Disposed(TestPool<int> pool, bool urgent)
         {
             var lease = pool.New();
             if (urgent)
@@ -157,7 +157,7 @@ public class UsingGiveTests
             }
         }
 
-        void Reassigned(Pool<int> pool)
+        void Reassigned(TestPool<int> pool)
         {
             var lease = pool.New();
             Keeper.Keep(Own.Give(lease));
@@ -168,7 +168,7 @@ public class UsingGiveTests
 
     [Fact]
     public Task A_Parameter_Is_Given_Away_And_Emptied() => VerifyAnalyzerAsync(Allocators.Members("""
-        void Owned([Owns] Lease<int> lease) => Keeper.Keep(Own.Give(lease));
+        void Owned([Owns] Handle<int> lease) => Keeper.Keep(Own.Give(lease));
 
         void OwnedThenUsed([Owns] Stream s)
         {
@@ -182,10 +182,10 @@ public class UsingGiveTests
 
         sealed class Holder : IDisposable
         {
-            [Owns] private Lease<int> _lease;
+            [Owns] private Handle<int> _lease;
             [Owns] private Stream? _stream;
 
-            public Lease<int> TakeLease() => Own.Give(_lease);
+            public Handle<int> TakeLease() => Own.Give(_lease);
 
             public Stream? TakeStream() => Own.Give(_stream);
 
@@ -199,7 +199,7 @@ public class UsingGiveTests
 
     [Fact]
     public Task A_Value_That_Is_Not_A_Variable_Is_Simply_Handed_On() => VerifyAnalyzerAsync(Allocators.Members("""
-        Lease<int> FromMethod(Pool<int> pool) => Own.Give(pool.New());
+        Handle<int> FromMethod(TestPool<int> pool) => Own.Give(pool.New());
 
         Stream FromProducer(string p) => Own.Give(File.OpenRead(p));
         """));
@@ -209,9 +209,9 @@ public class UsingGiveTests
 
         sealed class Holder : IDisposable
         {
-            [Owns] private readonly Lease<int> _frozen;
+            [Owns] private readonly Handle<int> _frozen;
 
-            public Lease<int> TakeFrozen() => Own.Give({|#0:_frozen|});
+            public Handle<int> TakeFrozen() => Own.Give({|#0:_frozen|});
 
             public void Dispose() => _frozen.Dispose();
         }

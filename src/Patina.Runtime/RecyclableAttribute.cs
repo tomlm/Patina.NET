@@ -15,7 +15,11 @@ namespace Patina.Runtime;
 /// <c>new</c>, with no reflection and the cost of an ordinary call. Plain <c>new T(args)</c> still allocates on the GC heap.
 /// </para>
 /// <para>
-/// A base class must be <c>[Recyclable]</c> too (its fields are reset first, and its constructor runs through the
+/// A class that lives in arenas is better marked <c>[ArenaObject]</c>, which implies <c>[Recyclable]</c> and adds the region
+/// checks; <c>[Recyclable]</c> alone is for classes reused through <see cref="ObjectPool{T}"/>.
+/// </para>
+/// <para>
+/// A base class must be <c>[Recyclable]</c> (or an <c>[ArenaObject]</c> class) too (its fields are reset first, and its constructor runs through the
 /// derived one), or declare no instance fields. A class that declares <c>IDisposable</c> gets a generated <c>Dispose</c>
 /// that releases its <c>[Owns]</c> fields (if any) and then returns the object to the pool it came from; without
 /// <c>IDisposable</c> it lives only in arenas, and Patina reports an <c>[Owns]</c> field there (PAT047), since an arena

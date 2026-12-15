@@ -43,7 +43,7 @@ benchmarks/
 samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/
-  Design Document.md          the full design
+  history/original-design.md  the original implementation plan, kept for history
   Analysis.md, Annotations.md, GeneratedDispose.md, Manifest.md
   rules/                      one page per diagnostic
 ```

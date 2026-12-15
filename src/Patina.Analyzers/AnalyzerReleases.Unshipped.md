@@ -29,3 +29,5 @@ PAT045 | Ownership | Info | OwnershipAnalyzer
 PAT046 | Ownership | Error | OwnershipAnalyzer
 PAT047 | Ownership | Warning | OwnershipAnalyzer
 PAT048 | Ownership | Info | OwnershipAnalyzer
+PAT049 | Ownership | Warning | OwnershipAnalyzer
+PAT050 | Ownership | Info | OwnershipAnalyzer

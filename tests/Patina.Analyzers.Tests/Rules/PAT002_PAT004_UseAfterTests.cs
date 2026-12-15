@@ -7,7 +7,7 @@ namespace Patina.Analyzers.Tests.Rules;
 public class PAT002_UseAfterGiveOrReleaseTests
 {
     [Fact]
-    public Task UseAfterMove_Reports() => VerifyAnalyzerAsync("""
+    public Task UseAfterGive_Reports() => VerifyAnalyzerAsync("""
         using System.IO; using Patina;
         class C {
             void M(string p) {
@@ -20,7 +20,7 @@ public class PAT002_UseAfterGiveOrReleaseTests
         """);
 
     [Fact]
-    public Task UseAfterMove_Into_Owning_Wrapper_Reports() => VerifyAnalyzerAsync(Code.Members("""
+    public Task UseAfterGive_Into_Owning_Wrapper_Reports() => VerifyAnalyzerAsync(Code.Members("""
         void M(string path)
         {
             var s = File.OpenRead(path);
@@ -155,7 +155,7 @@ public class PAT002_UseAfterGiveOrReleaseTests
 public class PAT003_PossibleUseAfterTests
 {
     [Fact]
-    public Task Conditional_Move_Then_Use_Reports() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Conditional_Give_Then_Use_Reports() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p, bool c)
         {
             var {|PAT001:s|} = File.OpenRead(p);
@@ -272,7 +272,7 @@ public class PAT004_DoubleReleaseTests
         """));
 
     [Fact]
-    public Task Release_After_Moved_Reports_Use_After_Move() => VerifyAnalyzerAsync(Code.Members("""
+    public Task Release_After_Given_Reports_Use_After_Give() => VerifyAnalyzerAsync(Code.Members("""
         void M(string p)
         {
             var s = File.OpenRead(p);
@@ -283,13 +283,13 @@ public class PAT004_DoubleReleaseTests
 
     [Fact]
     public Task Custom_Pool_With_Releases_Attribute() => VerifyAnalyzerAsync(Code.Members("""
-        sealed class BufferPool
+        sealed class TestPool
         {
             [return: Owned] public byte[] Get() => new byte[16];
             [Releases(nameof(buffer))] public void Put(byte[] buffer) { }
         }
 
-        void M(BufferPool pool)
+        void M(TestPool pool)
         {
             var a = pool.Get();
             pool.Put(a);

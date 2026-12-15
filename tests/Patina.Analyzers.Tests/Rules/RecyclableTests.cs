@@ -24,6 +24,7 @@ public class RecyclableTests
         }
         """,
         new DiagnosticResult("PAT036", DiagnosticSeverity.Error).WithLocation(0).WithArguments(
+            "[Recyclable]",
             "Box",
             "is generic, and before .NET 9 [UnsafeAccessor] can't reach a generic class's constructor; target .NET 9 or later, or make it non-generic"));
 
@@ -41,6 +42,7 @@ public class RecyclableTests
         }
         """,
         new DiagnosticResult("PAT036", DiagnosticSeverity.Error).WithLocation(0).WithArguments(
+            "[Recyclable]",
             "Node",
             "is generic, and before .NET 9 [UnsafeAccessor] can't reach a generic class's constructor; target .NET 9 or later, or make it non-generic"));
 

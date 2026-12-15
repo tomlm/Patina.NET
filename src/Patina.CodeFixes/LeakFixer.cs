@@ -46,16 +46,16 @@ public sealed class LeakFixer : PatinaFixer
         var compilation = semanticModel.Compilation;
         var disposable = FixHelpers.IsDisposable(local.Type, compilation);
         var asyncOnly = !disposable && FixHelpers.IsAsyncDisposable(local.Type, compilation) && FixHelpers.IsInAsyncFunction(statement);
-        var moved = diagnostic.Properties.ContainsKey(Descriptors.GivenProperty);
+        var given = diagnostic.Properties.ContainsKey(Descriptors.GivenProperty);
         var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
 
         // A 'using' still fits a value given away only with Own.Give(x), which empties the variable it disposes.
-        if (moved && (disposable || asyncOnly))
+        if (given && (disposable || asyncOnly))
         {
-            moved = !GivenOnlyWithOwnGive(statement, local, semanticModel, await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false), cancellationToken);
+            given = !GivenOnlyWithOwnGive(statement, local, semanticModel, await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false), cancellationToken);
         }
 
-        if (!moved && (disposable || asyncOnly) && statement.Parent is BlockSyntax or GlobalStatementSyntax && !IsWritten(statement, local, semanticModel, cancellationToken))
+        if (!given && (disposable || asyncOnly) && statement.Parent is BlockSyntax or GlobalStatementSyntax && !IsWritten(statement, local, semanticModel, cancellationToken))
         {
             fixes.Add(new PatinaFix(
                 asyncOnly ? $"Declare '{local.Name}' with 'await using'" : $"Declare '{local.Name}' with 'using'",
@@ -294,8 +294,8 @@ public sealed class LeakFixer : PatinaFixer
 /// value in a <c>finally</c> instead, where every hand-off becomes <c>Own.Give(x)</c>: the finally then releases it
 /// only on the paths that kept it.
 /// </summary>
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingMoveFixer)), Shared]
-public sealed class UsingMoveFixer : PatinaFixer
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingGiveFixer)), Shared]
+public sealed class UsingGiveFixer : PatinaFixer
 {
     public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT009_GiveAwayUsing.Id);
 

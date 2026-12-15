@@ -13,14 +13,14 @@ internal enum FlowEventKind : byte
     /// <summary>The variable was released (disposed, returned, freed).</summary>
     Release,
 
-    /// <summary>The variable was explicitly moved: <c>Own.Give</c>, <c>return</c>, an <c>[Owns]</c> member.</summary>
+    /// <summary>The variable was explicitly given away: <c>Own.Give</c>, <c>return</c>, an <c>[Owns]</c> member.</summary>
     Give,
 
-    /// <summary>The variable was moved by aliasing it (<c>var b = a;</c>) without <c>Own.Give</c>.</summary>
+    /// <summary>The variable was given away by aliasing it (<c>var b = a;</c>) without <c>Own.Give</c>.</summary>
     ImplicitGive,
 
-    /// <summary>The variable was moved out of a <c>using</c> scope that will still dispose it.</summary>
-    MoveOutOfUsing,
+    /// <summary>The variable was given away out of a <c>using</c> scope that will still dispose it.</summary>
+    GiveOutOfUsing,
 
     /// <summary>The variable's value was stored somewhere that does not own it (field, collection, box).</summary>
     StoreEscape,
@@ -67,7 +67,7 @@ internal enum FlowEventFlags : byte
 {
     None = 0,
 
-    /// <summary>The move repeats in a loop that never reassigns the variable.</summary>
+    /// <summary>The give repeats in a loop that never reassigns the variable.</summary>
     InLoop = 1,
 }
 

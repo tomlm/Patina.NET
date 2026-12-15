@@ -157,7 +157,7 @@ internal static class ProducerRules
             case IArgumentOperation argument:
                 // Own.Give(...) as an argument is the caller saying "the callee takes it", even if the callee
                 // does not declare [Owns] (an unannotated library). Trust it, like Own.Escape.
-                if (producer is IInvocationOperation explicitMove && OwnershipModel.GetOwnHelper(explicitMove.TargetMethod) == OwnHelper.Give)
+                if (producer is IInvocationOperation explicitGive && OwnershipModel.GetOwnHelper(explicitGive.TargetMethod) == OwnHelper.Give)
                 {
                     return (Verdict.Fine, string.Empty);
                 }
@@ -172,7 +172,7 @@ internal static class ProducerRules
                 // Released or consumed ([Consuming]) by the call, or carried on by a fluent call: a [return: This] result is
                 // the owned temporary itself, and is judged where it goes in turn.
                 var callOwnership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
-                var releases = callOwnership.ReleasesReceiver || callOwnership.Consuming || callOwnership.ReturnsThis;
+                var releases = callOwnership.ReleasesReceiver || callOwnership.Consuming || callOwnership.ReturnsReceiver;
                 var fluent = invocation.Type is { } returned && child.Type is { } receiver
                              && (SymbolEqualityComparer.Default.Equals(returned, receiver) || InheritsFrom(receiver, returned));
                 return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);

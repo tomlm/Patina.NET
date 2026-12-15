@@ -12,7 +12,7 @@ namespace Patina.Analyzers.Rules;
 /// The receiver contracts <c>[Consuming]</c> and <c>[return: This]</c>. PAT027: <c>[Consuming]</c> where it cannot
 /// apply. PAT028: a <c>[Consuming]</c> call on a receiver that is only borrowed. PAT029: a <c>[return: This]</c> method
 /// that does not return its receiver. PAT030: an override or implementation that breaks an inherited <c>[return: This]</c>.
-/// PAT031: both attributes on one method. The moves themselves (use after consume, the obligation on <c>this</c> inside
+/// PAT031: both attributes on one method. The gives themselves (use after consume, the obligation on <c>this</c> inside
 /// a <c>[Consuming]</c> method) are judged by the dataflow.
 /// </summary>
 internal static class ReceiverContractRules
@@ -23,7 +23,7 @@ internal static class ReceiverContractRules
         var method = (IMethodSymbol)context.Symbol;
         var attributes = method.GetAttributes();
         var consumes = FindAttribute(attributes, PatinaNames.Consuming);
-        var returns = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis);
+        var returns = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver);
         if (consumes is null && returns is null)
         {
             return;
@@ -32,7 +32,7 @@ internal static class ReceiverContractRules
         var location = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
         if (consumes is not null && returns is not null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT031_ConsumingAndReturnsThis, AttributeLocation(consumes, location), method.Name));
+            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT031_ConsumingAndReturnsReceiver, AttributeLocation(consumes, location), method.Name));
         }
         else if (consumes is not null)
         {
@@ -60,7 +60,7 @@ internal static class ReceiverContractRules
                         : null;
             if (reason is not null)
             {
-                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT029_ReturnsThisViolated, location, method.Name, reason));
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT029_ReturnsReceiverViolated, location, method.Name, reason));
             }
         }
     }
@@ -83,21 +83,21 @@ internal static class ReceiverContractRules
 
         var returned = operation.ReturnedValue is { } value ? Abbreviate(value.Syntax.ToString()) : "nothing";
         var location = operation.ReturnedValue?.Syntax.GetLocation() ?? operation.Syntax.GetLocation();
-        if (OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsThis))
+        if (OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver))
         {
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.PAT029_ReturnsThisViolated,
+                Descriptors.PAT029_ReturnsReceiverViolated,
                 location,
                 method.Name,
                 $"must return 'this' on every path, but returns '{returned}'"));
             return;
         }
 
-        if (OwnershipModel.FindInheritedContract(method, PatinaNames.ReturnsThis) is { } contract)
+        if (OwnershipModel.FindInheritedContract(method, PatinaNames.ReturnsReceiver) is { } contract)
         {
             var how = contract.ContainingType?.TypeKind == TypeKind.Interface ? "implements" : "overrides";
             context.ReportDiagnostic(Diagnostic.Create(
-                Descriptors.PAT030_ReturnsThisNotSatisfied,
+                Descriptors.PAT030_ReturnsReceiverNotSatisfied,
                 location,
                 method.Name,
                 how,
@@ -124,7 +124,7 @@ internal static class ReceiverContractRules
         var receiver = OperationHelpers.ResolveConditionalInstance(invocation.Instance);
         string? through = null;
         for (var depth = 0; depth < 32 && receiver is IInvocationOperation { Instance: { } inner } chained
-                                       && model.GetMethodOwnership(chained.TargetMethod, tracking).ReturnsThis; depth++)
+                                       && model.GetMethodOwnership(chained.TargetMethod, tracking).ReturnsReceiver; depth++)
         {
             through ??= chained.TargetMethod.Name;
             receiver = OperationHelpers.ResolveConditionalInstance(inner);

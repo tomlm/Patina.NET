@@ -49,9 +49,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT026_OwnedTypeInCopyingGeneric,
         Descriptors.PAT027_InvalidConsuming,
         Descriptors.PAT028_ConsumedReceiverIsBorrowed,
-        Descriptors.PAT029_ReturnsThisViolated,
-        Descriptors.PAT030_ReturnsThisNotSatisfied,
-        Descriptors.PAT031_ConsumingAndReturnsThis,
+        Descriptors.PAT029_ReturnsReceiverViolated,
+        Descriptors.PAT030_ReturnsReceiverNotSatisfied,
+        Descriptors.PAT031_ConsumingAndReturnsReceiver,
         Descriptors.PAT042_UndeclaredOwnership,
         Descriptors.PAT043_InvalidNativeObject,
         Descriptors.PAT044_NativeObjectHasManagedField,
@@ -59,6 +59,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT046_NativeObjectFromManagedArena,
         Descriptors.PAT047_OwnsOnArenaOnlyType,
         Descriptors.PAT048_GiveClearsReadonlyField,
+        Descriptors.PAT049_ArenaObjectInObjectPool,
+        Descriptors.PAT050_RedundantRecyclable,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -113,10 +115,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);
         context.RegisterSyntaxNodeAction(
-            syntaxContext => MoveSafeRules.AnalyzeGenericName(syntaxContext, model),
+            syntaxContext => NoCopyRules.AnalyzeGenericName(syntaxContext, model),
             Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
         context.RegisterOperationAction(
-            operationContext => MoveSafeRules.AnalyzeInvocation(operationContext, model),
+            operationContext => NoCopyRules.AnalyzeInvocation(operationContext, model),
             OperationKind.Invocation);
         context.RegisterSymbolAction(
             symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
@@ -127,6 +129,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
         {
             context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
+            context.RegisterSyntaxNodeAction(ArenaObjectRules.AnalyzeGenericName, Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
+            context.RegisterSymbolAction(ArenaObjectRules.AnalyzeType, SymbolKind.NamedType);
         }
         // [NativeObject] (PAT046): only where Patina.Runtime.Native's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(NativeObjectModelBuilder.AttributeMetadataName) is not null)
@@ -200,15 +204,15 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             var isEntry = tracker is not null && tracker.IsEntry(method);
 
             // A [Consuming] method owns its receiver, and with it the receiver's [Owns] members.
-            var consumesThis = OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsThis(method) && model.IsTracked(type, tracking);
+            var consumesReceiver = OwnershipModel.IsConsuming(method) && !OwnershipModel.IsReturnsReceiver(method) && model.IsTracked(type, tracking);
 
             // Cheap gate before building a control-flow graph: anything owned in this body at all?
-            if (!isEntry && !consumesThis && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
+            if (!isEntry && !consumesReceiver && !HasOwnsParameter(method) && !MayTrackOwnership(root, model, tracking))
             {
                 continue;
             }
 
-            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesThis ? OwnsMembers(type) : null;
+            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesReceiver ? OwnsMembers(type) : null;
 
             var graph = context.GetControlFlowGraph(block);
             var captured = CaptureAnalysis.Analyze(root, model, tracking);

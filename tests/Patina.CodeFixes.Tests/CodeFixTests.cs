@@ -774,7 +774,7 @@ public class DiscardFixerTests
 public class AliasFixerTests
 {
     [Fact]
-    public Task Inserts_Own_Move() => VerifyFix<AliasFixer>.RunAsync(
+    public Task Inserts_Own_Give() => VerifyFix<AliasFixer>.RunAsync(
         """
         using System.IO;
 

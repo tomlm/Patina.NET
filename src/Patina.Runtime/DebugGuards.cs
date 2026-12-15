@@ -70,7 +70,7 @@ public static class DebugGuards
     /// Fills <paramref name="array"/> with <see cref="PoisonByte"/>, or clears it when <typeparamref name="T"/> holds
     /// references (bytes can't be written over references; clearing drops them instead).
     /// </summary>
-    internal static void Poison<[MoveSafe] T>(T[] array)
+    internal static void Poison<[NoCopy] T>(T[] array)
     {
         if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
         {
