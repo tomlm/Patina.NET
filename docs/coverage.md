@@ -22,7 +22,7 @@ yourself.
 | 9 | Dangling borrow (view or lambda outlives owner) | ✅ [PAT021](rules/PAT021.md) | ✅ |
 | 10 | Allocation outlives its allocator | ✅ [PAT025](rules/PAT025.md) | ✅ |
 | 11 | Arena object escapes its region | ✅ [PAT032](rules/PAT032.md) | ✅ |
-| 12 | Use after arena reset | ✅ [PAT035](rules/PAT035.md), [PAT002](rules/PAT002.md) | ✅ |
+| 12 | Use after arena reset | ✅ [PAT035](rules/PAT035.md), [PAT002](rules/PAT002.md); Debug builds also check every access through a [`[NativeObject]`](NativeObjects.md) handle | ✅ |
 | 13 | Borrow held across `await` | ⚠️ [PAT033](rules/PAT033.md), arena objects only | ⚠️ same |
 | 14 | Releasing a value you only borrowed | ✅ [PAT007](rules/PAT007.md) | ✅ |
 | 15 | Moving out of something an owner still holds | ✅ [PAT023](rules/PAT023.md), [PAT018](rules/PAT018.md) | ✅ |

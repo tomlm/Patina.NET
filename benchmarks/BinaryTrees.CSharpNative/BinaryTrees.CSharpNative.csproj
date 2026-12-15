@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    binary-trees in C# with Patina: binarytrees.ks from Keen#'s benchmarks/BinaryTrees, written by hand with
+    [NativeObject] instead of compiled by Keen#. TreeNode is a struct in a NativeArena, used through its generated
+    TreeNodeRef handle. Settings match Keen#'s BinaryTrees.props (the published fastest C# program's): server GC,
+    concurrent GC, NativeAOT with speed optimization and the native instruction set, so it compares with Keen#'s
+    BinaryTrees.NoGC (hand-lowered) and BinaryTrees.KeenNative (compiled .ks). BenchHost.cs is Keen#'s harness.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <IlcInstructionSet>native</IlcInstructionSet>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime.Native\Patina.Runtime.Native.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

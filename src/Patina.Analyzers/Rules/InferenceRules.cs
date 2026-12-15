@@ -23,6 +23,14 @@ internal static class InferenceRules
             return;
         }
 
+        // A [NativeObject] or [Recyclable] constructor is called through the generated factories, which declare what
+        // the constructor keeps.
+        if (method.MethodKind == MethodKind.Constructor
+            && (Patina.Generation.NativeObjectModelBuilder.IsNativeObject(method.ContainingType) || Patina.Generation.RecyclableModelBuilder.IsRecyclable(method.ContainingType)))
+        {
+            return;
+        }
+
         var inference = model.GetInference(tracking);
         if (inference.IsInferable(method) || inference.GetImplied(method) is not { } implied)
         {

@@ -54,6 +54,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT031_ConsumingAndReturnsThis,
         Descriptors.PAT041_InvalidMovedMethod,
         Descriptors.PAT042_UndeclaredOwnership,
+        Descriptors.PAT043_InvalidNativeObject,
+        Descriptors.PAT044_NativeObjectHasManagedField,
+        Descriptors.PAT045_NativeObjectFieldByValue,
+        Descriptors.PAT046_NativeObjectFromManagedArena,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -124,6 +128,12 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         {
             context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
         }
+        // [NativeObject] (PAT046): only where Patina.Runtime.Native's attribute exists at all.
+        if (context.Compilation.GetTypeByMetadataName(NativeObjectModelBuilder.AttributeMetadataName) is not null)
+        {
+            context.RegisterOperationAction(NativeObjectRules.AnalyzeInvocation, OperationKind.Invocation);
+        }
+
         context.RegisterOperationAction(
             operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.Invocation);

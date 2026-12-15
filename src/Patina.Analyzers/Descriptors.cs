@@ -304,6 +304,34 @@ internal static class Descriptors
         DiagnosticSeverity.Info,
         "Patina infers ownership attributes from the bodies of members only this compilation calls (private, and internal without [InternalsVisibleTo]). A public member is called from code Patina doesn't see, so its signature has to state what its body does: callers rely on it, as they rely on a Rust signature. The code fix adds the attributes the body implies.");
 
+    public static readonly DiagnosticDescriptor PAT043_InvalidNativeObject = Create(
+        "PAT043",
+        "Invalid [NativeObject] type",
+        "[NativeObject] '{0}' can't be generated: {1}",
+        DiagnosticSeverity.Error,
+        "[NativeObject] makes a struct a native object: the generator writes a handle type ('<Name>Ref') with its members, and arena factories. The struct must be a top-level, non-generic 'partial struct' (not a ref struct), the project must allow unsafe code (the handle holds a pointer), and the handle's name must be free.");
+
+    public static readonly DiagnosticDescriptor PAT044_NativeObjectHasManagedField = Create(
+        "PAT044",
+        "[NativeObject] struct has a managed field",
+        "[NativeObject] '{0}' can't live in native memory: field '{1}' is a '{2}', which the garbage collector has to see",
+        DiagnosticSeverity.Error,
+        "A native object lives in memory the garbage collector doesn't scan, so it can't hold a reference: a class, string, array or delegate, or a struct containing one. Keep the object unmanaged: hold other native objects through their handles, text as an index or a native buffer, and GC objects outside it (in a table it indexes into).");
+
+    public static readonly DiagnosticDescriptor PAT045_NativeObjectFieldByValue = Create(
+        "PAT045",
+        "Native object held by value",
+        "Field '{0}' holds a '{1}' by value, a copy inside this object; to refer to another native object, use its handle '{2}'",
+        DiagnosticSeverity.Info,
+        "A native object's struct as a field type embeds a copy of it. That is valid, but a reference to another object, the way a class field works, is its handle: '<Name>Ref'.");
+
+    public static readonly DiagnosticDescriptor PAT046_NativeObjectFromManagedArena = Create(
+        "PAT046",
+        "Native object allocated from a managed arena",
+        "'{0}' is a [NativeObject], but '{1}' allocates it from a managed Arena, whose memory can move; allocate it from a NativeArena",
+        DiagnosticSeverity.Error,
+        "A native object is reached through a pointer, which must stay valid until its arena is reset. A managed Arena keeps its values in GC arrays, which the garbage collector may move, so a pointer into one can go stale. Allocate native objects from a NativeArena (Patina.Runtime.Native), whose chunks never move.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

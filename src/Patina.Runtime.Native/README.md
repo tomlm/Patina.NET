@@ -34,6 +34,29 @@ set should stay out of the GC's view.
 | `NativeAllocator`        | Typed allocation over any `INativeAllocator` (`NativeAllocator.New<T, TAlloc>(ref alloc)`, `NativeAllocator.Free`) and over any `IArena` (`NewObject<T, TArena>`). |
 | `NativeMemoryManager<T>` | Lends a native block or a `NativeBuffer<T>` to `Memory<T>`-based APIs (`Stream.ReadAsync`, sockets, pipelines). Create it once and retarget it. |
 
+## Native objects: `[NativeObject]`
+
+A struct in a `NativeArena`, used like a class. Mark a `partial struct` `[NativeObject]` and Patina's generator (in the
+[Patina.NET](https://www.nuget.org/packages/Patina.NET) package) writes `<Name>Ref`, a handle holding one pointer whose
+members forward to the object's, plus `arena.New<Name>(...)` factories that run the constructor in place:
+
+```csharp
+[NativeObject]
+public partial struct TreeNode
+{
+    public TreeNodeRef Left, Right;
+    public TreeNode(TreeNodeRef left, TreeNodeRef right) { Left = left; Right = right; }
+    public int Check() => 1 + (Left.IsNull ? 0 : Left.Check() + Right.Check());
+}
+
+using var arena = new NativeArena();
+TreeNodeRef node = arena.New<TreeNode>(left, right);   // in native memory, constructor run in place
+int n = node.Left.Check();                              // no pointers, no unsafe at the call site
+```
+
+Handles live in their arena's region: Patina reports one that escapes it (PAT032) or is used after `Reset()` (PAT035),
+and Debug builds check every access at run time. **[More →](https://github.com/tomlm/Patina.NET/blob/main/docs/NativeObjects.md)**
+
 ## The allocator layers
 
 `INativeAllocator` is the low-level layer: raw blocks at any power-of-two alignment, one shape for a heap (frees each

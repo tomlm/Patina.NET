@@ -51,4 +51,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT040](PAT040.md): Recycled object factory called for a different class | Error | `arena.New<Derived>(...)` resolves to a `[Recyclable]` base class's factory, because `Derived` has no constructor taking those arguments |  |
 | [PAT041](PAT041.md): Invalid [return: Moved] method | Error | `[return: Moved]` on a method that isn't an instance method of a tracked struct returning that struct, or that doesn't assign `this = default` on every path that returns |  |
 | [PAT042](PAT042.md): Ownership of a public member isn't declared | Info | A public member's body implies `[Owns]`, `[Borrowed]`, `[StoredIn]`, `[return: Owned]`, `[return: RegionOf]` or `[return: This]`, which its signature lacks (Patina infers them for members only this compilation calls) | Add inferred ownership attributes (Fix All) |
+| [PAT043](PAT043.md): Invalid [NativeObject] type | Error | `[NativeObject]` on a type the generator can't take: not a partial struct, nested, generic, a ref struct, unsafe code not allowed, or the handle's name taken |  |
+| [PAT044](PAT044.md): [NativeObject] struct has a managed field | Error | A `[NativeObject]` struct has a field the GC has to see (a class, string, array...) |  |
+| [PAT045](PAT045.md): Native object held by value | Info | A field holds another native object by value where its handle (`<Name>Ref`) was probably meant |  |
+| [PAT046](PAT046.md): Native object allocated from a managed arena | Error | A `[NativeObject]` struct allocated from a managed `Arena`, whose memory can move |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

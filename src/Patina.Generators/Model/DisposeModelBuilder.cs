@@ -30,6 +30,15 @@ internal enum GenerationProblemKind
 
     /// <summary>PAT038: a [Recyclable] type has no public or internal constructor.</summary>
     RecyclableNoConstructor,
+
+    /// <summary>PAT043: [NativeObject] on a type the generator can't take (not a partial struct, nested, generic, ...).</summary>
+    NativeObjectInvalidType,
+
+    /// <summary>PAT044: a [NativeObject] struct has a managed field, so it can't live in native memory.</summary>
+    NativeObjectManagedField,
+
+    /// <summary>PAT045 (Info): a field holds another native object by value where its handle was probably meant.</summary>
+    NativeObjectFieldByValue,
 }
 
 internal readonly struct GenerationProblem
