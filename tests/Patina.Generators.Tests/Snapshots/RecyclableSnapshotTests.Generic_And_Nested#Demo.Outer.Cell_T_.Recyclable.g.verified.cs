@@ -9,17 +9,17 @@ namespace Demo
         partial class Cell<T> : global::Patina.Runtime.IRecyclable<global::Demo.Outer.Cell<T>>
         {
             /// <summary>A blank object for an allocator to hold: no constructor runs (the factories run one each time it is handed out).</summary>
-            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
             static global::Demo.Outer.Cell<T> global::Patina.Runtime.IRecyclable<global::Demo.Outer.Cell<T>>.CreateBlank()
                 => (global::Demo.Outer.Cell<T>)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Demo.Outer.Cell<T>));
 
             /// <summary>The pool this object goes back to when it is disposed; null for an object from an arena or the heap.</summary>
-            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
             object? global::Patina.Runtime.IRecyclable<global::Demo.Outer.Cell<T>>.Home { get; set; }
 
 #if DEBUG
             /// <summary>The generation of the arena this object came from (the debug check behind <see cref="ThrowIfStale"/>).</summary>
-            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
             [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
             internal global::Patina.Runtime.ArenaGeneration __patinaGeneration;
 #endif
@@ -29,7 +29,7 @@ namespace Demo
             /// been reset or disposed since. Call it at the start of members that may be reached through a stale reference; the
             /// call is removed from code compiled without DEBUG.
             /// </summary>
-            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
             [global::System.Diagnostics.Conditional("DEBUG")]
             public void ThrowIfStale()
             {
@@ -39,7 +39,7 @@ namespace Demo
             }
 
             /// <summary>What the generated factories run on a recycled <see cref="Cell"/>: the field reset, the arena stamp, the constructors.</summary>
-            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+            [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
             [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
             internal static class __PatinaRecycling_Cell
             {
@@ -88,7 +88,7 @@ namespace Demo
     /// The factories behind <c>arena.New&lt;Cell&gt;(...)</c> and <c>pool.New(...)</c>, for code that is generic over
     /// <see cref="global::Patina.Runtime.IArena"/>: each takes an object, resets its fields, and runs a constructor of <see cref="global::Demo.Outer.Cell{T}"/> on it.
     /// </summary>
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     internal static class Outer_CellRecycling<T> where T : notnull
     {
@@ -114,7 +114,7 @@ namespace Demo
     }
 
     /// <summary>Recycled <see cref="global::Demo.Outer.Cell{T}"/> objects from an arena (<c>arena.New&lt;Cell&gt;(...)</c>) or a pool (<c>pool.New(...)</c>).</summary>
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     internal static class Outer_CellOf1RecyclingExtensions
     {
         /// <summary>

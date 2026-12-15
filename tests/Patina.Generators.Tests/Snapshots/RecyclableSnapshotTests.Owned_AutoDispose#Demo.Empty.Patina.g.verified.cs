@@ -6,10 +6,10 @@ namespace Demo
 {
     partial class Empty : global::System.IDisposable
     {
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         private int _patinaDisposed;
 
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         public void Dispose()
         {
             if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
@@ -19,10 +19,10 @@ namespace Demo
 
         partial void OnDisposing();
 
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         private bool IsDisposed => global::System.Threading.Volatile.Read(ref _patinaDisposed) != 0;
 
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         private void ThrowIfDisposed()
         {
             if (IsDisposed) throw new global::System.ObjectDisposedException(GetType().FullName);

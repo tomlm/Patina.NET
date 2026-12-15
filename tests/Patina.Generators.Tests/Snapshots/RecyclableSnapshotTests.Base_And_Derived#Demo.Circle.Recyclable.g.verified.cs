@@ -7,12 +7,12 @@ namespace Demo
     partial class Circle : global::Patina.Runtime.IRecyclable<global::Demo.Circle>
     {
         /// <summary>A blank object for an allocator to hold: no constructor runs (the factories run one each time it is handed out).</summary>
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         static global::Demo.Circle global::Patina.Runtime.IRecyclable<global::Demo.Circle>.CreateBlank()
             => (global::Demo.Circle)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Demo.Circle));
 
         /// <summary>The pool this object goes back to when it is disposed; null for an object from an arena or the heap.</summary>
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         object? global::Patina.Runtime.IRecyclable<global::Demo.Circle>.Home
         {
             get => ((global::Patina.Runtime.IRecyclable<global::Demo.Shape>)this).Home;
@@ -20,7 +20,7 @@ namespace Demo
         }
 
         /// <summary>What the generated factories run on a recycled <see cref="Circle"/>: the field reset, the arena stamp, the constructors.</summary>
-        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+        [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
         [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
         internal static class __PatinaRecycling_Circle
         {
@@ -72,7 +72,7 @@ namespace Demo
     /// The factories behind <c>arena.New&lt;Circle&gt;(...)</c> and <c>pool.New(...)</c>, for code that is generic over
     /// <see cref="global::Patina.Runtime.IArena"/>: each takes an object, resets its fields, and runs a constructor of <see cref="global::Demo.Circle"/> on it.
     /// </summary>
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public static class CircleRecycling
     {
@@ -98,7 +98,7 @@ namespace Demo
     }
 
     /// <summary>Recycled <see cref="global::Demo.Circle"/> objects from an arena (<c>arena.New&lt;Circle&gt;(...)</c>) or a pool (<c>pool.New(...)</c>).</summary>
-    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "1.5.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     public static class CircleRecyclingExtensions
     {
         /// <summary>
