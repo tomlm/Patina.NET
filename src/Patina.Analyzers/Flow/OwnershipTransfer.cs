@@ -271,10 +271,20 @@ internal sealed class OwnershipTransfer
             _ => null,
         };
 
-    /// <summary><c>Own.Move(ref x)</c>: the move that also resets the variable to its default.</summary>
-    private static bool IsClearingMove(IOperation? consumer)
+    /// <summary>
+    /// <c>Own.Move(ref x)</c> or <c>x.Move()</c> (<c>[return: Moved]</c>): the move that also resets the variable to its
+    /// default.
+    /// </summary>
+    private bool IsClearingMove(IOperation? consumer, IOperation child)
         => consumer is IArgumentOperation { Parameter.RefKind: RefKind.Ref, Parent: IInvocationOperation helper }
-           && OwnershipModel.GetOwnHelper(helper.TargetMethod) == OwnHelper.Move;
+              && OwnershipModel.GetOwnHelper(helper.TargetMethod) == OwnHelper.Move
+           || IsReceiverMove(consumer, child);
+
+    /// <summary><c>x.Move()</c>: a <c>[return: Moved]</c> method called on the variable itself.</summary>
+    private bool IsReceiverMove(IOperation? consumer, IOperation child)
+        => consumer is IInvocationOperation invocation
+           && invocation.Instance == child
+           && _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking).MovesReceiver;
 
     // ---------------------------------------------------------------------------------------------
     // Walk
@@ -695,8 +705,10 @@ internal sealed class OwnershipTransfer
             case Action.Move:
             case Action.ImplicitMove:
             case Action.HandOff:
+                // x.Move() empties the 'using' variable, so the using's Dispose has nothing left to release: not PAT009.
                 var outOfUsing = (before & OwnState.Live) != 0
                                  && _context.IsUsingVariable(variable)
+                                 && !IsReceiverMove(consumer, child)
                                  && !MoveStaysInUsingScope(consumer, child);
                 if (report)
                 {
@@ -722,7 +734,7 @@ internal sealed class OwnershipTransfer
                     MarkOwnedTemporary(consumer, reference, variable);
                 }
 
-                _state[variable] = IsClearingMove(consumer) ? OwnState.Vacated : OwnState.Moved;
+                _state[variable] = IsClearingMove(consumer, child) ? OwnState.Vacated : OwnState.Moved;
                 break;
 
             case Action.Take:
@@ -1135,6 +1147,10 @@ internal sealed class OwnershipTransfer
         {
             _ownedTemporaries[invocation] = source; // Own.Move(x) / Own.Take(ref x)
         }
+        else if (consumer is IInvocationOperation receiverMove && IsReceiverMove(consumer, reference))
+        {
+            _ownedTemporaries[receiverMove] = source; // x.Move()
+        }
         else
         {
             _ownedTemporaries[reference] = source; // var b = a;
@@ -1413,8 +1429,8 @@ internal sealed class OwnershipTransfer
                 var receiverOwnership = _context.Model.GetMethodOwnership(invocation.TargetMethod, _context.Tracking);
                 return receiverOwnership.ReleasesReceiver
                     ? Action.Release
-                    : receiverOwnership.Consuming
-                        ? Action.Move // [Consuming]: the method takes the receiver
+                    : receiverOwnership.Consuming || receiverOwnership.MovesReceiver
+                        ? Action.Move // [Consuming]: the method takes the receiver; [return: Moved]: x.Move() hands it to the result
                         : Action.Use;
 
             case IArgumentOperation argument:

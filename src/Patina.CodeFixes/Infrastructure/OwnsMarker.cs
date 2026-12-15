@@ -62,6 +62,7 @@ internal static class EquivalenceKeys
     public const string UsingDiscard = "Patina.UsingDiscard";
     public const string InsertMove = "Patina.InsertMove";
     public const string UsingToFinally = "Patina.UsingToFinally";
+    public const string UseMove = "Patina.UseMove";
     public const string ReturnToRentalPool = "Patina.ReturnToRentalPool";
     public const string DeclareDisposeAsync = "Patina.DeclareDisposeAsync";
     public const string MakePartial = "Patina.MakePartial";

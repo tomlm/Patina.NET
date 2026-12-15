@@ -33,6 +33,9 @@ internal static class Allocators
 
             public readonly void Touch() { }
 
+            [return: Moved]
+            public Lease<T> Move() { var moved = this; this = default; return moved; }
+
             public void Dispose() { }
         }
 

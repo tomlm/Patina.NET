@@ -136,6 +136,20 @@ public struct InstancePool<[MoveSafe] T> : IInstancePool<T>, IDisposable
     }
 
     /// <summary>
+    /// Moves this InstancePool out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// </summary>
+    /// <returns>The value this variable held; its new owner releases it.</returns>
+    [return: Moved]
+    public InstancePool<T> Move()
+    {
+        var moved = this;
+        this = default;
+        return moved;
+    }
+
+    /// <summary>
     /// Lets go of the returned objects the pool holds, for the GC to reclaim. Objects still out are dropped as usual and
     /// then left to the GC. Disposing <see cref="Shared"/> does nothing. Safe to call twice.
     /// </summary>

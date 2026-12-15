@@ -290,6 +290,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "A [Recyclable] class's arena factory, New<T>(...), is generic so that arena.New<Node>(...) reads like a constructor call. A [Recyclable] subclass satisfies its base's factory too, and when the subclass has no constructor of its own taking the same arguments, the call resolves to the base's factory, which would build a base object and fail at run time. Pass arguments that match one of the subclass's constructors.");
 
+    public static readonly DiagnosticDescriptor PAT041_InvalidMovedMethod = Create(
+        "PAT041",
+        "Invalid [return: Moved] method",
+        "[return: Moved] method '{0}' {1}",
+        DiagnosticSeverity.Error,
+        "[return: Moved] marks a clearing move: an instance method of an owned struct that returns the receiver's value and leaves the receiver default, so 'x.Move()' moves x the way 'Own.Move(ref x)' does. Callers rely on the receiver being empty afterwards (a 'using' disposes it again), so the method must belong to a struct Patina tracks ([Owned] or disposable), return that struct, and assign 'this = default' (or call 'Own.Take(ref this)') on every path that returns.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

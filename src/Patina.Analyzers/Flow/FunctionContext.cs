@@ -333,6 +333,9 @@ internal sealed class FunctionContext
                     IInvocationOperation { Arguments.Length: 1 } invocation
                         when OwnershipModel.GetOwnHelper(invocation.TargetMethod) is OwnHelper.Move or OwnHelper.Take
                         => invocation.Arguments[0].Value,
+                    IInvocationOperation { Instance: { } moved } receiverMove
+                        when Model.GetMethodOwnership(receiverMove.TargetMethod, Tracking).MovesReceiver
+                        => moved, // var b = a.Move();
                     ILocalReferenceOperation or IParameterReferenceOperation => value,
                     _ => null,
                 };

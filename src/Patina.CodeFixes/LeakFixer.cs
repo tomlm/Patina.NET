@@ -274,8 +274,10 @@ public sealed class LeakFixer : PatinaFixer
 
 /// <summary>
 /// PAT009: a <c>using</c> local is moved out (returned, handed to an owner), so the <c>using</c> would dispose a
-/// value someone else now owns. Drop the <c>using</c> and release it in a <c>finally</c> instead, where every
-/// hand-off becomes <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
+/// value someone else now owns. For a struct with a clearing <c>Move()</c> (<c>[return: Moved]</c>), the hand-off
+/// becomes <c>x.Move()</c>, which empties the variable so the <c>using</c> releases nothing; that fix comes first.
+/// Otherwise, drop the <c>using</c> and release it in a <c>finally</c> instead, where every hand-off becomes
+/// <c>Own.Take(ref x)</c>: the finally then releases it only on the paths that kept it.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UsingMoveFixer)), Shared]
 public sealed class UsingMoveFixer : PatinaFixer
@@ -285,6 +287,27 @@ public sealed class UsingMoveFixer : PatinaFixer
     internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        if (semanticModel?.GetSymbolInfo(node, cancellationToken).Symbol is ILocalSymbol { Type.IsValueType: true } structLocal
+            && node is ExpressionSyntax movedReference
+            && FindClearingMove(structLocal.Type) is { } move)
+        {
+            // 'Own.Move(x)' or plain 'x' becomes 'x.Move()'.
+            var target = movedReference.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: InvocationExpressionSyntax helper } }
+                         && semanticModel.GetSymbolInfo(helper, cancellationToken).Symbol is IMethodSymbol { Name: "Move", ContainingType: { Name: "Own", ContainingNamespace.Name: "Patina" } }
+                ? (ExpressionSyntax)helper
+                : movedReference;
+            var call = SyntaxFactory.InvocationExpression(
+                    SyntaxFactory.MemberAccessExpression(
+                        SyntaxKind.SimpleMemberAccessExpression,
+                        SyntaxFactory.IdentifierName(structLocal.Name),
+                        SyntaxFactory.IdentifierName(move.Name)))
+                .WithTriviaFrom(target);
+            return ImmutableArray.Create(new PatinaFix(
+                $"Use '{structLocal.Name}.{move.Name}()'",
+                EquivalenceKeys.UseMove,
+                c => FixHelpers.ReplaceAsync(document, target, call, c)));
+        }
+
         if (semanticModel?.GetSymbolInfo(node, cancellationToken).Symbol is not ILocalSymbol { Type.IsReferenceType: true } local
             || local.DeclaringSyntaxReferences.Length != 1
             || local.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not VariableDeclaratorSyntax
@@ -317,5 +340,20 @@ public sealed class UsingMoveFixer : PatinaFixer
             $"Release '{local.Name}' in a finally block instead of 'using'",
             EquivalenceKeys.UsingToFinally,
             c => FixHelpers.ReplaceAsync(document, block, wrapped, c, "Patina")));
+    }
+
+    /// <summary>The struct's parameterless <c>[return: Moved]</c> method, if it has one.</summary>
+    private static IMethodSymbol? FindClearingMove(ITypeSymbol type)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0, MethodKind: MethodKind.Ordinary } method
+                && method.GetReturnTypeAttributes().Any(a => a.AttributeClass is { Name: "MovedAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } }))
+            {
+                return method;
+            }
+        }
+
+        return null;
     }
 }

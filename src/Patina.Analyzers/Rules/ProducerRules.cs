@@ -60,6 +60,18 @@ internal static class ProducerRules
             return;
         }
 
+        // 'x.Move();' ([return: Moved]): x is emptied and its value thrown away, whatever x held.
+        if (producer is IInvocationOperation { Instance: not null } receiverMove
+            && model.GetMethodOwnership(receiverMove.TargetMethod, tracking).MovesReceiver
+            && Judge(model, tracking, producer).Verdict == Verdict.Discarded)
+        {
+            report(Diagnostic.Create(
+                Descriptors.PAT008_OwnershipDiscarded,
+                producer.Syntax.GetLocation(),
+                Abbreviate(producer.Syntax.ToString())));
+            return;
+        }
+
         if (Producers.Classify(model, tracking, producer) == ReturnOwnership.Borrowed)
         {
             return;

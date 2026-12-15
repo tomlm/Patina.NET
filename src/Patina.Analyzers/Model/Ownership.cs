@@ -76,8 +76,10 @@ internal sealed class MethodOwnership
         bool allocatedFromReceiver = false,
         bool invalidatesBorrows = false,
         bool consumesThis = false,
-        bool returnsThis = false)
+        bool returnsThis = false,
+        bool movesReceiver = false)
     {
+        MovesReceiver = movesReceiver;
         Consuming = consumesThis;
         ReturnsThis = returnsThis;
         AllocatedFromReceiver = allocatedFromReceiver;
@@ -112,6 +114,14 @@ internal sealed class MethodOwnership
     /// for it. Never set together with <see cref="ReturnsThis"/> (that combination is PAT031; <c>[return: This]</c> wins).
     /// </summary>
     public bool Consuming { get; }
+
+    /// <summary>
+    /// The method is a clearing move, <c>[return: Moved]</c> on a struct method: <c>x.Move()</c> moves <c>x</c> into
+    /// the result and leaves <c>x</c> default, exactly like <c>Own.Move(ref x)</c>. Unlike <c>Own.Move(ref x)</c> it
+    /// works on a <c>using</c> variable, which C# won't pass by <c>ref</c>. <see cref="Returns"/> is
+    /// <see cref="ReturnOwnership.Owned"/>; where the receiver is a variable, the dataflow decides.
+    /// </summary>
+    public bool MovesReceiver { get; }
 
     /// <summary>
     /// The method is <c>[return: This]</c>: the result is the receiver, owned when the receiver is an owned temporary

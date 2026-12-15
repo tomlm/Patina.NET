@@ -273,17 +273,31 @@ internal sealed class OwnershipModel
         }
 
         var returnsThis = IsReturnsThis(method);
+        var movesReceiver = !returnsThis && IsClearingMove(method);
         return new MethodOwnership(
-            returnsThis ? ReturnOwnership.Borrowed : returns,
+            returnsThis ? ReturnOwnership.Borrowed : movesReceiver ? ReturnOwnership.Owned : returns,
             awaited && returns != ReturnOwnership.Borrowed && !returnsThis,
             releasesReceiver,
             parameters.MoveToImmutable(),
             IsDeclaredBorrowed(method, manifestEntries),
             IsAllocatedFrom(method),
             !method.IsStatic && HasMethodAttribute(method, PatinaNames.InvalidatesBorrows),
-            consumesThis: !returnsThis && IsConsuming(method),
-            returnsThis: returnsThis);
+            consumesThis: !returnsThis && !movesReceiver && IsConsuming(method),
+            returnsThis: returnsThis,
+            movesReceiver: movesReceiver);
     }
+
+    /// <summary>
+    /// A clearing move written as a method, <c>[return: Moved]</c> on an instance method of a struct that returns the
+    /// struct: <c>x.Move()</c> returns <c>x</c>'s value and leaves <c>x</c> default, as <c>Own.Move(ref x)</c> does.
+    /// Whether the method really clears its receiver is PAT041's to check.
+    /// </summary>
+    public static bool IsClearingMove(IMethodSymbol method)
+        => !method.IsStatic
+           && method.MethodKind == MethodKind.Ordinary
+           && method.ContainingType is { IsValueType: true } type
+           && SymbolEqualityComparer.Default.Equals(method.ReturnType.OriginalDefinition, type.OriginalDefinition)
+           && HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.Moved);
 
     /// <summary>
     /// An instance method declared <c>[Consuming]</c>, on itself, a method it overrides, or an interface method it
@@ -1075,6 +1089,7 @@ internal static class PatinaNames
     public const string MoveSafe = "MoveSafeAttribute";
     public const string Consuming = "ConsumingAttribute";
     public const string ReturnsThis = "ThisAttribute";
+    public const string Moved = "MovedAttribute";
     public const string ArenaObject = "ArenaObjectAttribute";
     public const string RegionOf = "RegionOfAttribute";
     public const string StoredIn = "StoredInAttribute";

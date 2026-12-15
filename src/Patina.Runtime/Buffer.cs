@@ -210,6 +210,20 @@ public struct Buffer<[MoveSafe] T> : IMemoryOwner<T>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>
+    /// Moves this Buffer out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// </summary>
+    /// <returns>The value this variable held; its new owner releases it.</returns>
+    [return: Moved]
+    public Buffer<T> Move()
+    {
+        var moved = this;
+        this = default;
+        return moved;
+    }
+
+    /// <summary>
     /// Drops the elements when <typeparamref name="T"/> is disposable, in index order, then gives the memory back: a
     /// pool's slot to its pool, a rental to <see cref="ArrayPool{T}.Shared"/>, and a GC array to the GC. Empties this
     /// buffer; safe to call twice on the same value.

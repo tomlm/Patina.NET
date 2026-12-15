@@ -160,6 +160,20 @@ public unsafe struct NativeArena : IArena, INativeAllocator, IDisposable
         state->NextChunkSize = state->ChunkSize;
     }
 
+    /// <summary>
+    /// Moves this NativeArena out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// </summary>
+    /// <returns>The value this variable held; its new owner releases it.</returns>
+    [return: Moved]
+    public NativeArena Move()
+    {
+        var moved = this;
+        this = default;
+        return moved;
+    }
+
     /// <summary>Frees every chunk. Nothing from the arena may be used afterwards. Safe to call twice.</summary>
     public void Dispose()
     {

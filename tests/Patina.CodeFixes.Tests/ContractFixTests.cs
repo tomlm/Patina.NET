@@ -55,6 +55,136 @@ public class ContractFixTests
         EquivalenceKeys.UsingToFinally);
 
     [Fact]
+    public Task Struct_Moved_Out_Of_A_Using_Uses_Its_Move() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            void Pump(bool urgent)
+            {
+                using var lease = new Lease();
+                if (urgent)
+                {
+                    Keeper.Keep(Own.Move({|PAT009:lease|}));
+                }
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            [return: Moved]
+            public Lease Move() { var moved = this; this = default; return moved; }
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            void Pump(bool urgent)
+            {
+                using var lease = new Lease();
+                if (urgent)
+                {
+                    Keeper.Keep(lease.Move());
+                }
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            [return: Moved]
+            public Lease Move() { var moved = this; this = default; return moved; }
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        EquivalenceKeys.UseMove);
+
+    [Fact]
+    public Task Struct_Returned_From_A_Using_Uses_Its_Move() => VerifyFix<UsingMoveFixer>.RunAsync(
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            Lease Open()
+            {
+                using var lease = new Lease();
+                return {|PAT009:lease|};
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            [return: Moved]
+            public Lease Move() { var moved = this; this = default; return moved; }
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        """
+        using System;
+        using Patina;
+
+        class C
+        {
+            Lease Open()
+            {
+                using var lease = new Lease();
+                return lease.Move();
+            }
+        }
+
+        [Owned]
+        struct Lease : IDisposable
+        {
+            private object? _value;
+
+            [return: Moved]
+            public Lease Move() { var moved = this; this = default; return moved; }
+
+            public void Dispose() => _value = null;
+        }
+
+        static class Keeper
+        {
+            public static void Keep([Owns] Lease lease) => lease.Dispose();
+        }
+        """,
+        EquivalenceKeys.UseMove);
+
+    [Fact]
     public Task Rental_Goes_Back_To_Its_Own_Pool() => VerifyFix<WrongPoolFixer>.RunAsync(
         """
         using System.Buffers;

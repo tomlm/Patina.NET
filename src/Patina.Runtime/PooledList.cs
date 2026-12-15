@@ -146,6 +146,20 @@ public struct PooledList<T> : IDisposable
     /// <returns>An enumerator over <see cref="Span"/>.</returns>
     public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
+    /// <summary>
+    /// Moves this PooledList out and leaves this variable empty (<c>default</c>), whose <see cref="Dispose"/> then does
+    /// nothing. It works on a <c>using</c> variable, which C# won't pass to <c>Own.Move(ref x)</c>:
+    /// <c>using var x = ...; if (keep) Keep(x.Move());</c> hands it on, and otherwise the <c>using</c> releases it.
+    /// </summary>
+    /// <returns>The value this variable held; its new owner releases it.</returns>
+    [return: Moved]
+    public PooledList<T> Move()
+    {
+        var moved = this;
+        this = default;
+        return moved;
+    }
+
     /// <summary>Returns the storage to the pool and empties the list.</summary>
     public void Dispose()
     {

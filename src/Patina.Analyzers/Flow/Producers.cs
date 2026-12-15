@@ -71,6 +71,13 @@ internal static class Producers
                             return invocation.Instance is { } receiver ? Classify(model, tracking, receiver, captures) : ReturnOwnership.Borrowed;
                         }
 
+                        if (ownership.MovesReceiver && invocation.Instance is { } moved)
+                        {
+                            // x.Move() ([return: Moved]): like Own.Move(ref x). Moving out of owned storage (_field.Move())
+                            // yields an owned value; a local or parameter is decided by the flow, a temporary by itself.
+                            return IsOwnedStorage(model, tracking, moved) ? ReturnOwnership.Owned : Classify(model, tracking, moved, captures);
+                        }
+
                         return ownership.ReturnIsAwaited ? ReturnOwnership.Borrowed : ownership.Returns;
                     default:
                         return ReturnOwnership.Borrowed;
@@ -161,6 +168,9 @@ internal static class Producers
                 return OwnershipModel.IsOwnsParameter(parameterReference.Parameter);
             case IInvocationOperation { Arguments.Length: 1 } move when OwnershipModel.GetOwnHelper(move.TargetMethod) == OwnHelper.Move:
                 return IsOwnedArgument(model, tracking, move.Arguments[0].Value, captures);
+            case IInvocationOperation { Instance: ILocalReferenceOperation } receiverMove
+                when model.GetMethodOwnership(receiverMove.TargetMethod, tracking).MovesReceiver:
+                return true; // x.Move(): moved out even of a 'using' local, which is left empty
             case IFlowCaptureReferenceOperation:
                 return true; // a ternary or coalesce: assume owned, as before
             case var other:
