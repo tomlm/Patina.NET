@@ -6,9 +6,9 @@ using System.Threading.Tasks;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// <see cref="ObjectPool{T}"/>: a pool of individually owned objects, the lowering target of <c>new(pool) C(...)</c>.
-/// <see cref="Message"/> is shaped as the Keen# compiler writes a pooled class: a blank constructor, the pool home, and a
-/// drop that runs its cleanup and then returns the object.
+/// <see cref="ObjectPool{T}"/>: a pool of individually owned objects. <see cref="Message"/> implements
+/// <see cref="IRecyclable{TSelf}"/> by hand, without <c>[Recyclable]</c>: a blank constructor, the pool home, and a
+/// <c>Dispose</c> that runs its cleanup and then returns the object.
 /// </summary>
 public class ObjectPoolTests
 {
@@ -197,30 +197,5 @@ public class ObjectPoolTests
         ObjectPool<Message>.Shared.Dispose();
         Assert.True(ObjectPool<Message>.Shared.IsAllocated);
         Message.New(ref ObjectPool<Message>.Shared, 1).Dispose();
-    }
-
-    [Fact]
-    public void Generic_Callers_Take_Through_IObjectPool()
-    {
-        static Message Make<TPool>(ref TPool pool, int id)
-            where TPool : struct, IObjectPool<Message>
-        {
-            var message = pool.NewObject();
-            message.Id = id;
-            return message;
-        }
-
-        var pool = new ObjectPool<Message>();
-        try
-        {
-            var made = new List<Message> { Make(ref pool, 1), Make(ref ObjectPool<Message>.Shared, 2) };
-            Assert.Equal([1, 2], made.ConvertAll(m => m.Id));
-            made.ForEach(m => m.Dispose());
-            Assert.Equal(1, pool.Idle);
-        }
-        finally
-        {
-            pool.Dispose();
-        }
     }
 }

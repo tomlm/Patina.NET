@@ -7,8 +7,7 @@ using System.Reflection;
 namespace Patina.Runtime.Tests;
 
 /// <summary>
-/// The array-like surface of <see cref="RentedArray{T}"/>, what Keen# lowers <c>T[]</c> to (lowering rule 6), and
-/// <see cref="RentedArray{T}.Rent"/> from a pool, what <c>new(pool) T[n]</c> calls (rule 8).
+/// The array-like surface of <see cref="RentedArray{T}"/>, from <c>pool.New(n)</c>.
 /// </summary>
 public class ArrayLikeTests
 {

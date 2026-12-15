@@ -74,7 +74,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// <summary>
     /// Takes a free slot and lends its first <paramref name="length"/> elements, zeroed, as an array. Throws when every
     /// slot is in use (the pool's limit is its <see cref="Capacity"/>); use <see cref="TryNew(int, out NativeArray{T})"/>
-    /// to handle that. What Keen#'s <c>new(pool) T[n]</c> lowers to.
+    /// to handle that.
     /// </summary>
     /// <param name="length">The elements the array exposes, from 0 to <see cref="SlotLength"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>

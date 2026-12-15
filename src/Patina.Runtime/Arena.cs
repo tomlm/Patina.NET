@@ -111,8 +111,7 @@ public struct Arena : IArena, IDisposable
     /// Hands out an object of the class <typeparamref name="T"/>: one the arena holds, as its last user left it, or a
     /// new one while the arena grows. The caller sets every field: for a <see cref="RecyclableAttribute"/> class, use the
     /// generated <c>arena.New&lt;T&gt;(args)</c>, which runs its constructor on the object (Patina reports
-    /// <c>NewObject</c> on one, PAT039); the Keen# compiler's lowering of <c>new T(...)</c> from an arena runs the
-    /// constructor body on it. The object is released with everything else at
+    /// <c>NewObject</c> on one, PAT039). The object is released with everything else at
     /// <see cref="Reset"/> or <see cref="Dispose"/>, and kept for reuse until <see cref="Dispose"/>.
     /// </summary>
     /// <remarks>
@@ -130,7 +129,7 @@ public struct Arena : IArena, IDisposable
     /// <para>
     /// <c>[return: RegionOf]</c>, not <c>[return: AllocatedFrom]</c>: the object is not owned by the caller, and is never
     /// released on its own (the arena is). It lives in the arena's region, and Patina reports it leaving that region
-    /// (PAT032) when its class is <c>[ArenaObject]</c>, as the Keen# compiler marks arena classes.
+    /// (PAT032) when its class is <c>[ArenaObject]</c>.
     /// </para>
     /// </remarks>
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>

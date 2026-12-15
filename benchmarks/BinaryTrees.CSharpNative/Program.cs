@@ -1,11 +1,10 @@
-// binary-trees with native backing, in C# with Patina: Keen#'s binarytrees.ks written by hand with [NativeObject].
+// binary-trees with native backing, in C# with Patina: the benchmarks game's binary-trees with [NativeObject].
 //
 // TreeNode is a struct in native memory: [NativeObject] makes the generator write TreeNodeRef, a handle holding one
 // pointer whose members forward to the node's, so the tree code reads like class code (node.Left.ItemCheck()) with no
 // pointers and no unsafe. arena.New<TreeNode>(left, right) allocates a node in a NativeArena and runs its constructor
 // in place. Each worker has one arena, reset after every tree; nothing touches the GC heap outside Run's setup and
-// output. Compare Keen#'s BinaryTrees.NoGC (the same program with TreeNode* by hand) and BinaryTrees.KeenNative
-// (binarytrees.ks compiled by Keen#).
+// output.
 
 using System;
 using System.IO;
@@ -27,7 +26,7 @@ internal partial struct TreeNode
 
     internal int ItemCheck() => Left.IsNull ? 1 : 1 + Left.ItemCheck() + Right.ItemCheck();
 
-    // The children are built first, then the node: the order binarytrees.ks evaluates new(arena) TreeNode(l, r) in.
+    // The children are built first, then the node.
     // The arena comes by 'ref', as in BinaryTrees.NoGC: NativeAOT compiles this recursion about 13% slower with 'in'.
     internal static TreeNodeRef BottomUpTree(ref NativeArena arena, int depth)
         => depth > 0

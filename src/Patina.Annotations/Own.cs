@@ -48,8 +48,8 @@ public static class Own
 
     /// <summary>
     /// Assignment that drops what it overwrites: stores <paramref name="value"/> in <paramref name="slot"/> (a field,
-    /// an array element, a <c>ref</c> local), then disposes the value the slot held before, if any. The Keen# compiler
-    /// lowers every assignment to an owned field or element to this, so the old value is dropped rather than leaked.
+    /// an array element, a <c>ref</c> local), then disposes the value the slot held before, if any, so it is dropped
+    /// rather than leaked.
     /// </summary>
     /// <remarks>
     /// The new value is stored first, so the slot holds it even if disposing the old one throws. Disposing is a

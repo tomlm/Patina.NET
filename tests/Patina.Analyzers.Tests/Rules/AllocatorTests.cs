@@ -12,7 +12,7 @@ namespace Patina.Analyzers.Tests.Rules;
 /// </summary>
 internal static class Allocators
 {
-    /// <summary>Test members plus small stand-ins for KeenSharp's Pool&lt;T&gt;, Lease&lt;T&gt;, and Arena.</summary>
+    /// <summary>Test members plus small stand-in allocators: a Pool&lt;T&gt; handing out Lease&lt;T&gt;, and an Arena.</summary>
     public static string Members(string members) => Code.Members(members) + """
 
         [Owned]

@@ -6,7 +6,8 @@ namespace Patina.Runtime.Native;
 
 /// <summary>
 /// Typed allocation: over any <see cref="INativeAllocator"/> (raw native memory, freed one block at a time or all at once), and
-/// over any <see cref="IArena"/> for Keen#'s native classes (<see cref="NewObject{T, TArena}"/>).
+/// over any <see cref="IArena"/> for <c>[NativeObject]</c> structs (<see cref="NewObject{T, TArena}"/>, which their
+/// generated factories call).
 /// </summary>
 /// <remarks>
 /// <code>
@@ -16,15 +17,15 @@ namespace Patina.Runtime.Native;
 /// NativeAllocator.Free(ref heap, p);                                  // end of p's scope
 /// </code>
 /// The allocator is passed by <c>ref</c> and constrained by generic, so a struct allocator is neither copied nor
-/// boxed and the calls are specialized per allocator type. From C#, assign through the pointer; for a Keen# native class
-/// the compiler runs the constructor on the zeroed struct <see cref="NewObject{T, TArena}"/> returns.
+/// boxed and the calls are specialized per allocator type. Assign through the pointer; a <c>[NativeObject]</c> struct's
+/// generated factory runs its constructor on the zeroed struct <see cref="NewObject{T, TArena}"/> returns.
 /// </remarks>
 public static unsafe class NativeAllocator
 {
     /// <summary>
     /// Allocates one <typeparamref name="T"/>, zeroed and aligned for <typeparamref name="T"/>, from
     /// <paramref name="allocator"/>. Free it with <see cref="Free{T, TAlloc}"/> on the same allocator; it must not
-    /// outlive the allocator: for an <c>[ArenaObject]</c> struct (a Keen# native class), Patina reports a pointer that
+    /// outlive the allocator: for an <c>[ArenaObject]</c> struct, Patina reports a pointer that
     /// leaves the allocator's region (PAT032).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -35,13 +36,13 @@ public static unsafe class NativeAllocator
         => (T*)allocator.Allocate((nuint)sizeof(T), AlignOf<T>());
 
     /// <summary>
-    /// A native <c>.ks</c> class's struct from an arena, either backing's (<see cref="IArena"/>): what
-    /// <c>new(arena) C(args)</c> lowers to for a class in native memory, before the constructor body runs on the zeroed
-    /// struct. It must not outlive the arena's region (Patina's PAT032; the struct is <c>[ArenaObject]</c>).
+    /// A zeroed struct from an arena (<see cref="IArena"/>): what a <c>[NativeObject]</c> struct's generated factory takes
+    /// before running the constructor on it. It must not outlive the arena's region (Patina's PAT032; the struct is
+    /// <c>[ArenaObject]</c>).
     /// </summary>
     /// <remarks>
-    /// Only a <see cref="NativeArena"/> really serves native classes: the Keen# compiler reports a class that is allocated
-    /// from both backings (KEEN010), since a managed <see cref="Arena"/>'s chunks can move and a pointer into one would go stale.
+    /// Only a <see cref="NativeArena"/> really serves native objects: a managed <see cref="Arena"/>'s chunks can move, and
+    /// a pointer into one would go stale (Patina reports it, PAT046).
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: Patina.RegionOf(nameof(arena))]
@@ -52,8 +53,8 @@ public static unsafe class NativeAllocator
 
     /// <summary>
     /// <see cref="NewObject{T, TArena}"/> for the debug-build arena check: the struct is followed by the arena's
-    /// <see cref="ArenaGeneration"/>, which <see cref="GenerationOf{T}"/> reads back. Only Debug builds of Keen# code
-    /// allocate this way.
+    /// <see cref="ArenaGeneration"/>, which <see cref="GenerationOf{T}"/> reads back. The factories generated for
+    /// <c>[NativeObject]</c> structs allocate this way in Debug builds.
     /// </summary>
     [return: Patina.RegionOf(nameof(arena))]
     public static T* NewObjectWithGeneration<T, TArena>(ref TArena arena)

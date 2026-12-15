@@ -12,7 +12,7 @@ namespace Patina.Runtime;
 /// <b>The normal way is <see cref="RecyclableAttribute"/>:</b> mark a <c>partial</c> class <c>[Recyclable]</c> and Patina's
 /// generator implements this interface and writes factories that run the class's real constructor on a recycled object
 /// (<c>arena.New&lt;Node&gt;(args)</c>, <c>pool.New(args)</c>). Implementing it by hand is the fallback, for a class the
-/// generator can't take; the Keen# compiler also implements it on the owned <c>.ks</c> classes it lowers.
+/// generator can't take.
 /// </para>
 /// <para>
 /// The allocator creates objects with <see cref="CreateBlank"/> only while it grows, and hands each one out again after

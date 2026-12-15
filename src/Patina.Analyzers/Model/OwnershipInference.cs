@@ -615,7 +615,7 @@ internal sealed class OwnershipInference
     }
 
     // ---------------------------------------------------------------------------------------------
-    // [Borrowed] / [StoredIn] (after Keen#'s Regions.cs)
+    // [Borrowed] / [StoredIn]
     // ---------------------------------------------------------------------------------------------
 
     private (InferredRegion Region, string? Target) ClassifyRegion(IMethodSymbol method, IOperation body, IParameterSymbol parameter)

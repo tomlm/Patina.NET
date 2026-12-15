@@ -183,7 +183,7 @@ internal static class NativeObjectEmitter
                 Line("    {");
 
                 // Concrete NativeArena, not the generic Construct: NativeAOT compiles a generic allocation path on a hot
-                // recursive call less well (about 11% on binary-trees; Keen#'s benchmark README found the same).
+                // recursive call less well (about 11% on binary-trees).
                 Line("        unsafe");
                 Line("        {");
                 sb.AppendLine("#if DEBUG");

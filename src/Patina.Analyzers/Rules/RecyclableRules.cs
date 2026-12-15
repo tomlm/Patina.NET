@@ -99,7 +99,7 @@ internal static class RecyclableRules
         context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT040_RecyclableFactoryTypeMismatch, invocation.Syntax.GetLocation(), requested.Name, built.Name));
     }
 
-    /// <summary>"arena" for <c>IArena</c> and its implementations, "pool" for <c>IObjectPool&lt;T&gt;</c> and its; otherwise null.</summary>
+    /// <summary>"arena" for <c>IArena</c> and its implementations, "pool" for <c>ObjectPool&lt;T&gt;</c>; otherwise null.</summary>
     private static string? AllocatorKind(INamedTypeSymbol type)
     {
         if (IsPatinaRuntimeType(type.OriginalDefinition, "IArena") || type.AllInterfaces.Any(i => IsPatinaRuntimeType(i, "IArena")))
@@ -107,7 +107,7 @@ internal static class RecyclableRules
             return "arena";
         }
 
-        if (IsPatinaRuntimeType(type.OriginalDefinition, "IObjectPool") || type.AllInterfaces.Any(i => IsPatinaRuntimeType(i.OriginalDefinition, "IObjectPool")))
+        if (IsPatinaRuntimeType(type.OriginalDefinition, "ObjectPool"))
         {
             return "pool";
         }

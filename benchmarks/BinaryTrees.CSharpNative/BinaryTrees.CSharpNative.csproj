@@ -1,11 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    binary-trees in C# with Patina: binarytrees.ks from Keen#'s benchmarks/BinaryTrees, written by hand with
-    [NativeObject] instead of compiled by Keen#. TreeNode is a struct in a NativeArena, used through its generated
-    TreeNodeRef handle. Settings match Keen#'s BinaryTrees.props (the published fastest C# program's): server GC,
-    concurrent GC, NativeAOT with speed optimization and the native instruction set, so it compares with Keen#'s
-    BinaryTrees.NoGC (hand-lowered) and BinaryTrees.KeenNative (compiled .ks). BenchHost.cs is Keen#'s harness.
+    binary-trees in C# with Patina's [NativeObject]: TreeNode is a struct in a NativeArena, used through its generated
+    TreeNodeRef handle. Settings follow the benchmarks game's fastest C# program: server GC, concurrent GC, NativeAOT
+    with speed optimization and the native instruction set. BenchHost.cs is the run harness (iterations, workers,
+    output).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

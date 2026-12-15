@@ -40,7 +40,7 @@ namespace Patina.Runtime;
 /// </remarks>
 /// <typeparam name="T">A <c>[Recyclable]</c> class (or one implementing <see cref="IRecyclable{TSelf}"/> by hand).</typeparam>
 [Owned]
-public struct ObjectPool<[MoveSafe] T> : IObjectPool<T>, IDisposable
+public struct ObjectPool<[MoveSafe] T> : IDisposable
     where T : class, IRecyclable<T>
 {
     /// <summary>The returned objects a pool keeps by default.</summary>
@@ -96,8 +96,7 @@ public struct ObjectPool<[MoveSafe] T> : IObjectPool<T>, IDisposable
     /// Hands out an object: a returned one, as its last user left it, or a new one from
     /// <see cref="IRecyclable{TSelf}.CreateBlank"/>. The caller owns it and sets every field before using it: for a
     /// <see cref="RecyclableAttribute"/> class, use the generated <c>pool.New(args)</c>, which runs its constructor on the
-    /// object (Patina reports <c>NewObject</c> on one, PAT039); the Keen# compiler's lowering of <c>new(pool) C(args)</c>
-    /// runs the constructor on it. Its drop returns it here.
+    /// object (Patina reports <c>NewObject</c> on one, PAT039). Disposing it returns it here.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

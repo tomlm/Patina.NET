@@ -31,9 +31,9 @@ namespace Patina.Runtime.Native;
 /// <see cref="Free"/> does nothing: blocks go back at <see cref="Reset"/> or <see cref="Dispose"/>.
 /// </para>
 /// <para>
-/// As an <see cref="IArena"/> it is interchangeable with Patina.Runtime's managed <see cref="Arena"/> in generic Keen#
-/// code: a <c>.ks</c> class allocated from it is an unmanaged struct in native memory, from <see cref="New{T}"/> (through
-/// <see cref="NativeAllocator.NewObject{T, TArena}"/>). It doesn't hand out managed objects (<see cref="NewObject{T}"/> throws).
+/// As an <see cref="IArena"/> it is interchangeable with Patina.Runtime's managed <see cref="Arena"/> in code generic over
+/// the backing: it holds unmanaged structs (<see cref="New{T}"/>, and <c>[NativeObject]</c> structs through
+/// <see cref="NativeAllocator.NewObject{T, TArena}"/>), and doesn't hand out managed objects (<see cref="NewObject{T}"/> throws).
 /// </para>
 /// </remarks>
 [Owned]
@@ -209,8 +209,8 @@ public unsafe struct NativeArena : IArena, INativeAllocator, IDisposable
     }
 
     /// <summary>
-    /// Not supported: a native arena holds unmanaged values only, and a <c>.ks</c> class allocated from it is a struct in
-    /// native memory (<see cref="NativeAllocator.NewObject{T, TArena}"/>), not a managed object. Use Patina.Runtime's
+    /// Not supported: a native arena holds unmanaged values only (a <c>[NativeObject]</c> struct is one, through
+    /// <see cref="NativeAllocator.NewObject{T, TArena}"/>), not managed objects. Use Patina.Runtime's
     /// <see cref="Arena"/> for managed objects.
     /// </summary>
     /// <exception cref="NotSupportedException">Always.</exception>

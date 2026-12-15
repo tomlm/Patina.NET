@@ -1,8 +1,9 @@
 namespace Patina.Runtime.Native;
 
 /// <summary>
-/// A source of raw native memory: the one shape every Keen# allocator kind (heap, arena, pool) presents, so
-/// <c>new(x) T()</c> has a single lowering target, <see cref="NativeAllocator.New{T, TAlloc}(ref TAlloc)"/>.
+/// A source of raw native memory: the one shape every native allocator (<see cref="NativeHeap"/>, <see cref="NativeArena"/>,
+/// <c>NativeArrayPool&lt;T&gt;</c>) presents, so code generic over it (<see cref="NativeAllocator.New{T, TAlloc}(ref TAlloc)"/>,
+/// the factories generated for <c>[NativeObject]</c> structs) runs on any of them.
 /// </summary>
 /// <remarks>
 /// <para>

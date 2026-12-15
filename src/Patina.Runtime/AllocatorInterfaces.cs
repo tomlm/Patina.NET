@@ -10,17 +10,12 @@ namespace Patina.Runtime;
 /// Patina.Runtime's <see cref="Arena"/> (managed) and Patina.Runtime.Native's <c>NativeArena</c> implement it.
 /// </summary>
 /// <remarks>
-/// <para>
-/// Keen# code takes an arena as a generic struct parameter, <c>M&lt;TArena&gt;(ref TArena arena) where TArena : struct,
-/// IArena</c>, and allocates from it with <c>new(arena) C(...)</c>. CoreCLR and NativeAOT specialize the method for each
-/// arena type, so the same <c>.ks</c> code runs on either backing with no interface dispatch and no boxing.
-/// </para>
-/// <para>
-/// A <c>.ks</c> class allocated from a managed arena is an object the arena recycles (<see cref="NewObject{T}"/>); one
-/// allocated from a native arena is an unmanaged struct in native memory (<see cref="New{T}"/>). A class has one
-/// representation per compilation, so each backing implements the member it serves: <c>NativeArena</c> doesn't hand
-/// out managed objects, and <see cref="Arena"/>'s values are <c>ref</c>s into chunks the GC may move.
-/// </para>
+/// Code generic over the backing takes an arena as a struct type parameter, <c>M&lt;TArena&gt;(ref TArena arena) where
+/// TArena : struct, IArena</c>: CoreCLR and NativeAOT specialize the method for each arena type, so it runs on either
+/// with no interface dispatch and no boxing. The factories Patina generates for <c>[Recyclable]</c> classes
+/// (<c>Construct(ref arena, ...)</c>) and <c>[NativeObject]</c> structs take one this way. Each backing implements what it
+/// serves: a managed <see cref="Arena"/> recycles objects (<see cref="NewObject{T}"/>), and a <c>NativeArena</c> holds
+/// unmanaged structs (<see cref="New{T}"/>).
 /// </remarks>
 public interface IArena
 {
@@ -54,19 +49,3 @@ public interface IArena
     /// </summary>
     ArenaGeneration Generation { get; }
 }
-
-/// <summary>
-/// A pool of objects of one class, each individually owned and returned when its owner drops it:
-/// <see cref="ObjectPool{T}"/>. Keen#'s <c>new(pool) C(args)</c> takes an object from it and runs the constructor on it.
-/// </summary>
-/// <typeparam name="T">The class: a <c>.ks</c> class the compiler made poolable (<see cref="IRecyclable{TSelf}"/>).</typeparam>
-public interface IObjectPool<[MoveSafe] T>
-    where T : class, IRecyclable<T>
-{
-    /// <summary>
-    /// Hands out an object: a returned one, as its last user left it, or a new one. The caller owns it and sets every
-    /// field before using it; dropping it returns it here (<see cref="ObjectPool{T}.ReturnToPool"/>).
-    /// </summary>
-    T NewObject();
-}
-

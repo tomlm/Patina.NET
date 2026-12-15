@@ -1,4 +1,4 @@
-// Native-style allocators (a slot pool and a bump arena, shaped like KeenSharp's) used correctly, and generics over
+// Native-style allocators (a slot pool and a bump arena) used correctly, and generics over
 // copyable, merely disposable, and move-only types used the way PAT025 and PAT026 allow.
 using System;
 using System.Collections.Generic;

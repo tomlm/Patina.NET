@@ -29,8 +29,8 @@ internal abstract class ObjectArena
 /// </summary>
 /// <remarks>
 /// <see cref="Arena.NewObject{T}"/> hands out the next held object as its last user left it (or a new one from
-/// <see cref="IRecyclable{TSelf}.CreateBlank"/> while the list grows); the Keen# compiler's <c>__KeenInit</c> then sets
-/// every field, the way a constructor run on recycled memory would. References a recycled object still holds keep their
+/// <see cref="IRecyclable{TSelf}.CreateBlank"/> while the list grows); the generated factory then runs the class's
+/// constructor on it. References a recycled object still holds keep their
 /// targets alive until they are overwritten or the arena is disposed.
 /// </remarks>
 internal sealed class ObjectArena<[MoveSafe] T> : ObjectArena

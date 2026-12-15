@@ -9,8 +9,8 @@ namespace Patina.Analyzers.Tests.Rules;
 /// <summary>
 /// Arena regions: <c>[ArenaObject]</c> values may be shared freely inside their arena's region but can't leave it
 /// (PAT032), can't be used after an <c>await</c> when borrowed from the caller (PAT033) or after their arena's
-/// <c>Reset()</c> (PAT035), and the region annotations must name something (PAT034). The stand-ins mirror what the Keen#
-/// compiler writes for an arena local, arena classes and arena parameters (<c>new(arena) Node(...)</c>).
+/// <c>Reset()</c> (PAT035), and the region annotations must name something (PAT034). The stand-ins are an arena local, arena
+/// classes and arena parameters, as code using Patina.Runtime's <c>Arena</c> has them.
 /// </summary>
 internal static class Regions
 {
