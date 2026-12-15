@@ -9,27 +9,32 @@ namespace Patina;
 /// </summary>
 public static class Own
 {
-    /// <summary>Gives a value away, explicitly: returns <paramref name="value"/>, and the analyzer marks the source as given away.</summary>
-    /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="value">The owned value to give away.</param>
-    /// <returns><paramref name="value"/>, now owned by whoever receives it.</returns>
-    public static T Give<[MoveSafe] T>(T value) => value;
-
     /// <summary>
-    /// Gives a value away and clears the variable: returns the value in <paramref name="location"/> and resets the
-    /// variable to <see langword="default"/>. Patina marks the variable given away: reading it afterwards is reported, as
-    /// after <see cref="Give{T}(T)"/>, until it is assigned again. Dropping what is left (<c>x?.Dispose()</c>, or
-    /// <c>x.Dispose()</c> on a struct) does nothing and is not reported, so a scope-end drop in a <c>finally</c> stays
-    /// quiet on paths where the value was given away.
+    /// Gives a value away: returns the value in <paramref name="value"/> and clears the variable it came from, so the
+    /// variable is empty afterwards. The one way to hand an owned value on explicitly:
+    /// <code>
+    /// using var buf = frames.New(4096);
+    /// if (urgent) { queue.Enqueue(Own.Give(buf)); continue; }   // buf is now empty
+    /// Process(buf.Span);                                         // the using returns buf only if it's still here
+    /// </code>
     /// </summary>
+    /// <remarks>
+    /// The parameter is <c>in</c>, so C# passes a reference to the caller's variable itself, with or without <c>in</c> at
+    /// the call site, and also for a <c>using</c> variable (which C# won't pass by <c>ref</c>). The method clears that
+    /// variable, so a <c>using</c> later disposes an empty value, which does nothing. Patina marks the variable given away:
+    /// using it again is reported (PAT002/PAT003), but disposing what is left (its <c>using</c>, <c>x?.Dispose()</c>) and
+    /// assigning it a new value are quiet. Given a property or a method's result, there is no variable to clear: the
+    /// value is simply handed on.
+    /// </remarks>
     /// <typeparam name="T">The value's type.</typeparam>
-    /// <param name="location">The variable to give from; set to <see langword="default"/>.</param>
-    /// <returns>The value previously stored in <paramref name="location"/>, now owned by whoever receives it.</returns>
-    public static T Give<[MoveSafe] T>(ref T location)
+    /// <param name="value">The variable to give from; set to <see langword="default"/>.</param>
+    /// <returns>The value it held, now owned by whoever receives it.</returns>
+    public static T Give<[MoveSafe] T>(in T value)
     {
-        var value = location;
-        location = default!;
-        return value;
+        ref var slot = ref System.Runtime.CompilerServices.Unsafe.AsRef(in value);   // the caller's variable itself
+        var taken = slot;
+        slot = default!;
+        return taken;
     }
 
     /// <summary>

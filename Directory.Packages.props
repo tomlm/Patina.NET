@@ -26,6 +26,7 @@
     <PackageVersion Include="Verify.Xunit" Version="31.12.5" />
     <PackageVersion Include="Verify.SourceGenerators" Version="2.5.0" />
     <PackageVersion Include="Microsoft.Extensions.ObjectPool" Version="10.0.16" />
+    <PackageVersion Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
 
     <!-- Lets samples/ consume the packed package (-p:PatinaFromPackage=true). -->
     <PackageVersion Include="Patina.NET" Version="$(PatinaVersion)" />

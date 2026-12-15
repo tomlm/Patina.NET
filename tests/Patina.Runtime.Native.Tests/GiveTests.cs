@@ -1,6 +1,6 @@
 namespace Patina.Runtime.Native.Tests;
 
-/// <summary><c>x.Give()</c> on the native owned structs: the variable is left empty, and the value is released once.</summary>
+/// <summary><c>Own.Give(x)</c> on the native owned structs: the variable is left empty, and the value is released once.</summary>
 public class GiveTests
 {
     [Theory]
@@ -14,7 +14,7 @@ public class GiveTests
             using var lease = pool.New();
             if (move)
             {
-                kept = lease.Give();
+                kept = Own.Give(lease);
                 Assert.False(lease.IsAllocated);
             }
         }
@@ -30,12 +30,12 @@ public class GiveTests
     public void Pools_And_Arenas_Move()
     {
         using var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 8);
-        using var movedPool = pool.Give();
+        using var movedPool = Own.Give(pool);
         Assert.False(pool.IsAllocated);
         Assert.True(movedPool.IsAllocated);
 
         using var arena = new NativeArena();
-        using var movedArena = arena.Give();
+        using var movedArena = Own.Give(arena);
         Assert.False(arena.IsAllocated);
         Assert.True(movedArena.IsAllocated);
     }
