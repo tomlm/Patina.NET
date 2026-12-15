@@ -29,7 +29,8 @@ internal sealed record NativeMemberModel(
     bool ReturnsVoid);
 
 /// <summary>A constructor the factories run: its parameters as the factory declares them, and the arguments it passes on.</summary>
-internal sealed record NativeConstructorModel(string Accessibility, string ArenaName, string Parameters, string Arguments, string AccessorParameters);
+internal sealed record NativeConstructorModel(string Accessibility, string ArenaName, string Parameters, string Arguments, string AccessorParameters,
+    string PoolName = "pool", string PoolParameters = "");
 
 /// <summary>Everything the generator writes for one <c>[NativeObject]</c> struct.</summary>
 internal sealed record NativeObjectModel(
@@ -40,6 +41,7 @@ internal sealed record NativeObjectModel(
     string FullName,
     string HandleName,
     bool IsReadOnly,
+    bool IsPoolable,
     EquatableArray<NativeMemberModel> Members,
     EquatableArray<NativeConstructorModel> Constructors,
     string Version);
@@ -55,7 +57,7 @@ internal static class NativeObjectModelBuilder
     /// <summary>The handle's own members: a forwarded member of the same name is left out.</summary>
     private static readonly HashSet<string> Reserved = new()
     {
-        "IsNull", "Null", "Pointer", "Value", "Equals", "GetHashCode", "ToString", "GetType", "ThrowIfStale",
+        "IsNull", "Null", "Pointer", "Value", "Equals", "GetHashCode", "ToString", "GetType", "ThrowIfStale", "Dispose",
     };
 
     /// <summary>Whether <paramref name="type"/> carries <c>[NativeObject]</c>.</summary>
@@ -172,6 +174,12 @@ internal static class NativeObjectModelBuilder
                 arenaName = "_" + arenaName;
             }
 
+            var poolName = "pool";
+            while (constructor.Parameters.Any(p => p.Name == poolName))
+            {
+                poolName = "_" + poolName;
+            }
+
             var parameters = constructor.Parameters.Select(p =>
             {
                 // A handle the constructor may keep lives in the arena too: it must outlive the new object.
@@ -183,7 +191,9 @@ internal static class NativeObjectModelBuilder
                 arenaName,
                 string.Join(", ", parameters),
                 string.Join(", ", constructor.Parameters.Select(Argument)),
-                string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type) + " " + RecyclableModelBuilder.Escape(p.Name)))));
+                string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type) + " " + RecyclableModelBuilder.Escape(p.Name))),
+                poolName,
+                string.Join(", ", constructor.Parameters.Select(ParameterDeclaration))));
         }
 
         var ns = type.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() : null;
@@ -195,6 +205,8 @@ internal static class NativeObjectModelBuilder
             FullName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             HandleName: handle,
             IsReadOnly: type.IsReadOnly,
+            // ': IDisposable' in its own declaration: poolable, as a [Recyclable] class that declares it is.
+            IsPoolable: type.Interfaces.Any(i => i is { Name: "IDisposable", Arity: 0, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }),
             Members: new EquatableArray<NativeMemberModel>(members.ToArray()),
             Constructors: new EquatableArray<NativeConstructorModel>(constructors.ToArray()),
             Version: typeof(NativeObjectModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");

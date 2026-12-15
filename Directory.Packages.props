@@ -30,6 +30,7 @@
     <!-- Lets samples/ consume the packed package (-p:PatinaFromPackage=true). -->
     <PackageVersion Include="Patina.NET" Version="$(PatinaVersion)" />
     <PackageVersion Include="Patina.Runtime" Version="$(PatinaVersion)" />
+    <PackageVersion Include="Patina.Runtime.Native" Version="$(PatinaVersion)" />
   </ItemGroup>
 
 </Project>

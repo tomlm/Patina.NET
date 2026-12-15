@@ -58,6 +58,7 @@ internal static class Program
         output.WriteLine($"recycled trees: {Original.RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");
         output.WriteLine($"recycled box: the pool's object came back, constructed again: {Original.RecycledTree.BoxTwice("patina")}");
         Original.RouterSample.Run(output);
+        Original.Particles.Run(output);
     }
 
     private static async Task RunPatina(string path, TextWriter output)
@@ -85,5 +86,6 @@ internal static class Program
         output.WriteLine($"recycled trees: {RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");
         output.WriteLine($"recycled box: the pool's object came back, constructed again: {RecycledTree.BoxTwice("patina")}");
         RouterSample.Run(output);
+        Particles.Run(output);
     }
 }

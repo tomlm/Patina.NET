@@ -73,7 +73,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// <param name="maxRented">The most arrays out at once, from 1 to <see cref="Capacity"/>: the slots are allocated up front.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxRented"/> is not between 1 and <see cref="Capacity"/>.</exception>
     [return: This]
-    public NativeArrayPool<T> WithLimit(int maxRented)
+    public readonly NativeArrayPool<T> WithLimit(int maxRented)
     {
         ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRented);
