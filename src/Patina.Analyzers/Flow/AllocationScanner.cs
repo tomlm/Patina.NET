@@ -1,0 +1,706 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using Patina.Analyzers.Model;
+
+namespace Patina.Analyzers.Flow;
+
+/// <summary>What a body does that may allocate: an allocation of its own, or a call whose callee must be judged.</summary>
+internal enum AllocationFindingKind : byte
+{
+    Allocation,
+    Call,
+}
+
+/// <summary>
+/// One thing a body does that may allocate. For <see cref="AllocationFindingKind.Allocation"/>, <see cref="Text"/> says
+/// what allocates; for <see cref="AllocationFindingKind.Call"/>, <see cref="Callee"/> is the method called and
+/// <see cref="Virtual"/> whether the call is dispatched at run time.
+/// </summary>
+internal readonly record struct AllocationFinding(AllocationFindingKind Kind, Location Location, string Text, IMethodSymbol? Callee, bool Virtual);
+
+/// <summary>
+/// Walks a body and lists what may allocate on the GC heap, for <c>[NoGC]</c>: <c>new</c> of a reference type, arrays,
+/// collection expressions that build one, boxing, strings built at run time (concatenation, interpolation to
+/// <c>string</c>, a non-formattable interpolation hole), capturing lambdas and instance method groups, <c>params</c>
+/// arrays, <c>foreach</c> over a class or interface enumerator, event subscriptions, <c>dynamic</c>, and every call,
+/// property access and user-defined operator. Anything inside a <c>throw</c> is skipped (the failure path may
+/// allocate), as are calls to <c>[Conditional]</c> methods compiled out, and lambda bodies (they run when invoked).
+/// </summary>
+internal sealed class AllocationScanner
+{
+    private readonly AllocationModel _model;
+    private readonly List<AllocationFinding> _findings = new();
+    private readonly Func<IMethodSymbol, bool> _scanLocalFunction;
+    private readonly HashSet<IMethodSymbol> _scannedLocalFunctions = new(SymbolEqualityComparer.Default);
+    private INamedTypeSymbol? _spanFormattable;
+
+    private AllocationScanner(AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction)
+    {
+        _model = model;
+        _scanLocalFunction = scanLocalFunction;
+    }
+
+    /// <summary>
+    /// Lists what <paramref name="body"/> may allocate. <paramref name="scanLocalFunction"/> says whether a local function
+    /// declared in it is part of the same check (true: its body is scanned too; false: it is judged where it is called).
+    /// </summary>
+    public static List<AllocationFinding> Scan(IOperation body, AllocationModel model, Func<IMethodSymbol, bool> scanLocalFunction)
+    {
+        var scanner = new AllocationScanner(model, scanLocalFunction);
+        scanner.Visit(body);
+        return scanner._findings;
+    }
+
+    private void Allocation(IOperation operation, string text)
+        => _findings.Add(new AllocationFinding(AllocationFindingKind.Allocation, operation.Syntax.GetLocation(), text, null, false));
+
+    private void Call(IOperation operation, IMethodSymbol? callee, bool isVirtual)
+    {
+        if (callee is not null)
+        {
+            _findings.Add(new AllocationFinding(AllocationFindingKind.Call, operation.Syntax.GetLocation(), Abbreviate(operation.Syntax.ToString()), callee, isVirtual));
+        }
+    }
+
+    private void VisitChildren(IOperation operation)
+    {
+        foreach (var child in operation.ChildOperations)
+        {
+            Visit(child);
+        }
+    }
+
+    private void Visit(IOperation? operation)
+    {
+        switch (operation)
+        {
+            case null:
+                return;
+
+            // The failure path may allocate: the exception, its message, anything built for it.
+            case IThrowOperation:
+                return;
+
+            case ILocalFunctionOperation local:
+                if (_scannedLocalFunctions.Add(local.Symbol) && _scanLocalFunction(local.Symbol))
+                {
+                    Visit((IOperation?)local.Body ?? local.IgnoredBody);
+                }
+
+                return;
+
+            case IDelegateCreationOperation creation:
+                VisitDelegateCreation(creation);
+                return;
+
+            // A lambda that isn't converted to a delegate here (an expression tree, a lambda passed on): its body runs later.
+            case IAnonymousFunctionOperation:
+                return;
+
+            case IInvocationOperation invocation:
+                VisitInvocation(invocation);
+                return;
+
+            case IObjectCreationOperation creation:
+                if (creation.Type is { IsReferenceType: true } type)
+                {
+                    Allocation(creation, $"'{Abbreviate(creation.Syntax.ToString())}' allocates a {Display(type)}");
+                }
+                else
+                {
+                    Call(creation, creation.Constructor, isVirtual: false);
+                }
+
+                VisitChildren(creation);
+                return;
+
+            case IAnonymousObjectCreationOperation anonymous:
+                Allocation(anonymous, $"'{Abbreviate(anonymous.Syntax.ToString())}' allocates an anonymous object");
+                VisitChildren(anonymous);
+                return;
+
+            case ITypeParameterObjectCreationOperation typeParameter:
+                if (typeParameter.Type is ITypeParameterSymbol { HasValueTypeConstraint: false, HasUnmanagedTypeConstraint: false } parameter)
+                {
+                    Allocation(typeParameter, $"'{Abbreviate(typeParameter.Syntax.ToString())}' allocates when '{parameter.Name}' is a class");
+                }
+
+                VisitChildren(typeParameter);
+                return;
+
+            case IArrayCreationOperation array:
+                VisitArrayCreation(array);
+                return;
+
+            case IConversionOperation conversion:
+                VisitConversion(conversion);
+                return;
+
+            case IBinaryOperation binary:
+                VisitBinary(binary);
+                return;
+
+            case ICompoundAssignmentOperation compound:
+                if (compound.OperatorMethod is { } compoundOperator)
+                {
+                    Call(compound, compoundOperator, isVirtual: false);
+                }
+                else if (compound.Type?.SpecialType == SpecialType.System_String)
+                {
+                    Allocation(compound, $"'{Abbreviate(compound.Syntax.ToString())}' builds a new string");
+                }
+                else if (compound.Type?.TypeKind == TypeKind.Delegate)
+                {
+                    Allocation(compound, $"'{Abbreviate(compound.Syntax.ToString())}' builds a new delegate");
+                }
+
+                VisitChildren(compound);
+                return;
+
+            case IEventAssignmentOperation eventAssignment:
+                Allocation(eventAssignment, $"'{Abbreviate(eventAssignment.Syntax.ToString())}' builds a new delegate list");
+                VisitChildren(eventAssignment);
+                return;
+
+            case IInterpolatedStringHandlerCreationOperation handler:
+                VisitHandlerCreation(handler);
+                return;
+
+            case IInterpolatedStringOperation interpolated:
+                if (!interpolated.ConstantValue.HasValue)
+                {
+                    Allocation(interpolated, $"the interpolated string '{Abbreviate(interpolated.Syntax.ToString())}' builds a string; pass it to a method that takes an interpolated string handler instead");
+                }
+
+                VisitChildren(interpolated);
+                return;
+
+            case IPropertyReferenceOperation property:
+                VisitProperty(property);
+                return;
+
+            case IImplicitIndexerReferenceOperation indexer:
+                switch (indexer.IndexerSymbol)
+                {
+                    case IMethodSymbol slice:
+                        Call(indexer, slice, isVirtual: false);
+                        break;
+                    case IPropertySymbol { GetMethod: { } getter }:
+                        Call(indexer, getter, isVirtual: false);
+                        break;
+                }
+
+                VisitChildren(indexer);
+                return;
+
+            case IForEachLoopOperation forEach:
+                VisitForEach(forEach);
+                return;
+
+            case IUsingOperation usingOperation:
+                CallDispose(usingOperation, usingOperation.Resources);
+                VisitChildren(usingOperation);
+                return;
+
+            case IUsingDeclarationOperation usingDeclaration:
+                CallDispose(usingDeclaration, usingDeclaration.DeclarationGroup);
+                VisitChildren(usingDeclaration);
+                return;
+
+            case IWithOperation with when with.Type is { IsReferenceType: true } recordType:
+                Allocation(with, $"'{Abbreviate(with.Syntax.ToString())}' copies the {Display(recordType)} into a new object");
+                VisitChildren(with);
+                return;
+
+            case IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation:
+                Allocation(operation, $"'{Abbreviate(operation.Syntax.ToString())}' uses dynamic, which allocates");
+                VisitChildren(operation);
+                return;
+
+            case IFunctionPointerInvocationOperation pointer:
+                _findings.Add(new AllocationFinding(AllocationFindingKind.Call, pointer.Syntax.GetLocation(), Abbreviate(pointer.Syntax.ToString()), null, true));
+                VisitChildren(pointer);
+                return;
+        }
+
+        if (operation.Kind == OperationKind.None && operation.Syntax is CollectionExpressionSyntax collection)
+        {
+            VisitCollectionExpression(operation, collection);
+        }
+
+        VisitChildren(operation);
+    }
+
+    private void VisitInvocation(IInvocationOperation invocation)
+    {
+        if (IsCompiledOut(invocation))
+        {
+            return; // a [Conditional] call the compiler removes, arguments and all
+        }
+
+        var method = invocation.TargetMethod;
+
+        // A struct calling Object's, ValueType's or Enum's own virtual method (not overridden) is boxed for the call.
+        if (invocation.Instance is { Type: { IsValueType: true } receiverType }
+            && method.ContainingType?.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType or SpecialType.System_Enum
+            && !method.IsStatic)
+        {
+            Allocation(invocation, $"'{Abbreviate(invocation.Syntax.ToString())}' boxes the {Display(receiverType)} to call '{method.Name}', which it doesn't override");
+        }
+        else
+        {
+            Call(invocation, method, invocation.IsVirtual && !IsExactReceiver(invocation.Instance));
+        }
+
+        VisitChildren(invocation);
+    }
+
+    private void VisitDelegateCreation(IDelegateCreationOperation creation)
+    {
+        switch (creation.Target)
+        {
+            case IAnonymousFunctionOperation lambda:
+                if (CapturedName(lambda) is { } captured)
+                {
+                    Allocation(creation, $"the lambda captures {captured}, so it allocates a closure and a delegate each time; pass the state another way, or make it static");
+                }
+
+                return; // its body runs when the delegate is invoked
+
+            case IMethodReferenceOperation reference:
+                if (!reference.Method.IsStatic || reference.Method.IsExtensionMethod && reference.Instance is not null)
+                {
+                    Allocation(creation, $"converting the method group '{Abbreviate(reference.Syntax.ToString())}' to a delegate allocates one each time; use a static method or a static lambda");
+                }
+
+                Visit(reference.Instance);
+                return;
+
+            default:
+                Allocation(creation, $"'{Abbreviate(creation.Syntax.ToString())}' allocates a delegate");
+                VisitChildren(creation);
+                return;
+        }
+    }
+
+    private void VisitArrayCreation(IArrayCreationOperation array)
+    {
+        if (array.IsImplicit && array.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.ParamArray } argument)
+        {
+            var empty = array.DimensionSizes.Length == 1 && array.DimensionSizes[0].ConstantValue is { HasValue: true, Value: 0 };
+            if (!empty)
+            {
+                var callee = argument.Parent switch
+                {
+                    IInvocationOperation call => call.TargetMethod.Name,
+                    IObjectCreationOperation create => create.Constructor?.ContainingType.Name,
+                    _ => null,
+                };
+                Allocation(argument, $"the params array for '{callee}' is allocated on every call");
+            }
+        }
+        else
+        {
+            Allocation(array, $"'{Abbreviate(array.Syntax.ToString())}' allocates an array; use stackalloc, an [InlineArray] struct, or ArrayPool<T>.New");
+        }
+
+        VisitChildren(array);
+    }
+
+    private void VisitConversion(IConversionOperation conversion)
+    {
+        if (conversion.Conversion.IsUserDefined)
+        {
+            Call(conversion, conversion.Conversion.MethodSymbol, isVirtual: false);
+        }
+        else if (IsBoxing(conversion) && !IsNullOrTypeTest(conversion))
+        {
+            Allocation(conversion, $"'{Abbreviate(conversion.Operand.Syntax.ToString())}' is boxed to '{conversion.Type!.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'");
+        }
+
+        VisitChildren(conversion);
+    }
+
+    private static bool IsBoxing(IConversionOperation conversion)
+    {
+        if (conversion.Type is not { } target || conversion.Operand.Type is not { } source || conversion.Conversion.IsIdentity
+            || target.TypeKind == TypeKind.Error || source.TypeKind == TypeKind.Error)
+        {
+            return false;
+        }
+
+        var sourceIsValue = source.IsValueType
+                            || source is ITypeParameterSymbol { HasReferenceTypeConstraint: false } parameter && !parameter.ConstraintTypes.Any(t => t.IsReferenceType);
+        if (!sourceIsValue || source.IsRefLikeType)
+        {
+            return false;
+        }
+
+        return target.IsReferenceType || target is ITypeParameterSymbol { HasReferenceTypeConstraint: true };
+    }
+
+    /// <summary>A boxing conversion straight into a null check or a type test: the JIT removes the box.</summary>
+    private static bool IsNullOrTypeTest(IConversionOperation conversion)
+    {
+        switch (conversion.Parent)
+        {
+            case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } comparison:
+                var other = comparison.LeftOperand == conversion ? comparison.RightOperand : comparison.LeftOperand;
+                return other.ConstantValue is { HasValue: true, Value: null };
+            case IIsTypeOperation or IIsPatternOperation:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void VisitBinary(IBinaryOperation binary)
+    {
+        if (binary.OperatorMethod is { } method)
+        {
+            Call(binary, method, isVirtual: false);
+        }
+        else if (binary.OperatorKind == BinaryOperatorKind.Add && !binary.ConstantValue.HasValue)
+        {
+            if (binary.Type?.SpecialType == SpecialType.System_String)
+            {
+                Allocation(binary, $"'{Abbreviate(binary.Syntax.ToString())}' builds a new string; format into a Span<char> instead");
+            }
+            else if (binary.Type?.TypeKind == TypeKind.Delegate)
+            {
+                Allocation(binary, $"'{Abbreviate(binary.Syntax.ToString())}' builds a new delegate");
+            }
+        }
+
+        VisitChildren(binary);
+    }
+
+    /// <summary>
+    /// An interpolated string converted to a handler builds no string itself: the handler's constructor and its
+    /// <c>Append*</c> calls are judged as calls, and each hole must format without <c>ToString()</c>.
+    /// </summary>
+    private void VisitHandlerCreation(IInterpolatedStringHandlerCreationOperation handler)
+    {
+        if (handler.HandlerCreation is IObjectCreationOperation creation)
+        {
+            if (creation.Type is { IsReferenceType: true } handlerType)
+            {
+                Allocation(creation, $"the interpolated string handler '{Display(handlerType)}' is a class, allocated for every string");
+            }
+            else
+            {
+                Call(handler, creation.Constructor, isVirtual: false);
+            }
+
+            foreach (var argument in creation.Arguments)
+            {
+                Visit(argument.Value);
+            }
+        }
+
+        if (handler.Content is not IInterpolatedStringOperation content)
+        {
+            return;
+        }
+
+        foreach (var part in content.Parts)
+        {
+            if (part is not IInterpolatedStringAppendOperation append)
+            {
+                Visit(part);
+                continue;
+            }
+
+            if (append.AppendCall is IInvocationOperation call)
+            {
+                Call(call, call.TargetMethod, call.IsVirtual);
+                if (append.Kind == OperationKind.InterpolatedStringAppendFormatted && call.Arguments.Length > 0)
+                {
+                    CheckHole(call.Arguments[0].Value);
+                }
+
+                foreach (var argument in call.Arguments)
+                {
+                    Visit(argument.Value);
+                }
+            }
+            else
+            {
+                Visit(append.AppendCall);
+            }
+        }
+    }
+
+    /// <summary>A hole formats without a string only as <c>string</c>, <c>char</c>, <c>ReadOnlySpan&lt;char&gt;</c>, or an <c>ISpanFormattable</c>.</summary>
+    private void CheckHole(IOperation value)
+    {
+        var hole = value;
+        while (hole is IConversionOperation { IsImplicit: true } implicitConversion)
+        {
+            hole = implicitConversion.Operand;
+        }
+
+        var type = hole.Type;
+        if (type is null || IsFormattableWithoutString(type))
+        {
+            return;
+        }
+
+        Allocation(hole, $"the interpolation hole '{Abbreviate(hole.Syntax.ToString())}' is a {Display(type)}, which isn't ISpanFormattable, so it is formatted with ToString()");
+    }
+
+    private bool IsFormattableWithoutString(ITypeSymbol type)
+    {
+        if (type.SpecialType is SpecialType.System_String or SpecialType.System_Char)
+        {
+            return true;
+        }
+
+        if (type is INamedTypeSymbol { Name: "ReadOnlySpan", Arity: 1 } span
+            && span.ContainingNamespace?.ToDisplayString() == "System"
+            && span.TypeArguments[0].SpecialType == SpecialType.System_Char)
+        {
+            return true;
+        }
+
+        _spanFormattable ??= _model.Compilation.GetTypeByMetadataName("System.ISpanFormattable");
+        if (_spanFormattable is null)
+        {
+            return false;
+        }
+
+        if (type is ITypeParameterSymbol parameter)
+        {
+            return parameter.ConstraintTypes.Any(c => Implements(c, _spanFormattable));
+        }
+
+        return Implements(type, _spanFormattable);
+    }
+
+    private static bool Implements(ITypeSymbol type, INamedTypeSymbol @interface)
+        => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, @interface)
+           || type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, @interface));
+
+    private void VisitProperty(IPropertyReferenceOperation property)
+    {
+        var symbol = property.Property;
+        var isVirtual = AllocationModel.IsDispatched(symbol.GetMethod ?? symbol.SetMethod!) && !IsExactReceiver(property.Instance);
+        var parent = property.Parent;
+        var isWrite = parent is ISimpleAssignmentOperation simple && simple.Target == property
+                      || parent is IDeconstructionAssignmentOperation;
+        var isReadWrite = parent is ICompoundAssignmentOperation compound && compound.Target == property
+                          || parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == property
+                          || parent is IIncrementOrDecrementOperation;
+        if (!isWrite || isReadWrite)
+        {
+            Call(property, symbol.GetMethod, isVirtual);
+        }
+
+        if (isWrite || isReadWrite)
+        {
+            Call(property, symbol.SetMethod, isVirtual);
+        }
+
+        VisitChildren(property);
+    }
+
+    private void VisitForEach(IForEachLoopOperation forEach)
+    {
+        if (forEach.Syntax is ForEachStatementSyntax syntax && forEach.SemanticModel is { } semanticModel && !forEach.IsAsynchronous)
+        {
+            var info = semanticModel.GetForEachStatementInfo(syntax);
+            var collectionType = forEach.Collection is IConversionOperation { IsImplicit: true } converted ? converted.Operand.Type : forEach.Collection.Type;
+            var lowered = collectionType is IArrayTypeSymbol
+                          || collectionType?.SpecialType == SpecialType.System_String
+                          || collectionType is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", Arity: 1 } span && span.ContainingNamespace?.ToDisplayString() == "System";
+            if (!lowered && info.GetEnumeratorMethod?.ReturnType is { } enumerator
+                && (enumerator.IsReferenceType || enumerator.TypeKind == TypeKind.Interface))
+            {
+                Allocation(forEach.Collection, $"foreach over '{Abbreviate(forEach.Collection.Syntax.ToString())}' allocates its enumerator ({Display(enumerator)}); use a type with a struct enumerator, a span, or a for loop");
+            }
+
+            if (info.ElementConversion.IsBoxing)
+            {
+                Allocation(forEach, $"each element is boxed to '{info.ElementType?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'");
+            }
+        }
+
+        Visit(forEach.Collection);
+        Visit(forEach.Body);
+    }
+
+    private void CallDispose(IOperation usingOperation, IOperation? resources)
+    {
+        if (resources is null)
+        {
+            return;
+        }
+
+        var types = new List<ITypeSymbol>();
+        switch (resources)
+        {
+            case IVariableDeclarationGroupOperation group:
+                foreach (var declaration in group.Declarations)
+                {
+                    foreach (var declarator in declaration.Declarators)
+                    {
+                        types.Add(declarator.Symbol.Type);
+                    }
+                }
+
+                break;
+            default:
+                if (resources.Type is { } type)
+                {
+                    types.Add(type);
+                }
+
+                break;
+        }
+
+        foreach (var type in types)
+        {
+            var dispose = FindDispose(type);
+            if (dispose is not null)
+            {
+                Call(usingOperation, dispose, AllocationModel.IsDispatched(dispose) && !type.IsValueType && type is INamedTypeSymbol { IsSealed: false });
+            }
+        }
+    }
+
+    private IMethodSymbol? FindDispose(ITypeSymbol type)
+    {
+        foreach (var member in type.GetMembers("Dispose"))
+        {
+            if (member is IMethodSymbol { Parameters.IsEmpty: true, IsStatic: false } method)
+            {
+                return method;
+            }
+        }
+
+        var disposable = _model.Compilation.GetSpecialType(SpecialType.System_IDisposable);
+        var interfaceDispose = disposable.GetMembers("Dispose").OfType<IMethodSymbol>().FirstOrDefault();
+        return interfaceDispose is null ? null : type.FindImplementationForInterfaceMember(interfaceDispose) as IMethodSymbol ?? interfaceDispose;
+    }
+
+    private void VisitCollectionExpression(IOperation operation, CollectionExpressionSyntax syntax)
+    {
+        var type = operation.SemanticModel?.GetTypeInfo(syntax).ConvertedType;
+        if (type is null || type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", Arity: 1 } span && span.ContainingNamespace?.ToDisplayString() == "System")
+        {
+            return; // on the stack, or the program's static data
+        }
+
+        Allocation(operation, $"the collection expression '{Abbreviate(syntax.ToString())}' allocates a {Display(type)}");
+    }
+
+    /// <summary>The first variable a lambda captures (a local, a parameter, or <c>this</c>), or null when it captures none.</summary>
+    private static string? CapturedName(IAnonymousFunctionOperation lambda)
+    {
+        if (lambda.Symbol.IsStatic)
+        {
+            return null;
+        }
+
+        return FindCapture(lambda.Body, lambda.Symbol, depth: 0);
+    }
+
+    private static string? FindCapture(IOperation root, IMethodSymbol function, int depth)
+    {
+        foreach (var operation in root.DescendantsAndSelf())
+        {
+            switch (operation)
+            {
+                case ILocalReferenceOperation local when !IsWithin(local.Local.ContainingSymbol, function):
+                    return $"'{local.Local.Name}'";
+                case IParameterReferenceOperation parameter when !IsWithin(parameter.Parameter.ContainingSymbol, function):
+                    return $"'{parameter.Parameter.Name}'";
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }:
+                    return "'this'";
+                case IInvocationOperation { TargetMethod: { MethodKind: MethodKind.LocalFunction, IsStatic: false } local }
+                    when depth < 4 && !IsWithin(local, function) && LocalFunctionBody(local, root) is { } body
+                         && FindCapture(body, local, depth + 1) is { } inner:
+                    return inner;
+            }
+        }
+
+        return null;
+    }
+
+    private static IOperation? LocalFunctionBody(IMethodSymbol local, IOperation anywhere)
+    {
+        if (local.DeclaringSyntaxReferences.Length != 1 || anywhere.SemanticModel is not { } semanticModel)
+        {
+            return null;
+        }
+
+        var syntax = local.DeclaringSyntaxReferences[0].GetSyntax();
+        return syntax.SyntaxTree == semanticModel.SyntaxTree && semanticModel.GetOperation(syntax) is ILocalFunctionOperation declared
+            ? (IOperation?)declared.Body ?? declared.IgnoredBody
+            : null;
+    }
+
+    private static bool IsWithin(ISymbol? symbol, IMethodSymbol function)
+    {
+        for (var current = symbol; current is not null; current = current.ContainingSymbol)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, function))
+            {
+                return true;
+            }
+
+            if (current is INamedTypeSymbol)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A receiver whose exact type is known: a struct, a sealed class, <c>base</c>, or <c>new T()</c>.</summary>
+    private static bool IsExactReceiver(IOperation? instance)
+        => instance is null
+           || instance.Type is { IsValueType: true }
+           || instance.Type is INamedTypeSymbol { IsSealed: true }
+           || instance is IInstanceReferenceOperation { Syntax: BaseExpressionSyntax };
+
+    /// <summary>A call to a <c>[Conditional]</c> method none of whose symbols this file defines: the compiler removes it.</summary>
+    private static bool IsCompiledOut(IInvocationOperation invocation)
+    {
+        string[]? symbols = null;
+        var conditional = false;
+        foreach (var attribute in invocation.TargetMethod.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { Name: "ConditionalAttribute" } attributeClass
+                || attributeClass.ContainingNamespace?.ToDisplayString() != "System.Diagnostics"
+                || attribute.ConstructorArguments.Length != 1
+                || attribute.ConstructorArguments[0].Value is not string name)
+            {
+                continue;
+            }
+
+            conditional = true;
+            symbols ??= invocation.Syntax.SyntaxTree.Options is CSharpParseOptions options ? options.PreprocessorSymbolNames.ToArray() : Array.Empty<string>();
+            if (Array.IndexOf(symbols, name) >= 0)
+            {
+                return false;
+            }
+        }
+
+        return conditional;
+    }
+
+    private static string Display(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+
+    public static string Abbreviate(string text)
+    {
+        text = string.Join(" ", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+        return text.Length <= 60 ? text : text.Substring(0, 57) + "...";
+    }
+}

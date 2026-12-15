@@ -36,6 +36,12 @@ internal sealed class ManifestEntry
     /// </summary>
     public bool? NoCopy { get; set; }
 
+    /// <summary>
+    /// <c>nogc=true</c>: the method makes no GC heap allocations, so <c>[NoGC]</c> code may call it (PAT052). On a type,
+    /// every member; <c>nogc=false</c> on one member excludes it from its type's entry.
+    /// </summary>
+    public bool? NoGC { get; set; }
+
     public Dictionary<int, ParameterOwnership> Arguments { get; } = new();
 
     /// <summary>
@@ -68,6 +74,11 @@ internal sealed class ManifestEntry
         if (other.NoCopy is { } noCopy)
         {
             NoCopy = noCopy;
+        }
+
+        if (other.NoGC is { } noGC)
+        {
+            NoGC = noGC;
         }
 
         ReleasesReceiver |= other.ReleasesReceiver;

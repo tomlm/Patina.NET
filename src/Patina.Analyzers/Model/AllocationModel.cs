@@ -1,0 +1,382 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+
+namespace Patina.Analyzers.Model;
+
+/// <summary>How a call made from <c>[NoGC]</c> code is judged.</summary>
+internal enum CallVerdict : byte
+{
+    /// <summary>Known not to allocate: <c>[NoGC]</c>, a manifest entry, or (in this compilation) inferred from its body.</summary>
+    Free,
+
+    /// <summary>Known to allocate: a member on the allocating list, or a body in this compilation that allocates.</summary>
+    Allocates,
+
+    /// <summary>Nothing says it doesn't allocate: a library member without <c>[NoGC]</c> or a manifest entry, a virtual member without <c>[NoGC]</c>, a delegate.</summary>
+    Unknown,
+}
+
+/// <summary>A call's verdict, and why: for the message of a call that allocates or isn't known not to.</summary>
+internal readonly record struct CallJudgement(CallVerdict Verdict, string? Reason)
+{
+    public static CallJudgement Free { get; } = new(CallVerdict.Free, null);
+}
+
+/// <summary>
+/// What Patina knows about GC allocations, for <c>[NoGC]</c> (PAT051-PAT054): which code is marked, and whether a call
+/// is known to be allocation-free. Facts come from <c>[NoGC]</c> first, then the manifest (<c>nogc=true</c>), then the
+/// list of members known to allocate, then (for code in this compilation) the method's body.
+/// </summary>
+internal sealed class AllocationModel
+{
+    private readonly OwnershipModel _model;
+    private readonly ConcurrentDictionary<ISymbol, bool> _noGCCache = new(SymbolEqualityComparer.Default);
+    private AllocationInference? _inference;
+
+    public AllocationModel(OwnershipModel model)
+    {
+        _model = model;
+    }
+
+    public Compilation Compilation => _model.Compilation;
+
+    internal OwnershipModel Ownership => _model;
+
+    /// <summary>Infers allocation-freedom from bodies in this compilation (created on first use).</summary>
+    public AllocationInference Inference
+        => System.Threading.Volatile.Read(ref _inference)
+           ?? System.Threading.Interlocked.CompareExchange(ref _inference, new AllocationInference(this), null)
+           ?? _inference!;
+
+    // ---------------------------------------------------------------------------------------------
+    // [NoGC]
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether <paramref name="method"/> must be allocation-free: <c>[NoGC]</c> on it, on its property or event, on a
+    /// local function's containing method, on a containing type, or on its assembly, nearest first; <c>[NoGC(false)]</c>
+    /// opts out.
+    /// </summary>
+    public bool IsNoGC(IMethodSymbol method)
+    {
+        method = Normalize(method);
+        if (!_noGCCache.TryGetValue(method, out var result))
+        {
+            result = ComputeNoGC(method);
+            _noGCCache.TryAdd(method, result);
+        }
+
+        return result;
+    }
+
+    private bool ComputeNoGC(IMethodSymbol method)
+    {
+        if (Declared(method) is { } own)
+        {
+            return own;
+        }
+
+        if (method.AssociatedSymbol is { } property && Declared(property) is { } onProperty)
+        {
+            return onProperty;
+        }
+
+        if (method.MethodKind == MethodKind.LocalFunction && method.ContainingSymbol is IMethodSymbol container)
+        {
+            return IsNoGC(container);
+        }
+
+        for (var type = method.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (Declared(type) is { } onType)
+            {
+                return onType;
+            }
+        }
+
+        return method.ContainingAssembly is { } assembly && Declared(assembly) is true;
+    }
+
+    /// <summary>The <c>[NoGC]</c> on <paramref name="symbol"/> itself: true, false for <c>[NoGC(false)]</c>, or null.</summary>
+    public static bool? Declared(ISymbol symbol)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+        {
+            if (OwnershipModel.IsPatinaAttribute(attribute, PatinaNames.NoGC))
+            {
+                return attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Value is bool enabled ? enabled : true;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The <c>[NoGC]</c> member <paramref name="method"/> overrides or implements, if any: it must then be allocation-free
+    /// too (PAT054).
+    /// </summary>
+    public IMethodSymbol? NoGCBase(IMethodSymbol method)
+    {
+        for (var overridden = method.OverriddenMethod; overridden is not null; overridden = overridden.OverriddenMethod)
+        {
+            if (IsNoGC(overridden))
+            {
+                return overridden;
+            }
+        }
+
+        foreach (var implemented in method.ExplicitInterfaceImplementations)
+        {
+            if (IsNoGC(implemented))
+            {
+                return implemented;
+            }
+        }
+
+        if (method.IsStatic || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove)
+            || method.ContainingType is not { } type)
+        {
+            return null;
+        }
+
+        var memberName = method.AssociatedSymbol?.Name ?? method.Name;
+        foreach (var @interface in type.AllInterfaces)
+        {
+            foreach (var member in @interface.GetMembers(memberName))
+            {
+                var candidate = member switch
+                {
+                    IMethodSymbol m => m,
+                    _ => null,
+                };
+
+                if (candidate is null && member is IPropertySymbol property)
+                {
+                    candidate = method.MethodKind == MethodKind.PropertySet ? property.SetMethod : property.GetMethod;
+                }
+
+                if (candidate is not null
+                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method)
+                    && IsNoGC(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Calls
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Judges a call to <paramref name="callee"/> from <c>[NoGC]</c> code. <paramref name="virtualDispatch"/>: the call
+    /// is dispatched at run time (a virtual, abstract or interface member called through a reference that isn't known
+    /// to be exactly its type), so only a <c>[NoGC]</c> or listed member is trusted.
+    /// </summary>
+    public CallJudgement JudgeCall(IMethodSymbol callee, bool virtualDispatch)
+    {
+        callee = Normalize(callee);
+        if (callee.MethodKind == MethodKind.DelegateInvoke)
+        {
+            return new(CallVerdict.Unknown, "it invokes a delegate, whose target isn't known");
+        }
+
+        if (IsNoGC(callee))
+        {
+            return CallJudgement.Free;
+        }
+
+        if (ManifestAllocationFree(callee) is { } listed)
+        {
+            return listed ? CallJudgement.Free : new(CallVerdict.Unknown, null);
+        }
+
+        if (KnownAllocating(callee) is { } allocates)
+        {
+            return new(CallVerdict.Allocates, allocates);
+        }
+
+        if (IsTrivialConstructor(callee)
+            || callee.MethodKind == MethodKind.Constructor && callee.ContainingType?.SpecialType == SpecialType.System_Object)
+        {
+            return CallJudgement.Free;
+        }
+
+        if (virtualDispatch && IsDispatched(callee))
+        {
+            return new(CallVerdict.Unknown, "it is virtual, and only a [NoGC] member's overrides are checked");
+        }
+
+        if (SymbolEqualityComparer.Default.Equals(callee.ContainingAssembly, Compilation.Assembly))
+        {
+            return Inference.Judge(callee);
+        }
+
+        return new(CallVerdict.Unknown, null);
+    }
+
+    /// <summary>Whether calling <paramref name="method"/> can reach a different body at run time.</summary>
+    public static bool IsDispatched(IMethodSymbol method)
+        => method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType?.TypeKind == TypeKind.Interface;
+
+    /// <summary>A parameterless struct constructor with no body and no initializers: zeroes memory.</summary>
+    private static bool IsTrivialConstructor(IMethodSymbol method)
+        => method.MethodKind == MethodKind.Constructor && method.IsImplicitlyDeclared && method.Parameters.IsEmpty
+           && method.ContainingType is { IsValueType: true } && method.DeclaringSyntaxReferences.IsEmpty;
+
+    /// <summary>
+    /// The manifest's word on <paramref name="method"/>: <c>nogc=true</c> or <c>nogc=false</c> on the method (exact or any
+    /// overload), else <c>nogc=</c> on its type or a containing type, so a type entry covers every member. Null when the
+    /// manifest says nothing.
+    /// </summary>
+    public bool? ManifestAllocationFree(IMethodSymbol method)
+    {
+        var manifest = _model.Manifest;
+        var id = method.OriginalDefinition.GetDocumentationCommentId();
+        if (id is not null && manifest.TryGetMethod(id, out var entry) && entry.NoGC is { } onMethod)
+        {
+            return onMethod;
+        }
+
+        if (method.AssociatedSymbol?.OriginalDefinition.GetDocumentationCommentId() is { } propertyId
+            && manifest.TryGet(propertyId, out var propertyEntry) && propertyEntry.NoGC is { } onProperty)
+        {
+            return onProperty;
+        }
+
+        for (var type = method.ContainingType?.OriginalDefinition; type is not null; type = type.ContainingType?.OriginalDefinition)
+        {
+            var typeId = type.GetDocumentationCommentId();
+            if (typeId is not null && manifest.TryGet(typeId, out var typeEntry) && typeEntry.NoGC is { } onType)
+            {
+                return onType;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Why a call to <paramref name="method"/> allocates, when it is a member known to: else null.</summary>
+    public static string? KnownAllocating(IMethodSymbol method)
+    {
+        var type = method.ContainingType?.OriginalDefinition;
+        if (type is null)
+        {
+            return null;
+        }
+
+        var typeName = MetadataName(type);
+        if (AllocatingMembers.Contains(typeName + "::" + method.Name) || AllocatingMembers.Contains(typeName + "::*"))
+        {
+            return typeName.StartsWith("System.String", StringComparison.Ordinal) || method.Name is "ToString" or "Format"
+                ? $"'{Display(method)}' builds a new string; format into a Span<char> instead"
+                : $"'{Display(method)}' allocates";
+        }
+
+        if (method.Name is "ToString" or "ToArray" or "ToList" && method.ReturnType.IsReferenceType)
+        {
+            return method.Name == "ToString"
+                ? $"'{Display(method)}' builds a new string; format into a Span<char> with TryFormat instead"
+                : $"'{Display(method)}' allocates a new collection";
+        }
+
+        return null;
+    }
+
+    /// <summary>A method whose body has a <c>yield</c> (outside nested functions): an iterator, which allocates its enumerator.</summary>
+    public static bool IsIterator(IMethodSymbol method)
+    {
+        foreach (var reference in method.DeclaringSyntaxReferences)
+        {
+            foreach (var node in reference.GetSyntax().DescendantNodes(n => n is not (Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax)))
+            {
+                if (node is Microsoft.CodeAnalysis.CSharp.Syntax.YieldStatementSyntax)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static IMethodSymbol Normalize(IMethodSymbol method)
+    {
+        method = (method.ReducedFrom ?? method).OriginalDefinition;
+        return method.PartialImplementationPart ?? method;
+    }
+
+    public static string MetadataName(INamedTypeSymbol type)
+    {
+        var name = type.MetadataName;
+        for (var outer = type.ContainingType; outer is not null; outer = outer.ContainingType)
+        {
+            name = outer.MetadataName + "." + name;
+            type = outer;
+        }
+
+        var ns = type.ContainingNamespace;
+        return ns is null || ns.IsGlobalNamespace ? name : ns.ToDisplayString() + "." + name;
+    }
+
+    public static string Display(IMethodSymbol method)
+    {
+        var owner = method.ContainingType?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        var name = method.MethodKind switch
+        {
+            MethodKind.Constructor => "new " + owner,
+            MethodKind.PropertyGet or MethodKind.PropertySet => method.AssociatedSymbol?.Name ?? method.Name,
+            _ => method.Name,
+        };
+
+        return method.MethodKind is MethodKind.Constructor or MethodKind.LocalFunction || owner is null ? name : owner + "." + name;
+    }
+
+    /// <summary>
+    /// Library members that allocate on the GC heap, by <c>Namespace.Type`N::Member</c> (<c>::*</c> for every member).
+    /// Carried over from Keen#'s allocation checker (allocating-members.txt); any <c>ToString</c>, <c>ToArray</c> or
+    /// <c>ToList</c> that returns a reference type is caught by name as well.
+    /// </summary>
+    private static readonly HashSet<string> AllocatingMembers = new(StringComparer.Ordinal)
+    {
+        // Strings: every new string is a GC object.
+        "System.String::Concat", "System.String::Format", "System.String::Join", "System.String::Substring",
+        "System.String::Replace", "System.String::ReplaceLineEndings", "System.String::Split", "System.String::Trim",
+        "System.String::TrimStart", "System.String::TrimEnd", "System.String::Insert", "System.String::Remove",
+        "System.String::PadLeft", "System.String::PadRight", "System.String::ToUpper", "System.String::ToLower",
+        "System.String::ToUpperInvariant", "System.String::ToLowerInvariant", "System.String::Normalize",
+        "System.String::Create", "System.String::Copy", "System.String::ToCharArray", "System.String::.ctor",
+        "System.Runtime.CompilerServices.DefaultInterpolatedStringHandler::ToStringAndClear",
+        "System.Text.Encoding::GetString", "System.Enum::GetName", "System.Enum::GetNames", "System.Enum::GetValues",
+        "System.Enum::Format",
+
+        // LINQ over IEnumerable<T>: enumerators, closures and buffers.
+        "System.Linq.Enumerable::*", "System.Linq.Queryable::*",
+
+        // Reflection-style creation and array helpers.
+        "System.Activator::CreateInstance", "System.Array::Resize", "System.Array::CreateInstance",
+        "System.Array::CreateInstanceFromArrayType", "System.Array::Clone", "System.Array::ConvertAll",
+        "System.Array::FindAll", "System.Object::MemberwiseClone", "System.GC::AllocateArray",
+        "System.GC::AllocateUninitializedArray", "System.Runtime.CompilerServices.RuntimeHelpers::GetSubArray",
+
+        // Delegates.
+        "System.Delegate::Combine", "System.Delegate::Remove", "System.Delegate::CreateDelegate",
+        "System.Reflection.MethodInfo::CreateDelegate",
+
+        // Tasks.
+        "System.Threading.Tasks.Task::Run", "System.Threading.Tasks.Task::FromResult",
+        "System.Threading.Tasks.Task::ContinueWith", "System.Threading.Tasks.Task`1::ContinueWith",
+
+        // Pool members that allocate an owner object on every call.
+        "System.Buffers.MemoryPool`1::Rent", "CommunityToolkit.HighPerformance.Buffers.MemoryOwner`1::Allocate",
+
+        // Patina.Runtime: wrapping a pool in a limit allocates the wrapper; do it once, in setup.
+        "Patina.Runtime.ArrayPoolExtensions::WithLimit",
+    };
+}
