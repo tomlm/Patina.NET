@@ -6,34 +6,82 @@ using System.Threading.Tasks;
 
 namespace Patina.Samples;
 
+/// <summary>
+/// Runs every sample twice: as C# is written today (Original/, no Patina) and with Patina (Patina/). Both print the
+/// same lines; the difference is the code. Original carries its correctness in bookkeeping nothing checks; the Patina
+/// version states ownership with attributes and 'using', and Patina checks it.
+/// </summary>
 internal static class Program
 {
+    private static readonly string[] Texts = ["pooled buffers, checked", string.Join(' ', Enumerable.Repeat("ownership", 500))];
+
     private static async Task<int> Main(string[] args)
     {
         var path = args.Length > 0 ? args[0] : Path.GetTempFileName();
-        using var tail = LogTail.Open(path, Console.Out);
-        File.AppendAllText(path, "hello from Patina" + Environment.NewLine);
-        var copied = tail.Pump();
-        Console.WriteLine();
-        Console.WriteLine($"copied {copied} bytes");
 
-        await using (var capture = new CaptureSession(path + ".copy", Console.Out))
+        using var today = new StringWriter();
+        await RunOriginal(path + ".original", today);
+        using var patina = new StringWriter();
+        await RunPatina(path + ".patina", patina);
+
+        Console.WriteLine("== C# today (Original/)");
+        Console.Write(today);
+        Console.WriteLine("== C# with Patina (Patina/)");
+        Console.Write(patina);
+        var same = today.ToString() == patina.ToString();
+        Console.WriteLine($"both versions print the same: {same}");
+        return same ? 0 : 1;
+    }
+
+    private static async Task RunOriginal(string path, TextWriter output)
+    {
+        File.WriteAllText(path, "");
+        using (var tail = Original.LogTail.Open(path, output))
+        {
+            File.AppendAllText(path, "hello from Patina" + Environment.NewLine);
+            var copied = tail.Pump();
+            output.WriteLine();
+            output.WriteLine($"copied {copied} bytes");
+        }
+
+        await using (var capture = new Original.CaptureSession(path + ".copy", output))
         {
             await using var source = File.OpenRead(path);
-            Console.WriteLine($"captured {await capture.CaptureAsync(source)} bytes");
+            output.WriteLine($"captured {await capture.CaptureAsync(source)} bytes");
         }
 
-        foreach (var text in new[] { "pooled buffers, checked", string.Join(' ', Enumerable.Repeat("ownership", 500)) })
+        foreach (var text in Texts)
         {
-            var utf8 = Encoding.UTF8.GetBytes(text);
-            var before = WordLengths.WithArrayPool(utf8);
-            var after = WordLengths.WithPatinaRuntime(utf8);
-            Console.WriteLine($"{before.Length} words; both versions agree: {before.AsSpan().SequenceEqual(after)}");
+            output.WriteLine($"{Original.WordLengths.Collect(Encoding.UTF8.GetBytes(text)).Length} words");
         }
 
-        Console.WriteLine($"recycled trees: {RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one arena");
-        Console.WriteLine($"recycled box: the pool's object came back, constructed again: {RecycledTree.BoxTwice("patina")}");
+        output.WriteLine($"recycled trees: {Original.RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");
+        output.WriteLine($"recycled box: the pool's object came back, constructed again: {Original.RecycledTree.BoxTwice("patina")}");
+    }
 
-        return 0;
+    private static async Task RunPatina(string path, TextWriter output)
+    {
+        File.WriteAllText(path, "");
+        using (var tail = LogTail.Open(path, output))
+        {
+            File.AppendAllText(path, "hello from Patina" + Environment.NewLine);
+            var copied = tail.Pump();
+            output.WriteLine();
+            output.WriteLine($"copied {copied} bytes");
+        }
+
+        await using (var capture = new CaptureSession(path + ".copy", output))
+        {
+            await using var source = File.OpenRead(path);
+            output.WriteLine($"captured {await capture.CaptureAsync(source)} bytes");
+        }
+
+        foreach (var text in Texts)
+        {
+            output.WriteLine($"{WordLengths.Collect(Encoding.UTF8.GetBytes(text)).Length} words");
+        }
+
+        output.WriteLine($"recycled trees: {RecycledTree.BuildTrees(depth: 6, rounds: 10)} nodes built from one allocator");
+        output.WriteLine($"recycled box: the pool's object came back, constructed again: {RecycledTree.BoxTwice("patina")}");
     }
 }

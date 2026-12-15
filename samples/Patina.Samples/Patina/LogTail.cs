@@ -5,7 +5,10 @@ using Patina;
 
 namespace Patina.Samples;
 
-/// <summary>An owner type: holds a stream it must release, and borrows a writer it must not.</summary>
+/// <summary>
+/// An owner type: holds a stream it must release, and borrows a writer it must not. Patina checks both, and that
+/// Dispose releases the stream. Compare Original/LogTail.cs.
+/// </summary>
 [Owned]
 public sealed class LogTail : IDisposable
 {

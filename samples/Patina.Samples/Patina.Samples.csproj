@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Real-world-shaped code exercising Patina. By default it uses the analyzer straight from the
+    Real-world-shaped code, written twice: Original/ is C# as it is written today (Patina off there, see its
+    .editorconfig) and Patina/ is the same code with Patina. Program runs both and checks they print the same.
+    By default it uses the analyzer straight from the
     source projects. Build with -p:PatinaFromPackage=true to consume the packed Patina.NET package
     from artifacts/packages instead (see samples/nuget.config);
     CI does this to prove the package installs cleanly.

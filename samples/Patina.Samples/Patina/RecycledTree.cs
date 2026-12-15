@@ -8,6 +8,7 @@ namespace Patina.Samples;
 /// [Recyclable]: a tree built from an arena over and over, and boxed values from a pool, each object built by its real
 /// constructor (readonly fields, initializers, checks) on an object the allocator recycles. The constructors run
 /// through generated [UnsafeAccessor]s, which NativeAOT and the trimmer keep (publish with -p:PatinaAot=true).
+/// Compare Original/RecycledTree.cs: hand-written pools and Init methods instead of constructors.
 /// </summary>
 internal static partial class RecycledTree
 {
