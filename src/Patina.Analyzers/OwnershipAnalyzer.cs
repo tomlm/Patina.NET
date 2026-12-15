@@ -58,6 +58,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT044_NativeObjectHasManagedField,
         Descriptors.PAT045_NativeObjectFieldByValue,
         Descriptors.PAT046_NativeObjectFromManagedArena,
+        Descriptors.PAT047_OwnsOnArenaOnlyType,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -148,8 +149,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         var type = (INamedTypeSymbol)context.Symbol;
         GenerationRules.Analyze(context, type);
 
-        // A generated Dispose releases every [Owns] member by construction, so PAT006 does not apply.
-        var tracker = DisposeModelBuilder.IsGenerationTarget(type) ? null : DisposeTracker.Create(model, type);
+        // A generated Dispose releases every [Owns] member by construction, so PAT006 does not apply. Neither does it to an
+        // arena-only type, whose arena never disposes it: PAT047 reports its [Owns] members instead.
+        var tracker = DisposeModelBuilder.IsGenerationTarget(type) || DisposeRules.ReportArenaOnlyOwner(context, type)
+            ? null
+            : DisposeTracker.Create(model, type);
         context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model, type, tracker));
         if (tracker is not null)
         {

@@ -139,8 +139,8 @@ namespace Demo
 
         /// <summary>
         /// A <see cref="global::Demo.Shape"/> from <paramref name="pool"/>: an object the pool holds (or a new one), with every field
-        /// reset and then set by the constructor. The caller owns it; with <c>[Owned(AutoDispose = true)]</c> its
-        /// <c>Dispose</c> returns it to the pool.
+        /// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its
+        /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
         public static global::Demo.Shape New(this in global::Patina.Runtime.InstancePool<global::Demo.Shape> pool, string name)

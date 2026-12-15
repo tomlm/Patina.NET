@@ -330,12 +330,6 @@ public class RuntimeTypesTests
     public Task Buffer_Fields() => VerifyAnalyzerAsync(Code.Members("""
         }
 
-        [Owned(AutoDispose = true)]
-        sealed partial class Generated
-        {
-            [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);
-        }
-
         sealed class HandWritten : IDisposable
         {
             [Owns] private Buffer<byte> _scratch = Buffer<byte>.Rent(4096);

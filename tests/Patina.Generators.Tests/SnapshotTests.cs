@@ -67,7 +67,7 @@ public class SnapshotTests
             public partial void Dispose();
         }
 
-        [Owned(AutoDispose = true)]
+        [Owned]
         public sealed partial class Derived : Base
         {
             [Owns] readonly Stream _derivedStream = Stream.Null;
@@ -93,16 +93,16 @@ public class SnapshotTests
 
     [Fact]
     public Task Owned_Struct() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
-        [Owned(AutoDispose = true)]
-        public partial struct Frame
+        [Owned]
+        public partial struct Frame : IDisposable, IAsyncDisposable
         {
             [Owns] Stream? _body;
             [Owns] readonly Stream? _header;
             public Frame([Owns] Stream body, [Owns] Stream header) { _body = body; _header = header; }
         }
 
-        [Owned(AutoDispose = true)]
-        public partial struct Custom
+        [Owned]
+        public partial struct Custom : IDisposable, IAsyncDisposable
         {
             [Owns] Stream? _body;
             public Custom([Owns] Stream body) { _body = body; }
@@ -122,8 +122,8 @@ public class SnapshotTests
             public partial ValueTask DisposeAsync();
         }
 
-        [Owned(AutoDispose = true)]
-        public partial class Unsealed
+        [Owned]
+        public partial class Unsealed : IDisposable, IAsyncDisposable
         {
             [Owns] readonly Stream _stream = Stream.Null;
         }

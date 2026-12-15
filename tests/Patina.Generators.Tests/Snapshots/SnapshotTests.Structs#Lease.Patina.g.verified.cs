@@ -13,5 +13,14 @@ partial struct Lease
         __patina_stream?.Dispose();
     }
 
+    [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
+    [return: global::Patina.Moved]
+    public Lease Move()
+    {
+        var moved = this;
+        this = default;
+        return moved;
+    }
+
     partial void OnDisposing();
 }

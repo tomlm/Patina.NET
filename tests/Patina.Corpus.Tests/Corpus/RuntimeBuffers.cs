@@ -136,8 +136,8 @@ internal sealed class ChunkPipeline
     }
 }
 
-[Owned(AutoDispose = true)]
-internal sealed partial class LineReader
+[Owned]
+internal sealed partial class LineReader : IDisposable
 {
     [Owns] private Buffer<char> _line;
     [Owns] private PooledList<int> _breaks;

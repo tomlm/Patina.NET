@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -8,6 +9,52 @@ using Patina.Analyzers.Flow;
 using Patina.Analyzers.Model;
 
 namespace Patina.Analyzers.Rules;
+
+/// <summary>PAT047: <c>[Owns]</c> members of a type that lives only in an arena, which never disposes it.</summary>
+internal static class DisposeRules
+{
+    /// <summary>
+    /// Reports PAT047 on each <c>[Owns]</c> member of an <c>[ArenaObject]</c> or <c>[Recyclable]</c> type that isn't
+    /// IDisposable/IAsyncDisposable, and returns whether it did (PAT006 then doesn't apply).
+    /// </summary>
+    public static bool ReportArenaOnlyOwner(SymbolStartAnalysisContext context, INamedTypeSymbol type)
+    {
+        string what;
+        if (Patina.Generation.RecyclableModelBuilder.IsRecyclable(type))
+        {
+            what = "[Recyclable]";
+        }
+        else if (OwnershipModel.HasPatinaAttribute(type.GetAttributes(), PatinaNames.ArenaObject))
+        {
+            what = "an [ArenaObject]";
+        }
+        else
+        {
+            return false;
+        }
+
+        if (type.AllInterfaces.Any(i => i is { Name: "IDisposable" or "IAsyncDisposable", Arity: 0, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }))
+        {
+            return false;
+        }
+
+        var reported = false;
+        foreach (var member in type.GetMembers())
+        {
+            if (member is IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } or IPropertySymbol { IsStatic: false, IsIndexer: false }
+                && OwnershipModel.IsOwnsMember(member))
+            {
+                var location = member.Locations[0];
+                var name = member.Name;
+                context.RegisterSymbolEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
+                    Descriptors.PAT047_OwnsOnArenaOnlyType, location, name, type.Name, what)));
+                reported = true;
+            }
+        }
+
+        return reported;
+    }
+}
 
 /// <summary>
 /// PAT006 for one type with <c>[Owns]</c> members. Each Dispose entry point (<c>Dispose()</c>,
@@ -142,7 +189,7 @@ internal sealed class DisposeTracker
                     Descriptors.PAT006_OwnedMemberNotReleased,
                     member.Locations[0],
                     member.Name,
-                    $"'{_type.Name}' has no Dispose method to release it"));
+                    $"'{_type.Name}' has no Dispose method to release it; declare ': IDisposable' and Patina generates one"));
             }
 
             return;

@@ -366,9 +366,9 @@ public class RecyclableDiagnosticTests
             """));
 
     private const string PooledMessage = """
-        [Owned(AutoDispose = true)]
+        [Owned]
         [Recyclable]
-        public sealed partial class Message
+        public sealed partial class Message : IDisposable, IAsyncDisposable
         {
             [Owns] private Stream _body;
             public Message(int length) => _body = new MemoryStream(new byte[length]);

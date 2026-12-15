@@ -64,7 +64,7 @@ internal static class Descriptors
         "Owned field not released",
         "'{0}' is [Owns], but {1}",
         DiagnosticSeverity.Warning,
-        "A type that owns a field or property must release it on every path of Dispose/DisposeAsync (directly or through a method of the type that Dispose calls), and must have a Dispose method at all.");
+        "A type that owns a field or property must release it on every path of Dispose/DisposeAsync (directly or through a method of the type that Dispose calls), and must have a Dispose method at all. Declaring ': IDisposable' on a partial type with no Dispose of its own makes Patina generate one that releases every [Owns] member.");
 
     public static readonly DiagnosticDescriptor PAT007_BorrowedValueReleased = Create(
         "PAT007",
@@ -120,7 +120,7 @@ internal static class Descriptors
         "Generated Dispose cannot be produced",
         "Patina cannot generate {0} for '{1}': {2}",
         DiagnosticSeverity.Error,
-        "A type asked for generated disposal (a partial Dispose/DisposeAsync declaration or [Owned(AutoDispose = true)]) but is not partial, has no [Owns] fields, or cannot chain to its base type.");
+        "A type asked for generated disposal (': IDisposable' or ': IAsyncDisposable' with no Dispose of its own, a partial Dispose/DisposeAsync declaration, or [Owns] members on a type derived from a disposable base) but is not partial, has nothing to release, or cannot chain to its base type.");
 
     public static readonly DiagnosticDescriptor PAT015_InvalidReleaseMember = Create(
         "PAT015",
@@ -331,6 +331,13 @@ internal static class Descriptors
         "'{0}' is a [NativeObject], but '{1}' allocates it from a managed Arena, whose memory can move; allocate it from a NativeArena",
         DiagnosticSeverity.Error,
         "A native object is reached through a pointer, which must stay valid until its arena is reset. A managed Arena keeps its values in GC arrays, which the garbage collector may move, so a pointer into one can go stale. Allocate native objects from a NativeArena (Patina.Runtime.Native), whose chunks never move.");
+
+    public static readonly DiagnosticDescriptor PAT047_OwnsOnArenaOnlyType = Create(
+        "PAT047",
+        "Owned member on an arena-only type",
+        "'{0}' is [Owns], but '{1}' is {2} and not IDisposable: its arena frees it without disposing anything, so '{0}' leaks",
+        DiagnosticSeverity.Warning,
+        "An arena frees its objects all at once by reusing their memory; it never calls Dispose on them. An [Owns] member of an [ArenaObject], or of a [Recyclable] type that isn't IDisposable, is therefore never released. Declare ': IDisposable' on a [Recyclable] type (Patina generates a Dispose that releases its [Owns] members and returns it to its pool), or don't own the value: borrow it, or keep it outside the arena object.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

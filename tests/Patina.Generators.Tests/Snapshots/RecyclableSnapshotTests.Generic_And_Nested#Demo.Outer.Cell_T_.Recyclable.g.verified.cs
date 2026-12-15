@@ -139,8 +139,8 @@ namespace Demo
 
         /// <summary>
         /// A <see cref="global::Demo.Outer.Cell{T}"/> from <paramref name="pool"/>: an object the pool holds (or a new one), with every field
-        /// reset and then set by the constructor. The caller owns it; with <c>[Owned(AutoDispose = true)]</c> its
-        /// <c>Dispose</c> returns it to the pool.
+        /// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its
+        /// generated <c>Dispose</c> returns it to the pool.
         /// </summary>
         [return: global::Patina.Owned]
         internal static global::Demo.Outer.Cell<T> New<T>(this in global::Patina.Runtime.InstancePool<global::Demo.Outer.Cell<T>> pool, T value, int @class = -1, string name = "a\"b", global::System.DayOfWeek day = (global::System.DayOfWeek)(1)) where T : notnull

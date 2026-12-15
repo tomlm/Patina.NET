@@ -310,8 +310,8 @@ internal static class RecyclableEmitter
 
             w.Line("/// <summary>");
             w.Line($"/// A <see cref=\"{EscapeCref(self)}\"/> from <paramref name=\"{pool}\"/>: an object the pool holds (or a new one), with every field");
-            w.Line("/// reset and then set by the constructor. The caller owns it; with <c>[Owned(AutoDispose = true)]</c> its");
-            w.Line("/// <c>Dispose</c> returns it to the pool.");
+            w.Line("/// reset and then set by the constructor. The caller owns it; when the type declares <c>IDisposable</c>, its");
+            w.Line("/// generated <c>Dispose</c> returns it to the pool.");
             w.Line("/// </summary>");
             w.Line("[return: global::Patina.Owned]");
             w.Line($"{constructor.Accessibility} static {self} New{typeParameters}(this in {Runtime}.InstancePool<{self}> {pool}{Parameters(constructor, storedIn: null)}){model.ConstraintClauses}");

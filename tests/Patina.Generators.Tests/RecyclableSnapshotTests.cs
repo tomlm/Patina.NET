@@ -80,12 +80,12 @@ public class RecyclableSnapshotTests
         """));
 
     [Fact]
-    public Task Owned_AutoDispose() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
+    public Task Declared_Disposable() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
         namespace Demo;
 
-        [Owned(AutoDispose = true)]
+        [Owned]
         [Recyclable]
-        public sealed partial class Message
+        public sealed partial class Message : IDisposable, IAsyncDisposable
         {
             [Owns] private Stream _body;
             public int Id { get; }
@@ -93,9 +93,9 @@ public class RecyclableSnapshotTests
             public Message(int id) { Id = id; _body = new MemoryStream(); }
         }
 
-        [Owned(AutoDispose = true)]
+        [Owned]
         [Recyclable]
-        public sealed partial class Empty
+        public sealed partial class Empty : IDisposable
         {
         }
         """));
