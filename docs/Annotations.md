@@ -32,6 +32,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[MoveSafe]` | generic type parameter | The generic never duplicates a value of this type, it only moves it, so `[Owned]` types may be its type argument (PAT026) |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is moved, and the method must release or move `this` |
 | `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
+| `[return: Moved]` | owned struct method's return value | A clearing move: the method returns the receiver's value and leaves the receiver `default`, so `x.Move()` moves `x` like `Own.Move(ref x)`, and works on a `using` variable (PAT041) |
 | `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). For a struct, the values are pointers to it |
 | `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
 | `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
@@ -175,6 +176,50 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   implementations inherit the contract: they must return `this` too, and should say so with `[return: This]` (PAT030).
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
+
+## Moving out of a `using` variable
+
+C# won't pass a `using` local by `ref` (CS1657), so `Own.Move(ref x)` can't move out of one, and a plain move out
+of it is PAT009: the `using` would dispose a value that someone else now owns. But a struct method called on a
+`using` local runs on the variable itself, not on a copy (the same rule that lets a struct enumerator advance), so a
+method can empty it. `[return: Moved]` marks such a method:
+
+```csharp
+[Owned]
+public struct Frame : IDisposable
+{
+    [return: Moved]
+    public Frame Move() { var moved = this; this = default; return moved; }   // or: => Own.Take(ref this);
+    public void Dispose() { ... }                                             // must do nothing on a default Frame
+}
+
+using var frame = new Frame(pool.New(16));
+if (frame.Priority >= threshold)
+{
+    urgent.Enqueue(frame.Move());   // moved: 'frame' is empty, and the using's Dispose does nothing
+    continue;
+}
+
+log(frame);                         // otherwise the using releases it
+```
+
+No `try`/`finally`, no `Own.Take`, and the drop on the paths that keep the value is still the `using`'s.
+
+- **The call site** is `Own.Move(ref x)`: `x` is moved, so reading it afterwards is PAT002 (PAT003 after a
+  conditional move) until it is assigned again, the result is owned by whoever receives it, and disposing the empty
+  `x`, by hand or through `using`, is quiet. PAT009 doesn't fire. A discarded `x.Move();` is PAT008.
+- **The receiver** must be one this method owns: an owned local or `[Owns]` parameter, a `ref` parameter, or a mutable
+  field (which `_field.Move()` empties, like `Own.Take(ref _field)`). A borrowed parameter is PAT028, and so is an `in`
+  parameter, a readonly field or a property: the call would run on a defensive copy and leave the original holding
+  the value.
+- **The method** must be an instance method of a struct Patina tracks (`[Owned]` or disposable), return that struct,
+  and assign `this = default` (or call `Own.Take(ref this)`) on every path that returns (PAT041). The struct's
+  `Dispose` must do nothing on a `default` value.
+- **Patina.Runtime's owned structs all have one:** `Buffer<T>`, `ValueBuffer<T>`, `PooledList<T>`, `BufferPool<T>`,
+  `InstancePool<T>`, `Arena`, and in Patina.Runtime.Native `NativeBuffer<T>`, `NativeBufferPool<T>` and
+  `NativeArena`. An `[Owned(AutoDispose = true)]` struct gets a generated one ([Generated Dispose](GeneratedDispose.md)).
+- **A class** can't do this: a method can't empty the caller's variable. For a class moved out of a `using`, PAT009's
+  fix releases it in a `finally` instead.
 
 ## Allocators
 

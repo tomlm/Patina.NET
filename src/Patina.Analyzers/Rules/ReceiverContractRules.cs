@@ -388,10 +388,13 @@ internal static class ReceiverContractRules
                     : null;
 
             case IPropertyReferenceOperation { Property: var property }:
-                return $"property '{property.Name}' returns a copy: the move would empty the copy and leave the property's value in place";
+                // A 'ref' return (Buffer<T>'s indexer) is the storage itself; a value or 'ref readonly' return is a copy.
+                return property.ReturnsByRef
+                    ? null
+                    : $"{(property.IsIndexer ? "the indexer" : $"property '{property.Name}'")} returns a copy: the move would empty the copy and leave the stored value in place";
 
             default:
-                return null; // a local, 'this', a temporary
+                return null; // a local, 'this', a temporary, a 'ref' return
         }
     }
 

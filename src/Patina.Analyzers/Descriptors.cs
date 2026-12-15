@@ -202,9 +202,9 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT028_ConsumedReceiverIsBorrowed = Create(
         "PAT028",
         "[Consuming] called on a borrowed receiver",
-        "'{0}' consumes its receiver ([Consuming]), but {1}",
+        "'{0}' takes ownership of its receiver ([Consuming] or [return: Moved]), but {1}",
         DiagnosticSeverity.Warning,
-        "A [Consuming] method takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again.");
+        "A [Consuming] method, or a [return: Moved] method that moves its receiver out and leaves it empty, takes ownership of its receiver, so the receiver must be owned here: an owned local, a temporary, or a field moved out first with Own.Take. A parameter this method only borrows, a field still held by its object, 'this' in a method that borrows it, or the result of a [return: This] call on a variable (a borrow of that variable) still belongs to someone else, who will use or release it again. For x.Move(), an 'in' parameter, a readonly field or a property that returns by value is a defensive copy: emptying it would leave the original holding the value.");
 
     public static readonly DiagnosticDescriptor PAT029_ReturnsThisViolated = Create(
         "PAT029",

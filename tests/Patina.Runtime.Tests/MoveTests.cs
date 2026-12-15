@@ -7,7 +7,7 @@ namespace Patina.Runtime.Tests;
 /// <c>default</c>, so a <c>using</c> disposes nothing on the moved path and releases the value on the kept path,
 /// exactly once either way. Debug guards are on in this project, so a second return would throw.
 /// </summary>
-public class MoveTests
+public partial class MoveTests
 {
     [Theory]
     [InlineData(true)]
@@ -105,6 +105,35 @@ public class MoveTests
         using var movedInstances = instances.Move();
         Assert.False(instances.IsAllocated);
         Assert.True(movedInstances.IsAllocated);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_Generated_Struct_Moves_And_Disposes_Once(bool move)
+    {
+        using var pool = new BufferPool<byte>(capacity: 2, slotLength: 8);
+        var kept = default(Frame);
+        {
+            using var frame = new Frame(pool.New());
+            if (move)
+            {
+                kept = frame.Move();
+            }
+        }
+
+        Assert.Equal(move ? 1 : 0, pool.InUse);
+        kept.Dispose();
+        kept.Dispose();                     // the generated Dispose cleared the field: no second return
+        Assert.Equal(0, pool.InUse);
+    }
+
+    [Owned(AutoDispose = true)]
+    private partial struct Frame
+    {
+        [Owns] private Buffer<byte> _data;
+
+        public Frame([Owns] Buffer<byte> data) => _data = data;
     }
 
     private sealed class Counter(Action? onDispose) : IDisposable, IRecyclable<Counter>

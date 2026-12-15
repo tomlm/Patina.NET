@@ -47,7 +47,7 @@ partial class PtySession
 | Your own `Dispose` body | Nothing. PAT006 checks your code instead. |
 
 - **Order:** `[Owns]` fields are released in reverse declaration order, after `OnDisposing()`. Across partial files, order is by file path, then position.
-- **Idempotent:** an `Interlocked` flag makes the second call a no-op (classes; see the note below).
+- **Idempotent:** an `Interlocked` flag makes the second call a no-op for classes; a struct clears each member as it releases it (see the note below).
 - **Release by field type:**
   - `IDisposable` or `IMemoryOwner<T>`: `Dispose()`.
   - A collection of disposables (`List<T>`, `Dictionary<K, V>`, arrays, ...): every element, `foreach (var item in field) item?.Dispose();` (awaited in `DisposeAsync` when the elements are async-disposable).
@@ -60,7 +60,14 @@ partial class PtySession
   - Types derived from a disposable base override `Dispose(bool)` and call `base.Dispose(disposing)` last.
 - **Safe output:** no reflection and no IL weaving, so the output is AOT and trim safe. It emits `#nullable enable` and `[GeneratedCode("Patina", …)]`.
 
-> **Structs** get no idempotence flag. Adding a field to a partial struct makes the compiler warn about field
-> ordering in your own declaration, and readonly structs can't set one anyway.
+> **Structs** get no idempotence flag: adding a field to a partial struct makes the compiler warn about field
+> ordering in your own declaration, and readonly structs can't set one anyway. Instead, a mutable struct's `Dispose`
+> takes each member's value out before releasing it (`var v = this._f; this._f = default; v?.Dispose();`), so a second
+> `Dispose` finds nothing left to release. Readonly members, and every member of a readonly struct, can't be cleared and
+> are released as they are. `DisposeAsync` doesn't clear: an async struct method runs on a copy of the struct.
+>
+> An `[Owned(AutoDispose = true)]` mutable struct also gets a clearing `Move()` (`[return: Moved]`), unless it declares
+> a parameterless `Move` itself. `using var frame = ...; Keep(frame.Move());` hands the value on and leaves `frame`
+> empty, so the `using` releases nothing; see [Moving out of a `using` variable](Annotations.md#moving-out-of-a-using-variable).
 
 The analyzer reports problems with a generation request (PAT013–PAT016) using the same model the generator uses, so the diagnostics always match what gets generated.

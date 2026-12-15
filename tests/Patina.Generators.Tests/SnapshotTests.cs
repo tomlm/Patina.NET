@@ -92,6 +92,27 @@ public class SnapshotTests
         """));
 
     [Fact]
+    public Task Owned_Struct() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
+        [Owned(AutoDispose = true)]
+        public partial struct Frame
+        {
+            [Owns] Stream? _body;
+            [Owns] readonly Stream? _header;
+            public Frame([Owns] Stream body, [Owns] Stream header) { _body = body; _header = header; }
+        }
+
+        [Owned(AutoDispose = true)]
+        public partial struct Custom
+        {
+            [Owns] Stream? _body;
+            public Custom([Owns] Stream body) { _body = body; }
+
+            [return: Moved]
+            public Custom Move() => Own.Take(ref this);
+        }
+        """));
+
+    [Fact]
     public Task Async() => Verify(GeneratorHarness.GenerateAndCompile(Usings + """
         public sealed partial class Both : IDisposable, IAsyncDisposable
         {

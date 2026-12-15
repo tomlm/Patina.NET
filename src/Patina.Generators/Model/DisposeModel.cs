@@ -54,7 +54,8 @@ internal sealed record OwnedMemberModel(
     string? ReleaseMethod,
     string? PoolExpression,
     string? ElementSource = null,
-    bool GuardMember = false);
+    bool GuardMember = false,
+    bool IsWritable = false);
 
 /// <summary>A containing type that the generated partial must re-open.</summary>
 internal sealed record ContainerModel(string Keyword, string Name);
@@ -86,7 +87,8 @@ internal sealed record DisposeTypeModel(
     bool EmitThrowIfDisposed,
     EquatableArray<OwnedMemberModel> Members,
     string Version,
-    string? ReturnToPool = null)
+    string? ReturnToPool = null,
+    bool GenerateMove = false)
 {
     /// <summary>Structs get no idempotence flag (see DisposeModelBuilder).</summary>
     public bool HasFlag => !IsStruct;

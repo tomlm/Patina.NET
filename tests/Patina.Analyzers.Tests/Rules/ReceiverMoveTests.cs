@@ -157,6 +157,8 @@ public class ReceiverMoveTests
 
             public Lease<int> TakeIt() => _lease.Move();
 
+            public Lease<int> TakeElement(Lease<int>[] leases) => leases[0].Move();
+
             public Lease<int> TakeFrozen() => {|PAT028:_frozen|}.Move();
 
             public Lease<int> TakeProp() => {|PAT028:Prop|}.Move();

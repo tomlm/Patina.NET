@@ -146,7 +146,14 @@ internal static class DisposeModelBuilder
             var model = BuildMember(member, type, compilation, disposable, asyncDisposable, nativeMemory, arrayPool, problems);
             if (model is not null)
             {
-                memberModels.Add(model);
+                // A struct's Dispose clears what it can, so a second Dispose (a copy, a 'using' after a move) finds it empty.
+                var writable = member switch
+                {
+                    IFieldSymbol field => !field.IsReadOnly && !field.IsConst,
+                    IPropertySymbol property => property.SetMethod is { IsInitOnly: false },
+                    _ => false,
+                };
+                memberModels.Add(model with { IsWritable = writable });
                 anyAsync |= model.IsAsyncDisposable;
             }
         }
@@ -182,7 +189,8 @@ internal static class DisposeModelBuilder
         }
 
         // Structs get no idempotence flag: readonly structs cannot set one, and adding a field to a partial
-        // struct makes the compiler warn about field ordering (CS0282) in the user's own declaration.
+        // struct makes the compiler warn about field ordering (CS0282) in the user's own declaration. A mutable
+        // struct's Dispose clears each member as it releases it instead, which makes it idempotent without a flag.
         var hasFlag = !isStruct;
         return new DisposeTypeModel(
             HintName: HintName(type),
@@ -208,7 +216,11 @@ internal static class DisposeModelBuilder
             Version: typeof(DisposeModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0",
             ReturnToPool: isRecyclable && !(type.BaseType is { } recyclableBase && RecyclableModelBuilder.IsRecyclable(recyclableBase) && IsGenerationTarget(recyclableBase))
                 ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-                : null);
+                : null,
+            // [Owned(AutoDispose = true)] on a mutable struct: a clearing x.Move() ([return: Moved]) too, unless it declares a
+            // parameterless Move itself.
+            GenerateMove: isStruct && request.AutoDispose && !type.IsReadOnly
+                          && !type.GetMembers("Move").Any(m => m is IMethodSymbol { Parameters.Length: 0 } && !IsPatinaGenerated(m)));
     }
 
     // ---------------------------------------------------------------------------------------------
