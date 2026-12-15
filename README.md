@@ -1,12 +1,10 @@
 [![Build and Test](https://github.com/tomlm/Patina.NET/actions/workflows/BuildAndRunTests.yml/badge.svg)](https://github.com/tomlm/Patina.NET/actions/workflows/BuildAndRunTests.yml)[![NuGet](https://img.shields.io/nuget/v/Patina.NET.svg)](https://www.nuget.org/packages/Patina.NET)
 
-![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png)
-
-# Patina.NET
+<!-- ![Logo](https://raw.githubusercontent.com/tomlm/Patina.NET/refs/heads/main/icon.png) -->
 
 <img width="962" height="546" alt="image" src="https://github.com/user-attachments/assets/ab566398-b077-49b5-8fe3-02975f981e54" />
 
-[Presentation](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
+# [Overview](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
 
 **Compile-time ownership checking for .NET.** 
 
