@@ -78,6 +78,17 @@ Each class has its own factories. Ask for the class you want: `arena.New<Circle>
 constructor. A subclass that isn't `[Recyclable]` has no factory (`arena.New<Sub>(1)` doesn't compile), and a call that
 would bind to a base class's factory because the subclass has no constructor taking those arguments is PAT040.
 
+**Same parameters in one hierarchy.** When a `[Recyclable]` subclass has a constructor with the same parameters as one
+of its `[Recyclable]` base class's, `arena.New<Circle>(2)` is ambiguous (CS0121). Each class's arena factory is a
+generic extension, `New<TSelf>(this in Arena arena, ...)`, told apart from the others only by its constraints on
+`TSelf` (`IRecyclable<TSelf>` and `IRecyclable<Shape>` for `Shape`'s). A subclass implements its base class's
+`IRecyclable<Shape>` too, so for `TSelf = Circle` both factories apply, with the same parameters, and C# can't choose.
+Unrelated classes don't have this problem: `Node`'s and `Message`'s `(int)` factories never both apply, because neither
+type implements the other's `IRecyclable<T>`. To fix it, give the subclass's constructor different parameters, or call
+the subclass's factory directly: `CircleRecycling.Construct(ref arena, 2)` (pass the arena with `ref`; a `using`
+variable can't be, so declare that arena without `using` and dispose it in `finally`). A Patina diagnostic that explains
+the ambiguity may come later; for now the compiler's CS0121 is the error.
+
 ## Pools and Dispose
 
 A pool object goes back to its pool when it's disposed. Add `[Owned(AutoDispose = true)]` and the generated `Dispose`
