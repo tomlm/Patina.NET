@@ -343,6 +343,14 @@ internal sealed class OwnershipTransfer
                 OnAssignment(assignment);
                 break;
 
+            case IDeconstructionAssignmentOperation deconstruction:
+                foreach (var (target, value) in OperationHelpers.DeconstructionPairs(deconstruction))
+                {
+                    Assign(target, value, TargetLocation(target));
+                }
+
+                break;
+
             case IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } call:
                 OnNestedFunction(call.TargetMethod);
                 break;
@@ -1340,15 +1348,19 @@ internal sealed class OwnershipTransfer
     }
 
     private void OnAssignment(ISimpleAssignmentOperation assignment)
+        => Assign(assignment.Target, assignment.Value, TargetLocation(assignment.Target));
+
+    /// <summary>A write of <paramref name="value"/> to <paramref name="target"/>: an assignment, or one target of a deconstruction.</summary>
+    private void Assign(IOperation target, IOperation value, Location location)
     {
         // _stream = other; replaces what an [Owns] member held, possibly a value lent to it.
-        if (_lentTo.Count > 0 && Storage.Classify(assignment.Target, _context.Model, out _, out var owner) == StoreKind.OwnedHere
-            && OperationHelpers.Unwrap(assignment.Target) is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false })
+        if (_lentTo.Count > 0 && Storage.Classify(target, _context.Model, out _, out var owner) == StoreKind.OwnedHere
+            && OperationHelpers.Unwrap(target) is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false })
         {
-            ReleaseLends(owner!, except: _context.Resolve(assignment.Value));
+            ReleaseLends(owner!, except: _context.Resolve(value));
         }
 
-        var variable = _context.ResolveAssignmentTarget(assignment.Target);
+        var variable = _context.ResolveAssignmentTarget(target);
         if (variable < 0)
         {
             return;
@@ -1356,7 +1368,7 @@ internal sealed class OwnershipTransfer
 
         if (_context.IsView(variable))
         {
-            AssignView(variable, assignment.Value);
+            AssignView(variable, value);
             return;
         }
 
@@ -1365,7 +1377,7 @@ internal sealed class OwnershipTransfer
         if (_context.IsLocalPool(variable))
         {
             // A local pool is Live from its creation; anything else assigned to it is a pool Patina doesn't judge.
-            _state[variable] = FunctionContext.IsLocalPoolCreation(assignment.Value) ? OwnState.Live : OwnState.Unassigned;
+            _state[variable] = FunctionContext.IsLocalPoolCreation(value) ? OwnState.Live : OwnState.Unassigned;
             _state.SetPool(variable, 0);
             _state.SetLink(variable, 0);
             return;
@@ -1381,21 +1393,21 @@ internal sealed class OwnershipTransfer
             }
             else if (!_context.TryGetLambdaCapture(variable, out _))
             {
-                _events.Add(FlowEventKind.Overwrite, symbol, TargetLocation(assignment), before);
+                _events.Add(FlowEventKind.Overwrite, symbol, location, before);
             }
         }
 
-        var value = OperationHelpers.Unwrap(assignment.Value);
+        var produced = OperationHelpers.Unwrap(value);
         var pool = 0;
         var link = 0;
         var owned = false;
-        if (_context.ClassifyProducer(value) != ReturnOwnership.Borrowed)
+        if (_context.ClassifyProducer(produced) != ReturnOwnership.Borrowed)
         {
             owned = true;
-            pool = value is IInvocationOperation producer ? _context.GetPoolKey(producer) : FlowState.UnknownPool;
-            link = AllocatorLink(value);
+            pool = produced is IInvocationOperation producer ? _context.GetPoolKey(producer) : FlowState.UnknownPool;
+            link = AllocatorLink(produced);
         }
-        else if (value is not null && _ownedTemporaries.TryGetValue(value, out var source))
+        else if (produced is not null && _ownedTemporaries.TryGetValue(produced, out var source))
         {
             owned = true;
             pool = source >= 0 ? _state.GetPool(source) : FlowState.UnknownPool;
@@ -1478,6 +1490,10 @@ internal sealed class OwnershipTransfer
         detail = null;
         switch (consumer)
         {
+            // (a, b) = ...: a target of a deconstruction is written, handled with the deconstruction.
+            case ITupleOperation or IDeclarationExpressionOperation or IDeconstructionAssignmentOperation when OperationHelpers.IsDeconstructionTarget(child):
+                return Action.None;
+
             case ISimpleAssignmentOperation assignment:
                 if (assignment.Target == child)
                 {
@@ -1799,11 +1815,11 @@ internal sealed class OwnershipTransfer
     private static Location DeclarationLocation(ISymbol variable)
         => variable.Locations.Length > 0 ? variable.Locations[0] : Location.None;
 
-    private static Location TargetLocation(ISimpleAssignmentOperation assignment)
+    private static Location TargetLocation(IOperation target)
     {
         // Declarations ('var s = ...') are lowered to implicit assignments whose syntax is the declarator.
-        return assignment.Target.Syntax is VariableDeclaratorSyntax declarator
+        return target.Syntax is VariableDeclaratorSyntax declarator
             ? declarator.Identifier.GetLocation()
-            : assignment.Target.Syntax.GetLocation();
+            : target.Syntax.GetLocation();
     }
 }

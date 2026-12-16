@@ -177,8 +177,19 @@ internal static class ProducerRules
             case { Kind: OperationKind.None, Syntax: CollectionExpressionSyntax }:
                 return (Verdict.Escapes, "a collection element");
 
-            // (File.OpenRead(p), 1): kept in a tuple local or deconstructed, where nothing follows it. Returned or passed on,
-            // it goes to the caller or callee as before.
+            // var (a, b) = (File.OpenRead(p), ...): deconstructed, the element goes to its target, as an assignment's value does.
+            case ITupleOperation tuple when DeconstructionTarget(tuple, child) is { } target:
+                if (target is IDiscardOperation)
+                {
+                    return (Verdict.Discarded, string.Empty);
+                }
+
+                return Storage.Classify(target, model, out description) == StoreKind.Unowned
+                    ? (Verdict.Escapes, description)
+                    : (Verdict.Fine, string.Empty);
+
+            // (File.OpenRead(p), 1): kept in a tuple local, where nothing follows it. Returned or passed on, it goes to the
+            // caller or callee as before.
             case ITupleOperation tuple:
                 return OperationHelpers.GetConsumer(tuple, out _) is IReturnOperation or IArgumentOperation
                     ? (Verdict.Fine, string.Empty)
@@ -260,6 +271,35 @@ internal static class ProducerRules
             default:
                 return (Verdict.Fine, string.Empty);
         }
+    }
+
+    /// <summary>
+    /// The target a deconstruction assigns <paramref name="element"/> to, when <paramref name="tuple"/> (or a tuple it is
+    /// nested in) is the value of one: <c>var (a, b) = (x, y)</c>. Null otherwise.
+    /// </summary>
+    private static IOperation? DeconstructionTarget(ITupleOperation tuple, IOperation element)
+    {
+        IOperation current = tuple;
+        while (current.Parent is ITupleOperation or IConversionOperation { IsImplicit: true })
+        {
+            current = current.Parent;
+        }
+
+        if (current.Parent is not IDeconstructionAssignmentOperation deconstruction || deconstruction.Value != current)
+        {
+            return null;
+        }
+
+        element = OperationHelpers.Unwrap(element)!;
+        foreach (var (target, value) in OperationHelpers.DeconstructionPairs(deconstruction))
+        {
+            if (value == element)
+            {
+                return target;
+            }
+        }
+
+        return null;
     }
 
     private static bool InheritsFrom(ITypeSymbol type, ITypeSymbol baseType)
