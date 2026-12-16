@@ -19,3 +19,4 @@ PAT052 | Ownership | Warning | OwnershipAnalyzer
 PAT053 | Ownership | Error | OwnershipAnalyzer
 PAT054 | Ownership | Error | OwnershipAnalyzer
 PAT055 | Ownership | Error | OwnershipAnalyzer
+PAT056 | Ownership | Error | OwnershipAnalyzer

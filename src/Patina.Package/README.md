@@ -86,7 +86,7 @@ Set `<PatinaStrict>true</PatinaStrict>` to turn every Patina warning into a buil
 
 | Part | What it does |
 | --- | --- |
-| Analyzer | The ownership analysis, `[NoGC]` allocation checking, and 53 rules (PAT001–PAT055, PAT900) |
+| Analyzer | The ownership analysis, `[NoGC]` allocation checking, and 54 rules (PAT001–PAT056, PAT900) |
 | Generators | `Dispose`/`DisposeAsync` from `[Owns]` fields (reverse order, idempotent, AOT safe); factories that run real constructors on recycled `[Recyclable]`/`[ArenaObject]` objects; handles for `[NativeObject]` structs |
 | Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Give`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |

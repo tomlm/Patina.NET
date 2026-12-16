@@ -67,4 +67,5 @@ removed during 3.0.0 development. Their IDs aren't reused.
 | [PAT053](PAT053.md): [NoGC] on code that always allocates | Error | `[NoGC]` on an async method or an iterator | Mark it `[NoGC(false)]` |
 | [PAT054](PAT054.md): Override or implementation of a [NoGC] member allocates | Error | An override or implementation of a `[NoGC]` member allocates |  |
 | [PAT055](PAT055.md): Ownership attribute on a parameter it can't apply to | Error | `[Owned]` on a parameter that isn't `out`, or `[OwnsWhen]` on an `out` parameter |  |
+| [PAT056](PAT056.md): Memory or Segment of an array that owns its elements | Error | `RentedArray<T>.Memory` or `.Segment` where `T` is disposable, which always throws | |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

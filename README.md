@@ -211,7 +211,7 @@ at run time. **[NoGC →](docs/NoGC.md)**
 
 ## Rules and configuration
 
-Patina reports 53 rules (PAT001–PAT055 and PAT900; PAT020, PAT022 and PAT041 were never released); many have code fixes with Fix All.
+Patina reports 54 rules (PAT001–PAT056 and PAT900; PAT020, PAT022 and PAT041 were never released); many have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini

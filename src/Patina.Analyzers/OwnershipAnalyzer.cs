@@ -66,6 +66,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT053_NoGCAlwaysAllocates,
         Descriptors.PAT054_NoGCOverrideAllocates,
         Descriptors.PAT055_MisplacedParameterOwnership,
+        Descriptors.PAT056_MemoryOfOwnedElements,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -141,6 +142,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             Scoped(operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.LocalFunction);
         context.RegisterOperationAction(Scoped(ReceiverContractRules.AnalyzeReturn), OperationKind.Return);
+        context.RegisterOperationAction(Scoped(OwnedElementsRules.AnalyzeProperty), OperationKind.PropertyReference);
         context.RegisterOperationAction(
             Scoped(operationContext => ElementCopyRules.Analyze(operationContext, model)),
             OperationKind.ArrayElementReference,
