@@ -193,4 +193,24 @@ public class FlowGapTests
             chosen.Flush();
         }
         """));
+
+    // ---------------------------------------------------------------------------------------------
+    // 'yield return x' gives x to whoever enumerates, like 'return x' (decided in #24)
+    // ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public Task A_Lending_Iterator_Releases_What_It_Gave() => VerifyAnalyzerAsync(Code.Members("""
+        IEnumerable<Stream> Lend(string p)
+        {
+            var s = File.OpenRead(p);
+            try
+            {
+                yield return s;
+            }
+            finally
+            {
+                {|PAT002:s|}.Dispose();
+            }
+        }
+        """));
 }
