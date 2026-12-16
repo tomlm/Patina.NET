@@ -81,6 +81,7 @@ internal sealed class AllocationScanner
 
     private void Visit(IOperation? operation)
     {
+        Cancellation.ThrowIfRequested();
         switch (operation)
         {
             case null:

@@ -10,6 +10,8 @@ namespace Patina.Analyzers.Model;
 /// starting from <c>initial</c> and recomputed until no fact changes, so recursion and mutual recursion settle at the best
 /// answer the bodies allow. One solve runs at a time, under a lock every engine of a compilation shares; on the solving
 /// thread, a request for a method being solved gets its current, provisional facts and joins the solve if it is new.
+/// Each step checks the current callback's <see cref="Cancellation"/>: a cancelled solve throws before it caches
+/// anything, and its state is cleared for the next one.
 /// </summary>
 internal sealed class FixedPointSolver<T>
 {
@@ -84,6 +86,7 @@ internal sealed class FixedPointSolver<T>
                     var changed = false;
                     for (var i = 0; i < _solving.Count; i++)
                     {
+                        Cancellation.ThrowIfRequested();
                         var current = _solving[i];
                         var next = _compute(current);
                         if (!_same(next, _provisional[current]))
