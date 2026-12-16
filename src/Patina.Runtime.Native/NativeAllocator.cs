@@ -63,7 +63,25 @@ public static unsafe class NativeAllocator
     {
         ref var block = ref arena.New<WithGeneration<T>>();
         block.Generation = arena.Generation;
+        block.Magic = SlotHeader.Allocated;
         return (T*)Unsafe.AsPointer(ref block.Value);
+    }
+
+    /// <summary>
+    /// The debug-build check for a struct from <see cref="NewObjectWithGeneration{T, TArena}"/>: throws when its arena was
+    /// reset or disposed since, or when it didn't come from there at all (a handle made from some other pointer, whose
+    /// "generation" would be whatever follows it in memory).
+    /// </summary>
+    public static void ThrowIfStale<T>([Patina.Borrowed] T* value, string typeName)
+        where T : unmanaged
+    {
+        var block = (WithGeneration<T>*)value;
+        if (block->Magic != SlotHeader.Allocated && !SlotHeader.IsPoisoned(block->Magic))
+        {
+            NativeObjectPool.ThrowNotAllocated(typeName);   // poisoned means a reset arena: the generation check says so
+        }
+
+        block->Generation.ThrowIfStale(typeName);
     }
 
     /// <summary>The generation a struct from <see cref="NewObjectWithGeneration{T, TArena}"/> was allocated in.</summary>
@@ -109,6 +127,7 @@ public static unsafe class NativeAllocator
     {
         public T Value;
         public ArenaGeneration Generation;
+        public uint Magic;
     }
 
     private struct AlignmentProbe<T>

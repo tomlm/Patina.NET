@@ -95,7 +95,7 @@ namespace Trees
                 throw new global::System.NullReferenceException("The NodeRef is null.");
             }
 
-            global::Patina.Runtime.Native.NativeAllocator.GenerationOf(_p).ThrowIfStale("Node");
+            global::Patina.Runtime.Native.NativeAllocator.ThrowIfStale(_p, "Node");
         }
     }
 
