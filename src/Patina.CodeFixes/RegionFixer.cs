@@ -31,35 +31,30 @@ public sealed class RegionFixer : PatinaFixer
             return ImmutableArray<PatinaFix>.Empty;
         }
 
-        // The argument the value (or the lambda that captured it) is passed as: the innermost one around the node.
-        foreach (var argument in node.AncestorsAndSelf().OfType<ArgumentSyntax>())
+        // The diagnostic names the parameter (the analyzer judged that argument). Searching outward from the node instead
+        // would, in Fix All, skip a parameter marked a moment ago and annotate the enclosing call's.
+        if (!diagnostic.Properties.TryGetValue(Descriptors.BorrowableParameterProperty, out var named) || named is null
+            || named.LastIndexOf('|') is var bar && bar < 0
+            || !int.TryParse(named.Substring(bar + 1), out var ordinal)
+            || DocumentationCommentId.GetFirstSymbolForDeclarationId(named.Substring(0, bar), semanticModel.Compilation) is not IMethodSymbol method
+            || ordinal >= method.Parameters.Length)
         {
-            if (semanticModel.GetOperation(argument, cancellationToken) is not IArgumentOperation { Parameter: { } parameter })
-            {
-                return ImmutableArray<PatinaFix>.Empty;
-            }
-
-            // A borrowing parameter inside a lambda (Look(node) in Run(() => Look(node))) isn't the one that keeps it.
-            var declared = parameter.OriginalDefinition;
-            if (HasRegionAttribute(declared))
-            {
-                continue;
-            }
-
-            if (declared.DeclaringSyntaxReferences.Length != 1
-                || declared.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ParameterSyntax syntax
-                || document.Project.Solution.GetDocument(syntax.SyntaxTree) is not { } target)
-            {
-                return ImmutableArray<PatinaFix>.Empty;
-            }
-
-            return ImmutableArray.Create(new PatinaFix(
-                $"Mark '{declared.Name}' [Borrowed]",
-                EquivalenceKeys.MarkBorrowed,
-                c => FixHelpers.ReplaceAsync(target, syntax, FixHelpers.AddAttributeFirst(syntax, Attribute(FixHelpers.PatinaName("Borrowed"))), c, "Patina")));
+            return ImmutableArray<PatinaFix>.Empty;
         }
 
-        return ImmutableArray<PatinaFix>.Empty;
+        var declared = method.Parameters[ordinal];
+        if (HasRegionAttribute(declared)
+            || declared.DeclaringSyntaxReferences.Length != 1
+            || declared.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ParameterSyntax syntax
+            || document.Project.Solution.GetDocument(syntax.SyntaxTree) is not { } target)
+        {
+            return ImmutableArray<PatinaFix>.Empty;
+        }
+
+        return ImmutableArray.Create(new PatinaFix(
+            $"Mark '{declared.Name}' [Borrowed]",
+            EquivalenceKeys.MarkBorrowed,
+            c => FixHelpers.ReplaceAsync(target, syntax, FixHelpers.AddAttributeFirst(syntax, Attribute(FixHelpers.PatinaName("Borrowed"))), c, "Patina")));
     }
 
     private static bool HasRegionAttribute(IParameterSymbol parameter)

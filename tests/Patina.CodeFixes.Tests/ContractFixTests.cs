@@ -493,6 +493,7 @@ public class ContractFixTests
         }
         """,
         EquivalenceKeys.MakePartial);
+
     [Fact]
     public Task Removes_Consuming_Sharing_A_List_With_Another_Attribute() => VerifyFix<ConsumingAndReturnsReceiverFixer>.RunAsync(
         """
