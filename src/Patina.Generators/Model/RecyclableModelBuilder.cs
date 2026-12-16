@@ -181,7 +181,8 @@ internal static class RecyclableModelBuilder
                         _ => "in ",
                     },
                     DefaultValue(parameter),
-                    !parameter.Type.IsUnmanagedType));
+                    !parameter.Type.IsUnmanagedType,
+                    NativeObjectModelBuilder.ConstructorParameterAttributes(parameter)));
             }
 
             constructorModels.Add(new RecyclableConstructorModel(
@@ -218,7 +219,7 @@ internal static class RecyclableModelBuilder
             Name: DisposeModelBuilder.NameWithTypeParameters(type),
             FullName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             ShortName: type.Name,
-            HelperName: string.Join("_", names),
+            HelperName: HelperName(type, names),
             TypeParameters: new EquatableArray<string>(typeParameters.Select(t => t.Name).ToArray()),
             ConstraintClauses: string.Concat(typeParameters.Select(Constraints)),
             Accessibility: isPublic ? "public" : "internal",
@@ -234,6 +235,19 @@ internal static class RecyclableModelBuilder
             Constructors: new EquatableArray<RecyclableConstructorModel>(constructorModels.ToArray()),
             IsUnsafe: isUnsafe,
             Version: typeof(RecyclableModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+    }
+
+    /// <summary>
+    /// The prefix of the top-level classes: the type's name, its containing types' names before it joined by '_'
+    /// (<c>Outer_Node</c>). Code names these classes (<c>NodeRecycling.Construct</c>), so they keep that form; only when
+    /// a top-level type of the joined name exists, which would get the same classes, does a nested type use '__'.
+    /// </summary>
+    private static string HelperName(INamedTypeSymbol type, List<string> names)
+    {
+        var joined = string.Join("_", names);
+        return names.Count > 1 && type.ContainingNamespace.GetTypeMembers(joined).Length > 0
+            ? string.Join("__", names)
+            : joined;
     }
 
     /// <summary>Why the generator can't take <paramref name="type"/> (PAT036), or null when it can.</summary>
@@ -303,6 +317,14 @@ internal static class RecyclableModelBuilder
         if (compilation.GetTypeByMetadataName("Patina.Runtime.IRecyclable`1") is null)
         {
             return "needs Patina.Runtime (IRecyclable<T>, Arena, ObjectPool<T>)";
+        }
+
+        // A factory runs a constructor, never an object initializer: a required member is set only by a constructor that says so.
+        var required = type.GetMembers().FirstOrDefault(m => m is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true });
+        if (required is not null
+            && FactoryConstructors(type).Any(c => !c.GetAttributes().Any(a => a.AttributeClass is { Name: "SetsRequiredMembersAttribute" })))
+        {
+            return $"has a member that the generated factories can't set: '{required.Name}' is required, and a factory runs a constructor, never an object initializer; set it in the constructors and mark them [SetsRequiredMembers], or drop 'required'";
         }
 
         return null;

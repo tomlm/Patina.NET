@@ -14,7 +14,8 @@ internal sealed record RecyclableFieldModel(string Name, string MetadataName, st
 /// <param name="ArgumentModifier">What precedes the name in a call: <c>ref</c>, <c>out</c>, <c>in</c>, or nothing.</param>
 /// <param name="Default">The default value's C# text, or null when the parameter has none.</param>
 /// <param name="MayHoldReferences">Not an unmanaged type: an argument may be an arena object the constructor keeps.</param>
-internal sealed record RecyclableParameterModel(string Name, string Type, string Modifiers, string ArgumentModifier, string? Default, bool MayHoldReferences);
+/// <param name="Attributes">The constructor parameter's Patina attributes (<c>[Owns]</c>, <c>[Borrowed]</c>, ...), rendered for the factory's.</param>
+internal sealed record RecyclableParameterModel(string Name, string Type, string Modifiers, string ArgumentModifier, string? Default, bool MayHoldReferences, string Attributes);
 
 /// <summary>One constructor the factories run: <c>public</c> or <c>internal</c> (the factories' accessibility).</summary>
 internal sealed record RecyclableConstructorModel(string Accessibility, EquatableArray<RecyclableParameterModel> Parameters);
@@ -22,7 +23,7 @@ internal sealed record RecyclableConstructorModel(string Accessibility, Equatabl
 /// <summary>Everything the emitter needs for one <c>[Recyclable]</c> type. Strings and arrays only, so it is cache-friendly.</summary>
 /// <param name="FullName">The type as code outside it names it: <c>global::Demo.Node&lt;T&gt;</c>.</param>
 /// <param name="ShortName">The type's name without type parameters, for messages: <c>Node</c>.</param>
-/// <param name="HelperName">The prefix of the top-level classes: <c>Node</c>, or <c>Outer_Node</c> for a nested type.</param>
+/// <param name="HelperName">The prefix of the top-level classes: <c>Node</c>, or <c>Outer_Node</c> for a nested type (<c>Outer__Node</c> when a top-level <c>Outer_Node</c> exists).</param>
 /// <param name="TypeParameters">The type parameters of the type and its containing types, outermost first.</param>
 /// <param name="ConstraintClauses">Their <c>where</c> clauses, each starting with a space.</param>
 /// <param name="Accessibility">The top-level classes' accessibility: <c>public</c>, or <c>internal</c> for a type not visible outside its assembly.</param>
