@@ -1163,16 +1163,30 @@ internal sealed class RegionRules
             return;
         }
 
+        // Where the message suggests [Borrowed], the diagnostic names the parameter for the fix.
+        var declared = parameter.OriginalDefinition;
+        var borrowable = declared.ContainingSymbol.OriginalDefinition.GetDocumentationCommentId() is { } methodId
+            ? ImmutableDictionary<string, string?>.Empty.Add(Descriptors.BorrowableParameterProperty, methodId + "|" + declared.Ordinal)
+            : null;
         if (region.Captured)
         {
-            var verb = RunsLater(target) ? "be captured by a task that outlives it. Give the task its own arena, or copy what it needs to the heap"
-                : IsThread(target) ? "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap"
-                : $"be captured by a lambda passed to '{parameter.Name}' of '{methodName}', which may keep it. Mark '{parameter.Name}' [Borrowed] if '{methodName}' only calls it before returning";
-            Report(region, verb);
+            if (RunsLater(target))
+            {
+                Report(region, "be captured by a task that outlives it. Give the task its own arena, or copy what it needs to the heap");
+            }
+            else if (IsThread(target))
+            {
+                Report(region, "be captured by a thread that outlives it. Give the thread its own arena, or copy what it needs to the heap");
+            }
+            else
+            {
+                Report(region, region.Atoms.First(), $"be captured by a lambda passed to '{parameter.Name}' of '{methodName}', which may keep it. Mark '{parameter.Name}' [Borrowed] if '{methodName}' only calls it before returning", borrowable);
+            }
+
             return;
         }
 
-        Report(region, $"be passed to '{parameter.Name}' of '{methodName}', which may keep it. Copy it to the heap, or mark '{parameter.Name}' [Borrowed] if '{methodName}' doesn't keep it");
+        Report(region, region.Atoms.First(), $"be passed to '{parameter.Name}' of '{methodName}', which may keep it. Copy it to the heap, or mark '{parameter.Name}' [Borrowed] if '{methodName}' doesn't keep it", borrowable);
     }
 
     private static bool RunsLater(IMethodSymbol method)
@@ -1199,7 +1213,7 @@ internal sealed class RegionRules
     private void Report(RegionValue value, string action)
         => Report(value, value.Atoms.First(), action);
 
-    private void Report(RegionValue value, Atom atom, string action)
+    private void Report(RegionValue value, Atom atom, string action, ImmutableDictionary<string, string?>? properties = null)
     {
         var node = value.Location.SourceTree?.GetRoot().FindNode(value.Location.SourceSpan, getInnermostNodeForTie: true);
         if (node is not null && !_reported.Add(node))
@@ -1207,7 +1221,7 @@ internal sealed class RegionRules
             return;
         }
 
-        _report(Diagnostic.Create(Descriptors.PAT032_ArenaObjectEscapes, value.Location, value.Subject, atom.Description, action));
+        _report(Diagnostic.Create(Descriptors.PAT032_ArenaObjectEscapes, value.Location, properties, value.Subject, atom.Description, action));
     }
 
     // -------------------------------------------------------------------------------------------------------------

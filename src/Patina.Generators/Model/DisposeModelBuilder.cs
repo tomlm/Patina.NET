@@ -43,10 +43,22 @@ internal enum GenerationProblemKind
 
 internal readonly struct GenerationProblem
 {
+    /// <summary>The diagnostic property that carries <see cref="Reason"/>, for code fixes.</summary>
+    public const string ReasonProperty = "Patina.Reason";
+
+    /// <summary>The reason for a PAT014 whose fix is to make the type (or a containing type) partial.</summary>
+    public const string NotPartial = "NotPartial";
+
     public GenerationProblem(GenerationProblemKind kind, Location location, params string[] arguments)
+        : this(kind, location, null, arguments)
+    {
+    }
+
+    private GenerationProblem(GenerationProblemKind kind, Location location, string? reason, string[] arguments)
     {
         Kind = kind;
         Location = location;
+        Reason = reason;
         Arguments = arguments;
     }
 
@@ -54,7 +66,12 @@ internal readonly struct GenerationProblem
 
     public Location Location { get; }
 
+    /// <summary>A machine-readable reason (<see cref="NotPartial"/>), so a code fix doesn't have to read the message.</summary>
+    public string? Reason { get; }
+
     public string[] Arguments { get; }
+
+    public GenerationProblem WithReason(string reason) => new(Kind, Location, reason, Arguments);
 }
 
 /// <summary>
@@ -111,7 +128,8 @@ internal static class DisposeModelBuilder
                     typeLocation,
                     what,
                     type.Name,
-                    SymbolEqualityComparer.Default.Equals(current, type) ? "it is not partial" : $"containing type '{current.Name}' is not partial"));
+                    SymbolEqualityComparer.Default.Equals(current, type) ? "it is not partial" : $"containing type '{current.Name}' is not partial")
+                    .WithReason(GenerationProblem.NotPartial));
                 return null;
             }
         }
