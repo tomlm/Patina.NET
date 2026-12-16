@@ -99,7 +99,7 @@ internal static class ClaimRules
                 when property.Property.GetMethod is { } getter && model.GetMethodOwnership(getter, tracking).ReturnDeclaredBorrowed:
                 return $"'{property.Property.Name}' is declared [Borrowed]";
 
-            case IParameterReferenceOperation parameter when IsBorrowedParameter(model, tracking, parameter.Parameter):
+            case IParameterReferenceOperation parameter when model.IsBorrowedParameter(parameter.Parameter, tracking):
                 return "it is a borrowed parameter that the caller still owns; mark the parameter [Owns] instead";
 
             case IFieldReferenceOperation field:
@@ -110,16 +110,5 @@ internal static class ClaimRules
             default:
                 return null;
         }
-    }
-
-    private static bool IsBorrowedParameter(OwnershipModel model, DisposableTracking tracking, IParameterSymbol parameter)
-    {
-        if (OwnershipModel.IsOwnsParameter(parameter) || parameter.ContainingSymbol is not IMethodSymbol method)
-        {
-            return false;
-        }
-
-        return parameter.RefKind is RefKind.None or RefKind.In
-               && model.GetMethodOwnership(method, tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Borrows;
     }
 }

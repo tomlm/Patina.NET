@@ -1018,6 +1018,17 @@ internal sealed class OwnershipModel
 
     /// <summary>Whether a parameter is declared <c>[Owns]</c>, so the method starts out owning its value.</summary>
     /// <summary>
+    /// A by-value parameter its method only borrows: not <c>[Owns]</c>, and no <c>[Releases]</c>, manifest fact or
+    /// inferred fact gives the method ownership of it. A lambda's parameter never is: whoever invokes the lambda decides,
+    /// and Patina can't see that contract. PAT007 (release) and PAT018 (claim) share this judgement.
+    /// </summary>
+    public bool IsBorrowedParameter(IParameterSymbol parameter, DisposableTracking tracking)
+        => parameter.RefKind is RefKind.None or RefKind.In
+           && parameter.ContainingSymbol is IMethodSymbol { MethodKind: not MethodKind.AnonymousFunction } method
+           && !IsOwnsParameter(parameter)
+           && GetMethodOwnership(method, tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Borrows;
+
+    /// <summary>
     /// Whether a parameter is <c>[Owns]</c>: on itself, or on the method it overrides or the interface method it implements,
     /// unless a nearer declaration says <c>[Borrowed]</c> or <c>[OwnsWhen]</c>.
     /// </summary>
