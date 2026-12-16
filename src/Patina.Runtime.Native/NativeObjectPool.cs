@@ -56,6 +56,10 @@ public unsafe struct NativeObjectPool<T> : IDisposable
     private NativeObjectPool(NativeObjectPoolState* shared) => _state = shared;
 
     /// <summary>One thread-safe pool per type, which lives for the whole process.</summary>
+    /// <remarks>
+    /// Returned by reference so it can be passed to <c>ref NativeObjectPool&lt;T&gt;</c> parameters. Never assign it
+    /// (<c>NativeObjectPool&lt;T&gt;.Shared = ...</c>): that replaces the pool for the whole process.
+    /// </remarks>
     public static ref NativeObjectPool<T> Shared => ref s_shared;
 
     /// <summary>Whether the pool holds memory (false for a default or disposed pool).</summary>
