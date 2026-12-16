@@ -806,10 +806,12 @@ internal sealed class OwnershipTransfer
                 break;
 
             case Action.OutWrite:
+                ReportOutOverwrite(variable, symbol, location, before, report);
                 _state[variable] = OwnState.Escaped;
                 break;
 
             case Action.OutOwned:
+                ReportOutOverwrite(variable, symbol, location, before, report);
                 _state[variable] = OwnState.Live;
                 _state.SetPool(variable, 0);
                 _state.SetLink(variable, 0);
@@ -819,6 +821,27 @@ internal sealed class OwnershipTransfer
         if (variable == _context.ThisIndex && _context.HasMembers && (_state[variable] & OwnState.Live) == 0)
         {
             ReleaseThisMembers();
+        }
+    }
+
+    /// <summary>
+    /// <c>TryMake(out s)</c> while <c>s</c> still owns a value: the callee writes over it, so the value is dropped, as
+    /// an assignment would drop it (PAT001; for an <c>[Owns]</c> member in Dispose, PAT006).
+    /// </summary>
+    private void ReportOutOverwrite(int variable, ISymbol symbol, Location location, OwnState before, bool report)
+    {
+        if (!report || (before & OwnState.Live) == 0 || _context.TryGetLambdaCapture(variable, out _))
+        {
+            return;
+        }
+
+        if (_context.IsMember(variable))
+        {
+            _events!.Add(FlowEventKind.MemberExit, symbol, DeclarationLocation(symbol), before);
+        }
+        else
+        {
+            _events!.Add(FlowEventKind.Overwrite, symbol, location, before);
         }
     }
 
