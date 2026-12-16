@@ -38,8 +38,12 @@ internal static class NativeObjectEmitter
         void Line(string text = "") => sb.AppendLine(text.Length == 0 ? "" : indent + text);
 
         // The struct: [ArenaObject] (its pointers live in an arena's region), the marker, and Self.
-        Line("[global::Patina.ArenaObject]");
-        Line($"{(model.IsReadOnly ? "readonly " : "")}partial struct {model.Name} : {Native}.INativeObject<{model.Name}>");
+        if (!model.DeclaresArenaObject)
+        {
+            Line("[global::Patina.ArenaObject]");
+        }
+
+        Line($"{(model.IsReadOnly ? "readonly " : "")}partial {(model.IsRecord ? "record struct" : "struct")} {model.Name} : {Native}.INativeObject<{model.Name}>");
         Line("{");
         Line($"    /// <summary>This object as a <see cref=\"{handle}\"/>. Valid because native memory never moves: only for an object reached through a handle, not a copy on the stack.</summary>");
         Line($"    {generated}");
@@ -90,6 +94,11 @@ internal static class NativeObjectEmitter
                 case "field":
                     var refKind = member.IsReadOnly ? "ref readonly" : "ref";
                     Line($"    {member.Accessibility} {ro}{refKind} {member.Type} {member.Name} {{ {Inline} get {{ ThrowIfStale(); return ref _p->{member.Name}; }} }}");
+                    break;
+
+                case "fixed":
+                    var span = member.IsReadOnly ? "global::System.ReadOnlySpan" : "global::System.Span";
+                    Line($"    {member.Accessibility} {ro}{span}<{member.Type}> {member.Name} {{ {Inline} get {{ ThrowIfStale(); return new {span}<{member.Type}>(_p->{member.Name}, {member.FixedSize}); }} }}");
                     break;
 
                 case "property":
@@ -317,7 +326,8 @@ internal static class NativeObjectEmitter
             sb.AppendLine("}");
         }
 
-        return sb.ToString();
+        // The same line endings on every OS, as the other emitters write: AppendLine uses the platform's.
+        return sb.ToString().Replace("\r\n", "\n");
     }
 
     private const string Inline = "[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
