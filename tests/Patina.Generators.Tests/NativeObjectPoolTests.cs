@@ -120,6 +120,34 @@ public class NativeObjectPoolTests
             """));
 
     [Fact]
+    public async Task What_TryNew_Hands_Out_Is_The_Callers()
+    {
+        // The generated TryNew's out parameter is [Owned]: kept without a Dispose, the object leaks (PAT001).
+        var diagnostics = await GeneratorHarness.AnalyzeAsync(Usings + Node + """
+            public static class Program
+            {
+                public static int Kept(NativeObjectPool<Node> pool)
+                {
+                    if (pool.TryNew(1, NodeRef.Null, out var node))
+                    {
+                        return node.Key;
+                    }
+
+                    return 0;
+                }
+
+                public static int Released(NativeObjectPool<Node> pool)
+                {
+                    if (!pool.TryNew(1, NodeRef.Null, out var node)) return 0;
+                    using (node) return node.Key;
+                }
+            }
+            """);
+        var leak = Assert.Single(diagnostics, d => d.Id == "PAT001");
+        Assert.Contains("'node'", leak.GetMessage());
+    }
+
+    [Fact]
     public void An_Object_From_An_Arena_Disposes_To_Nowhere()
         => Assert.Equal("5 0", GeneratorHarness.Execute(Usings + Node + """
             public static class Program

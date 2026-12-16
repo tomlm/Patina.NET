@@ -111,7 +111,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 
     /// <summary>Takes a free slot as an array of the whole slot, not cleared, or returns false when every slot is in use.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew([OwnsWhen(true)] out NativeArray<T> lease) => TryNew(SlotLength, out lease);
+    public readonly bool TryNew([Owned] out NativeArray<T> lease) => TryNew(SlotLength, out lease);
 
     /// <summary>
     /// Takes a free slot and lends its first <paramref name="length"/> elements, not cleared, as an array, or returns false when
@@ -119,7 +119,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNew(int length, [OwnsWhen(true)] out NativeArray<T> lease) => TryTake(length, out lease, clear: false);
+    public readonly bool TryNew(int length, [Owned] out NativeArray<T> lease) => TryTake(length, out lease, clear: false);
 
     /// <summary>Takes a free slot as an array of the whole slot, every element cleared to <c>default</c>. Throws when every slot is in use.</summary>
     /// <exception cref="InvalidOperationException">Every slot is in use.</exception>
@@ -148,7 +148,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
 
     /// <summary>Takes a free slot as an array of the whole slot, every element cleared, or returns false when every slot is in use.</summary>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNewZeroed([OwnsWhen(true)] out NativeArray<T> lease) => TryTake(SlotLength, out lease, clear: true);
+    public readonly bool TryNewZeroed([Owned] out NativeArray<T> lease) => TryTake(SlotLength, out lease, clear: true);
 
     /// <summary>
     /// Takes a free slot and lends its first <paramref name="length"/> elements, cleared to <c>default</c>, as an array, or
@@ -156,9 +156,9 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative or longer than a slot.</exception>
     /// <exception cref="ObjectDisposedException">The pool is disposed.</exception>
-    public readonly bool TryNewZeroed(int length, [OwnsWhen(true)] out NativeArray<T> lease) => TryTake(length, out lease, clear: true);
+    public readonly bool TryNewZeroed(int length, [Owned] out NativeArray<T> lease) => TryTake(length, out lease, clear: true);
 
-    private readonly bool TryTake(int length, [OwnsWhen(true)] out NativeArray<T> lease, bool clear)
+    private readonly bool TryTake(int length, [Owned] out NativeArray<T> lease, bool clear)
     {
         ThrowIfDisposed();
         var state = _state;

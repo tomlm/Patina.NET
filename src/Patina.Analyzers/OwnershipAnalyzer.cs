@@ -65,7 +65,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT052_CallNotKnownAllocationFree,
         Descriptors.PAT053_NoGCAlwaysAllocates,
         Descriptors.PAT054_NoGCOverrideAllocates,
-        Descriptors.PAT055_OwnedOnNonOutParameter,
+        Descriptors.PAT055_MisplacedParameterOwnership,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
