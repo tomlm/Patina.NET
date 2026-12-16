@@ -44,7 +44,7 @@ tracked from the code (PAT011), not from the manifest.
 
 `nocopy=true` marks every type parameter of a generic type or method as if it were declared `[NoCopy]`, so
 `[Owned]` (non-copyable) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
-built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, the channel
+built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Memory<T>`, `ReadOnlyMemory<T>`, `IMemoryOwner<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, the channel
 types, `ArrayPool<T>`, `MemoryExtensions.AsSpan`, `MemoryMarshal.GetArrayDataReference` and `Unsafe.Add`.
 
 `nogc=true` says a member makes no GC allocations, so `[NoGC]` code may call it (PAT052). On a `T:` line it covers

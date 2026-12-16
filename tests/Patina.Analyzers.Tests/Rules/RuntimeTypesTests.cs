@@ -338,8 +338,9 @@ public class RuntimeTypesTests
 
         static void LendsAsMemory(RentedArray<RentedArray<byte>> rows)
         {
-            {|PAT026:Memory<RentedArray<byte>>|} memory = {|PAT056:rows.Memory|};
-            {|PAT026:IMemoryOwner<RentedArray<byte>>|} owner = rows;
+            // Memory<T> and IMemoryOwner<T> never copy an element (#6); reading Memory here always throws (PAT056).
+            Memory<RentedArray<byte>> memory = {|PAT056:rows.Memory|};
+            IMemoryOwner<RentedArray<byte>> owner = rows;
         }
         """));
 }

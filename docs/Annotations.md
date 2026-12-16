@@ -333,7 +333,7 @@ var c = new List<int>();             // fine: int is copyable
 ```
 
 Generic methods and delegate types that take the type parameter only by reference (`ref`, `in`, `out`), and
-`Span<T>`/`ReadOnlySpan<T>`, never copy on their own and are accepted as they are. For a library generic, add
+`Span<T>`/`ReadOnlySpan<T>` and `Memory<T>`/`ReadOnlyMemory<T>`, never copy on their own and are accepted as they are. For a library generic, add
 `nocopy=true` to its manifest entry (see [Manifest](Manifest.md)).
 
 ## Generated `Dispose`
