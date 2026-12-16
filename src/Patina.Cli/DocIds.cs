@@ -19,10 +19,15 @@ internal static class DocIds
             builder.Append("``").Append(method.GenericParameters.Count);
         }
 
+        // A parameterless method's documentation ID has no parameter list, which a manifest reads as "every overload";
+        // '()' names just this one (the analyzer tries it first).
+        builder.Append('(');
         if (method.HasParameters)
         {
-            builder.Append('(').Append(string.Join(",", method.Parameters.Select(p => TypeName(p.ParameterType)))).Append(')');
+            builder.Append(string.Join(",", method.Parameters.Select(p => TypeName(p.ParameterType))));
         }
+
+        builder.Append(')');
 
         if (method.Name is "op_Implicit" or "op_Explicit")
         {

@@ -8,12 +8,12 @@
 #   M:<method>  returns=owned | borrowed | rental
 #               argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param>
 #                    | owns-when:true|false (ownership moves only when the method returns that value)
-#               this=releases
+#               this=releases | borrows (borrows takes back a this=releases the line overrides)
 #               nocopy=true: a generic method that never duplicates a value of its type parameters (PAT026)
 #               borrowed=<param>[,<param>...]: these parameters only borrow, as if declared [Borrowed] (PAT032)
 #   nogc=true   on M:, P: or T: lines: allocation-free, so [NoGC] code may call it (PAT052); a T: line covers every
 #               member of the type and its nested types, and nogc=false on a member opts it out
-# An M: entry without a parameter list applies to every overload of that method.
+# An M: entry without a parameter list applies to every overload of that method; M:T.Close() is the parameterless one alone.
 # Ownership of a Task<T>/ValueTask<T> return applies to the awaited result.
 # The nearest entry on a type's base-type chain wins, so a derived type can opt back out.
 

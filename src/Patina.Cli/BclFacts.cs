@@ -52,12 +52,21 @@ internal sealed class ManifestFacts
         return facts;
     }
 
-    /// <summary>A fact about a method: exact ID first, then a name-only entry (no parameter list) for every overload.</summary>
+    /// <summary>
+    /// A fact about a method: exact ID first (a parameterless one written 'M:T.Close()', or as Roslyn writes it, without
+    /// a list), then a name-only entry (no parameter list) for every overload.
+    /// </summary>
     public string? Method(string methodId, string key)
     {
         if (_entries.TryGetValue(methodId, out var entry) && entry.TryGetValue(key, out var value))
         {
             return value;
+        }
+
+        if (methodId.EndsWith("()", System.StringComparison.Ordinal)
+            && _entries.TryGetValue(methodId.Substring(0, methodId.Length - 2), out var bare) && bare.TryGetValue(key, out var bareValue))
+        {
+            return bareValue;
         }
 
         var parenthesis = methodId.IndexOf('(');

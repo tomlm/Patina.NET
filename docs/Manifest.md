@@ -51,7 +51,20 @@ lets one entry cover every overload. (`argN=borrows` marks one by position.) The
 `Parallel.For`, `Parallel.ForEach` and `Parallel.Invoke` (which return only after every call of their delegates),
 `List<T>.ForEach`, `Array.ForEach`, `Object.Equals` and `Object.ReferenceEquals`.
 
-An `M:` entry without a parameter list applies to every overload. `owns-unless:leaveOpen` gives ownership away only when that argument is the constant `false`; a non-constant argument is treated as an escape, so it never causes a false positive. User entries override the built-in manifest key by key. Malformed lines report PAT900.
+An `M:` entry without a parameter list applies to every overload. A parameterless method's own documentation ID has no
+parameter list either, so write `M:MyLib.Conn.Close()` to mean that overload alone (it is tried first); `patina
+manifest` writes it that way.
+
+`owns-unless:leaveOpen` gives ownership away only when that argument is the constant `false`; a non-constant argument is
+treated as an escape, so it never causes a false positive.
+
+User entries override the built-in manifest key by key, and can take a fact back: `this=borrows` undoes a
+`this=releases`, and `argN=owns` (or any other `argN=`) replaces a built-in `argN=borrows` or a `borrowed=` name for
+that parameter.
+
+PAT900 reports a malformed line, and a member ID whose type is referenced but has no such member (a typo, a renamed
+member, an overload that doesn't exist). An ID whose type isn't referenced at all is silent: one manifest may describe
+more than one project uses.
 
 ## Manifests that ship with libraries
 
