@@ -26,7 +26,8 @@ internal sealed record NativeMemberModel(
     bool CanWrite,
     string Parameters,
     string Arguments,
-    bool ReturnsVoid);
+    bool ReturnsVoid,
+    int FixedSize = 0);
 
 /// <summary>A constructor the factories run: its parameters as the factory declares them, and the arguments it passes on.</summary>
 internal sealed record NativeConstructorModel(string Accessibility, string ArenaName, string Parameters, string Arguments, string AccessorParameters,
@@ -41,6 +42,8 @@ internal sealed record NativeObjectModel(
     string FullName,
     string HandleName,
     bool IsReadOnly,
+    bool IsRecord,
+    bool DeclaresArenaObject,
     bool IsPoolable,
     EquatableArray<NativeMemberModel> Members,
     EquatableArray<NativeConstructorModel> Constructors,
@@ -117,7 +120,15 @@ internal static class NativeObjectModelBuilder
                     continue;
                 }
 
-                members.Add(new NativeMemberModel("field", Accessibility(field), RecyclableModelBuilder.Escape(field.Name), TypeName(field.Type),
+                // A fixed-size buffer has no ref to hand out: the handle lends it as a span of its length.
+                if (field.IsFixedSizeBuffer && field.Type is IPointerTypeSymbol buffer)
+                {
+                    members.Add(new NativeMemberModel("fixed", Accessibility(field), RecyclableModelBuilder.Escape(field.Name), TypeName(buffer.PointedAtType, compilation),
+                        field.IsReadOnly || type.IsReadOnly, true, false, "", "", false, field.FixedSize));
+                    continue;
+                }
+
+                members.Add(new NativeMemberModel("field", Accessibility(field), RecyclableModelBuilder.Escape(field.Name), TypeName(field.Type, compilation),
                     field.IsReadOnly || type.IsReadOnly, true, false, "", "", false));
                 continue;
             }
@@ -135,7 +146,7 @@ internal static class NativeObjectModelBuilder
                     if (canRead || canWrite)
                     {
                         members.Add(new NativeMemberModel("property", Accessibility(property), RecyclableModelBuilder.Escape(property.Name),
-                            TypeName(property.Type), false, canRead, canWrite, "", "", false));
+                            TypeName(property.Type, compilation), false, canRead, canWrite, "", "", false));
                     }
 
                     break;
@@ -143,8 +154,8 @@ internal static class NativeObjectModelBuilder
                 case IMethodSymbol { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method:
                     // The forwarder carries the method's ownership attributes, so callers through the handle see them.
                     members.Add(new NativeMemberModel("method", Accessibility(method), RecyclableModelBuilder.Escape(method.Name),
-                        method.ReturnsVoid ? "void" : TypeName(method.ReturnType), false, false, false,
-                        string.Join(", ", method.Parameters.Select(p => PatinaAttributes(p.GetAttributes(), "") + ParameterDeclaration(p))),
+                        method.ReturnsVoid ? "void" : TypeName(method.ReturnType, compilation), false, false, false,
+                        string.Join(", ", method.Parameters.Select(p => PatinaAttributes(p.GetAttributes(), "") + ParameterDeclaration(p, compilation))),
                         string.Join(", ", method.Parameters.Select(Argument)),
                         method.ReturnsVoid));
                     break;
@@ -186,16 +197,16 @@ internal static class NativeObjectModelBuilder
                 // any, a handle the constructor may keep lives in the arena too: it must outlive the new object.
                 var own = ConstructorParameterAttributes(p);
                 var keeps = p.RefKind == RefKind.None && (p.Type.Name == handle || IsHandleOfNativeObject(p.Type));
-                return (own.Length > 0 ? own : keeps ? "[global::Patina.StoredIn(\"" + arenaName + "\")] " : "") + ParameterDeclaration(p);
+                return (own.Length > 0 ? own : keeps ? "[global::Patina.StoredIn(\"" + arenaName + "\")] " : "") + ParameterDeclaration(p, compilation);
             });
             constructors.Add(new NativeConstructorModel(
                 constructor.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
                 arenaName,
                 string.Join(", ", parameters),
                 string.Join(", ", constructor.Parameters.Select(Argument)),
-                string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type) + " " + RecyclableModelBuilder.Escape(p.Name))),
+                string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type, compilation) + " " + RecyclableModelBuilder.Escape(p.Name))),
                 poolName,
-                string.Join(", ", constructor.Parameters.Select(p => ConstructorParameterAttributes(p) + ParameterDeclaration(p)))));
+                string.Join(", ", constructor.Parameters.Select(p => ConstructorParameterAttributes(p) + ParameterDeclaration(p, compilation)))));
         }
 
         var ns = type.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() : null;
@@ -207,6 +218,8 @@ internal static class NativeObjectModelBuilder
             FullName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             HandleName: handle,
             IsReadOnly: type.IsReadOnly,
+            IsRecord: type.IsRecord,
+            DeclaresArenaObject: type.GetAttributes().Any(a => a.AttributeClass is { Name: "ArenaObjectAttribute", ContainingNamespace: { Name: "Patina", ContainingNamespace.IsGlobalNamespace: true } }),
             // ': IDisposable' in its own declaration: poolable, as a [Recyclable] class that declares it is.
             IsPoolable: type.Interfaces.Any(i => i is { Name: "IDisposable", Arity: 0, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }),
             Members: new EquatableArray<NativeMemberModel>(members.ToArray()),
@@ -268,12 +281,33 @@ internal static class NativeObjectModelBuilder
     private static string Accessibility(ISymbol member)
         => member.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal";
 
-    private static string TypeName(ITypeSymbol type)
-        => type.TypeKind == TypeKind.Error ? type.Name : type.ToDisplayString(RecyclableModelBuilder.TypeFormat);
-
-    private static string ParameterDeclaration(IParameterSymbol parameter)
+    /// <summary>
+    /// A type as the generated file names it, fully qualified. A handle that isn't generated yet ('H1Ref', an error type
+    /// here) is named by the one [NativeObject] struct it belongs to, since the generated file has none of the source's usings.
+    /// </summary>
+    private static string TypeName(ITypeSymbol type, Compilation compilation)
     {
-        var text = RecyclableModelBuilder.Modifiers(parameter) + TypeName(parameter.Type) + " " + RecyclableModelBuilder.Escape(parameter.Name);
+        if (type.TypeKind != TypeKind.Error)
+        {
+            return type.ToDisplayString(RecyclableModelBuilder.TypeFormat);
+        }
+
+        if (type.Name.Length > 3 && type.Name.EndsWith("Ref", System.StringComparison.Ordinal))
+        {
+            var target = type.Name.Substring(0, type.Name.Length - 3);
+            var owners = compilation.GetSymbolsWithName(target, SymbolFilter.Type).OfType<INamedTypeSymbol>().Where(IsNativeObject).Take(2).ToList();
+            if (owners.Count == 1 && owners[0] is { ContainingType: null } owner)
+            {
+                return owner.ContainingNamespace is { IsGlobalNamespace: false } ns ? $"global::{ns.ToDisplayString()}.{type.Name}" : $"global::{type.Name}";
+            }
+        }
+
+        return type.Name;
+    }
+
+    private static string ParameterDeclaration(IParameterSymbol parameter, Compilation compilation)
+    {
+        var text = RecyclableModelBuilder.Modifiers(parameter) + TypeName(parameter.Type, compilation) + " " + RecyclableModelBuilder.Escape(parameter.Name);
         return RecyclableModelBuilder.DefaultValue(parameter) is { } value ? text + " = " + value : text;
     }
 

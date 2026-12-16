@@ -34,7 +34,7 @@ namespace Trees
         /// <summary>The object itself, by reference.</summary>
         public ref Node Value { get { ThrowIfStale(); return ref *_p; } }
 
-        public ref NodeRef Next { [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] get { ThrowIfStale(); return ref _p->Next; } }
+        public ref global::Trees.NodeRef Next { [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] get { ThrowIfStale(); return ref _p->Next; } }
 
         public ref readonly int Key { [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] get { ThrowIfStale(); return ref _p->Key; } }
 
@@ -59,12 +59,12 @@ namespace Trees
 
         /// <summary>Runs a constructor on memory that is already there, without a copy (as the arena's factories need).</summary>
         [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ".ctor")]
-        internal static extern void Constructor0(ref Node target, int key, NodeRef next);
+        internal static extern void Constructor0(ref Node target, int key, global::Trees.NodeRef next);
 
         /// <summary>A new <see cref="Node"/> in <paramref name="arena"/>, built in place by its constructor. It lives as long as the arena's region.</summary>
         [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         [return: global::Patina.RegionOf("arena")]
-        public static NodeRef Construct<TArena>(ref TArena arena, int key, [global::Patina.StoredIn("arena")] NodeRef next)
+        public static NodeRef Construct<TArena>(ref TArena arena, int key, [global::Patina.StoredIn("arena")] global::Trees.NodeRef next)
             where TArena : struct, global::Patina.Runtime.IArena, global::Patina.Runtime.Native.INativeAllocator
         {
 #if DEBUG
@@ -106,7 +106,7 @@ namespace Trees
         /// <summary>A new <see cref="Node"/> in <paramref name="arena"/>, built in place by its constructor. It lives as long as the arena's region.</summary>
         [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         [return: global::Patina.RegionOf("arena")]
-        public static NodeRef New<TSelf>(this in global::Patina.Runtime.Native.NativeArena arena, int key, [global::Patina.StoredIn("arena")] NodeRef next)
+        public static NodeRef New<TSelf>(this in global::Patina.Runtime.Native.NativeArena arena, int key, [global::Patina.StoredIn("arena")] global::Trees.NodeRef next)
             where TSelf : unmanaged, global::Patina.Runtime.Native.INativeObject<Node>
         {
             unsafe
