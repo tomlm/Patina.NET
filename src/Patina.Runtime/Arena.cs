@@ -161,8 +161,8 @@ public struct Arena : IArena, IDisposable
     /// <summary>
     /// Releases every allocation at once: returns every chunk but the first to the pool and keeps the first for reuse,
     /// and makes every object from <see cref="NewObject{T}"/> available again.
-    /// Everything allocated before must no longer be in use. With debug guards on, the first chunk's used bytes are
-    /// poisoned. Patina reports a span from the arena used after a reset (PAT002/PAT003), and an arena object (PAT035).
+    /// Everything allocated before must no longer be in use. With debug guards on, the first chunk's used bytes and
+    /// every chunk given back are poisoned. Patina reports a span from the arena used after a reset (PAT002/PAT003), and an arena object (PAT035).
     /// </summary>
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     [InvalidatesBorrows]
@@ -220,6 +220,9 @@ public struct Arena : IArena, IDisposable
         private int _count;
         private int _current;
         private int _used;
+
+        // The first chunk's fill, recorded when the arena moves on from it; while it is current, _used holds it.
+        private int _firstUsed;
 
         // The arena's slot in the generation table, taken the first time a debug check asks (0 until then).
         private int _generationSlot;
@@ -289,15 +292,18 @@ public struct Arena : IArena, IDisposable
                 return;
             }
 
+            // Rewind first, so the arena is consistent whatever happens below.
+            var firstUsed = _current == 0 ? _used : _firstUsed;
+            _current = 0;
+            _used = 0;
+            _firstUsed = 0;
+            Allocated = 0;
+
             ReturnChunks(from: 1);
             if (DebugGuards.IsEnabled)
             {
-                _chunks[0].AsSpan(0, _used).Fill(DebugGuards.PoisonByte);
+                _chunks[0].AsSpan(0, firstUsed).Fill(DebugGuards.PoisonByte);
             }
-
-            _current = 0;
-            _used = 0;
-            Allocated = 0;
         }
 
         public void Dispose()
@@ -330,6 +336,11 @@ public struct Arena : IArena, IDisposable
                 _chunks = larger;
             }
 
+            if (_count > 0 && _current == 0)
+            {
+                _firstUsed = _used;
+            }
+
             var chunk = Chunks.Rent(Math.Max(size, ChunkSize));
             Reserved += chunk.Length;
             // The list owns its chunks; ReturnChunks gives them back. Patina doesn't track owners in array elements.
@@ -345,6 +356,11 @@ public struct Arena : IArena, IDisposable
                 var chunk = _chunks[i];
                 Reserved -= chunk.Length;
                 _chunks[i] = null!;
+                if (DebugGuards.IsEnabled)
+                {
+                    chunk.AsSpan().Fill(DebugGuards.PoisonByte);
+                }
+
                 Chunks.Return(chunk);
             }
 
