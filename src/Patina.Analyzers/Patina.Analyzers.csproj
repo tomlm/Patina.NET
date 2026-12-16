@@ -24,6 +24,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Patina.Analyzers.Tests" />
     <InternalsVisibleTo Include="Patina.CodeFixes" />
+    <!-- The perf harness turns on and reads CallbackTiming. -->
+    <InternalsVisibleTo Include="Patina.AnalyzerPerf" />
   </ItemGroup>
 
 </Project>

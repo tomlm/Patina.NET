@@ -27,9 +27,14 @@ using Patina.Analyzers;
 // same code for it: 'Patina' is the wall time Patina adds on top. 'analyzer' is Roslyn's measure of Patina's own
 // callbacks, summed over threads (so it can exceed the wall time), including time spent waiting on Patina's locks.
 // --serial runs the analyzers on one thread: no contention, so 'analyzer' is the work alone.
+//
+// --parts breaks Patina's time down by part (each kind of callback, control-flow graphs, the inference solves and the
+// binding they do), exclusive of the parts nested inside, averaged over the measured runs. Best with --serial, where a
+// part's time is its work rather than its waiting.
 
 var runs = 5;
 var serial = false;
+var parts = false;
 var paths = new List<string>();
 for (var i = 0; i < args.Length; i++)
 {
@@ -41,11 +46,14 @@ for (var i = 0; i < args.Length; i++)
         case "--serial":
             serial = true;
             break;
+        case "--parts":
+            parts = true;
+            break;
         case "--path" when i + 1 < args.Length:
             paths.Add(Path.GetFullPath(args[++i]));
             break;
         default:
-            Console.Error.WriteLine($"Unknown argument '{args[i]}'. Usage: [--runs N] [--serial] [--path <dir>]...");
+            Console.Error.WriteLine($"Unknown argument '{args[i]}'. Usage: [--runs N] [--serial] [--parts] [--path <dir>]...");
             return 2;
     }
 }
@@ -72,12 +80,22 @@ Console.WriteLine($"{files.Count} files, {lines:N0} lines, {references.Length} r
 var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable);
 Console.WriteLine(serial ? "serial: one analyzer thread" : "concurrent analysis");
 var added = new List<double>();
+var partTotals = new Dictionary<string, (double Milliseconds, long Calls)>();
+CallbackTiming.Enabled = parts;
 var analyzerTimes = new List<double>();
 for (var run = 0; run <= runs; run++)
 {
     var (baseline, _, _) = await AnalyzeAsync(new BaselineAnalyzer(), $"Base{run}");
     var patina = new OwnershipAnalyzer();
+    CallbackTiming.TakeTotals();
     var (wall, telemetry, diagnostics) = await AnalyzeAsync(patina, $"Perf{run}");
+    foreach (var (name, milliseconds, calls) in CallbackTiming.TakeTotals())
+    {
+        if (run > 0)
+        {
+            partTotals[name] = partTotals.TryGetValue(name, out var sum) ? (sum.Milliseconds + milliseconds, sum.Calls + calls) : (milliseconds, calls);
+        }
+    }
 
     var label = run == 0 ? "warm-up" : $"run {run}";
     Console.WriteLine(
@@ -98,6 +116,19 @@ for (var run = 0; run <= runs; run++)
 if (runs > 0)
 {
     Console.WriteLine($"median   Patina {Median(added),7:N0} ms   analyzer {Median(analyzerTimes),7:N0} ms");
+}
+
+if (parts && runs > 0)
+{
+    var total = partTotals.Values.Sum(p => p.Milliseconds) / runs;
+    Console.WriteLine();
+    Console.WriteLine($"{"part (exclusive, per run)",-58} {"ms",8} {"share",6} {"calls",9}");
+    foreach (var (name, (milliseconds, calls)) in partTotals.OrderByDescending(p => p.Value.Milliseconds))
+    {
+        Console.WriteLine($"{name,-58} {milliseconds / runs,8:N1} {milliseconds / runs / total,6:P0} {calls / runs,9:N0}");
+    }
+
+    Console.WriteLine($"{"total",-58} {total,8:N1}");
 }
 
 return 0;

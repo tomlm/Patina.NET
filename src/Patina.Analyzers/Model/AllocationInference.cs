@@ -33,6 +33,7 @@ internal sealed class AllocationInference
         // Only a new verdict replaces the old one: a reason found again through the cycle would embed the last round's
         // reason and grow ('NG2 allocates: NG3 allocates: NG2 allocates: ...').
         _solver = new FixedPointSolver<CallJudgement>(
+            "allocation inference ([NoGC])",
             model.Ownership.InferenceGate,
             static _ => CallJudgement.Free,
             Compute,

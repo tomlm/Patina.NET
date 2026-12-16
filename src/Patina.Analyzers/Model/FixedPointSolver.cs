@@ -22,6 +22,7 @@ internal sealed class FixedPointSolver<T>
     private readonly Func<IMethodSymbol, T> _compute;
     private readonly Func<T, T, bool> _same;
     private readonly Action<IMethodSymbol>? _prepare;
+    private readonly string _name;
 
     // Solve state, only touched under _gate.
     private readonly Dictionary<IMethodSymbol, T> _provisional = new(SymbolEqualityComparer.Default);
@@ -39,8 +40,10 @@ internal sealed class FixedPointSolver<T>
     /// Work a solve needs that doesn't touch solve state, run before taking the lock (binding the bodies it will read):
     /// the lock is shared by every engine of the compilation, so what runs inside it holds up every other thread.
     /// </param>
-    public FixedPointSolver(object gate, Func<IMethodSymbol, T> initial, Func<IMethodSymbol, T> compute, Func<T, T, bool> same, Action<IMethodSymbol>? prepare = null)
+    /// <param name="name">What the solve is called in <see cref="CallbackTiming"/>.</param>
+    public FixedPointSolver(string name, object gate, Func<IMethodSymbol, T> initial, Func<IMethodSymbol, T> compute, Func<T, T, bool> same, Action<IMethodSymbol>? prepare = null)
     {
+        _name = name;
         _gate = gate;
         _initial = initial;
         _compute = compute;
@@ -62,10 +65,15 @@ internal sealed class FixedPointSolver<T>
             return known;
         }
 
-        if (t_solving != this)
+        if (t_solving != this && _prepare is not null)
         {
-            _prepare?.Invoke(method);
+            using (CallbackTiming.Measure(_name + ": binding bodies"))
+            {
+                _prepare(method);
+            }
         }
+
+        using var timing = CallbackTiming.Measure(_name);
 
         lock (_gate)
         {

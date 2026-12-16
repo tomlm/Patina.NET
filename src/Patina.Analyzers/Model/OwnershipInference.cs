@@ -123,7 +123,7 @@ internal sealed class OwnershipInference
     {
         _model = model;
         _tracking = tracking;
-        _solver = new FixedPointSolver<InferredMethod>(model.InferenceGate, Initial, Compute, Equals, Prepare);
+        _solver = new FixedPointSolver<InferredMethod>("ownership inference", model.InferenceGate, Initial, Compute, Equals, Prepare);
         foreach (var attribute in model.Compilation.Assembly.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "InternalsVisibleToAttribute" })

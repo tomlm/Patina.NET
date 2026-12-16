@@ -26,6 +26,8 @@ dotnet run -c Release --project benchmarks/Patina.Benchmarks -- --filter "*"
 
 # The analyzer's own cost over a codebase (this repository by default; --path for another, --serial for one thread)
 dotnet run -c Release --project benchmarks/Patina.AnalyzerPerf -- --runs 5
+# ...and where it goes, part by part (each kind of callback, control-flow graphs, inference solves):
+dotnet run -c Release --project benchmarks/Patina.AnalyzerPerf -- --runs 5 --serial --parts
 ```
 
 ```text
