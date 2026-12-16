@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -106,31 +107,20 @@ internal sealed class InferredMethod : IEquatable<InferredMethod>
 /// </remarks>
 internal sealed class OwnershipInference
 {
-    private const int MaxRounds = 30;
-
     private readonly OwnershipModel _model;
     private readonly DisposableTracking _tracking;
     private readonly bool _hasInternalsVisibleTo;
     private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod> _final = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod> _publicFinal = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semanticModels = new();
     private readonly ConcurrentDictionary<IMethodSymbol, bool> _inferable = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<IMethodSymbol, IOperation> _bodies = new(SymbolEqualityComparer.Default);
-    private readonly object _gate;
-
-    // Solve state, only touched under _gate.
-    private readonly Dictionary<IMethodSymbol, InferredMethod> _provisional = new(SymbolEqualityComparer.Default);
-    private readonly List<IMethodSymbol> _solving = new();
-
-    /// <summary>The engine solving on this thread, if any.</summary>
-    [ThreadStatic]
-    private static OwnershipInference? t_solving;
+    private readonly FixedPointSolver<InferredMethod> _solver;
 
     public OwnershipInference(OwnershipModel model, DisposableTracking tracking)
     {
         _model = model;
         _tracking = tracking;
-        _gate = model.InferenceGate; // one lock shared by every inference engine: each tracking mode's, and the allocation engine
+        _solver = new FixedPointSolver<InferredMethod>(model.InferenceGate, Initial, Compute, Equals);
         foreach (var attribute in model.Compilation.Assembly.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "InternalsVisibleToAttribute" })
@@ -142,12 +132,12 @@ internal sealed class OwnershipInference
     }
 
     /// <summary>Whether this thread is in the middle of a solve: ownership computed now is provisional.</summary>
-    public bool IsSolvingOnCurrentThread => t_solving == this;
+    public bool IsSolvingOnCurrentThread => _solver.IsSolvingOnCurrentThread;
 
     /// <summary>The inferred facts of <paramref name="method"/>, or null when it isn't inferable (public, virtual, no body...).</summary>
     public InferredMethod? Get(IMethodSymbol method)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         return IsInferable(method) ? Solve(method, _final) : null;
     }
 
@@ -157,7 +147,7 @@ internal sealed class OwnershipInference
     /// </summary>
     public InferredMethod? GetImplied(IMethodSymbol method)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         if (IsInferable(method))
         {
             return Solve(method, _final);
@@ -172,7 +162,7 @@ internal sealed class OwnershipInference
     /// </summary>
     public bool IsInferable(IMethodSymbol method)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         if (_inferable.TryGetValue(method, out var result))
         {
             return result;
@@ -189,7 +179,7 @@ internal sealed class OwnershipInference
     /// </summary>
     public bool SeedBody(IMethodSymbol method, IOperation body)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         if (!HasInferableShape(method) || !NeedsInference(method))
         {
             return false;
@@ -197,12 +187,6 @@ internal sealed class OwnershipInference
 
         _bodies.TryAdd(method, body);
         return true;
-    }
-
-    private static IMethodSymbol Normalize(IMethodSymbol method)
-    {
-        method = (method.ReducedFrom ?? method).OriginalDefinition;
-        return method.PartialImplementationPart ?? method;
     }
 
     private bool HasInferableShape(IMethodSymbol method)
@@ -216,21 +200,7 @@ internal sealed class OwnershipInference
             return false;
         }
 
-        if (method.MethodKind == MethodKind.Ordinary && method.ContainingType is { } type && !method.IsStatic)
-        {
-            foreach (var @interface in type.AllInterfaces)
-            {
-                foreach (var member in @interface.GetMembers(method.Name))
-                {
-                    if (SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), method))
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-
-        return true;
+        return method.IsStatic || !OwnershipModel.ImplementedInterfaceMethods(method).Any();
     }
 
     private bool IsEffectivelyHidden(IMethodSymbol method)
@@ -273,7 +243,7 @@ internal sealed class OwnershipInference
             return false;
         }
 
-        return IsOwnable(method.ReturnType) || IsArenaObject(method.ReturnType)
+        return IsOwnable(method.ReturnType) || _model.IsArenaObject(method.ReturnType)
                || (method.ContainingType is { TypeKind: TypeKind.Class } && !method.IsStatic && IsReceiverType(method.ContainingType, method.ReturnType));
     }
 
@@ -283,94 +253,21 @@ internal sealed class OwnershipInference
     /// </summary>
     private bool IsOwnable(ITypeSymbol type) => _model.IsTracked(type, _tracking) || type is IArrayTypeSymbol { Rank: 1 };
 
-    private static bool IsRegionCandidate(ITypeSymbol type) => type.TypeKind == TypeKind.Delegate || IsArenaObject(type);
-
-    private static bool IsArenaObject(ITypeSymbol? type)
-    {
-        if (type is IPointerTypeSymbol pointer)
-        {
-            type = pointer.PointedAtType;
-        }
-
-        return type is INamedTypeSymbol named && OwnershipModel.HasPatinaAttribute(named.OriginalDefinition.GetAttributes(), PatinaNames.ArenaObject);
-    }
+    private bool IsRegionCandidate(ITypeSymbol type) => type.TypeKind == TypeKind.Delegate || _model.IsArenaObject(type);
 
     // ---------------------------------------------------------------------------------------------
     // Solving
     // ---------------------------------------------------------------------------------------------
 
     private InferredMethod Solve(IMethodSymbol method, ConcurrentDictionary<IMethodSymbol, InferredMethod> cache)
-    {
-        if (cache.TryGetValue(method, out var known))
+        => _solver.Solve(method, cache, (solved, facts) =>
         {
-            return known;
-        }
-
-        lock (_gate)
-        {
-            if (cache.TryGetValue(method, out known))
+            // A helper solved along the way is final only where it is inferable; a public one PAT042 reads is not.
+            if (IsInferable(solved))
             {
-                return known;
+                _final.TryAdd(solved, facts);
             }
-
-            if (t_solving == this)
-            {
-                // Re-entered from a helper while solving: the current (provisional) facts, joining the solve if new.
-                if (!_provisional.TryGetValue(method, out var provisional))
-                {
-                    provisional = Initial(method);
-                    _provisional[method] = provisional;
-                    _solving.Add(method);
-                }
-
-                return provisional;
-            }
-
-            var previous = t_solving;
-            t_solving = this;
-            try
-            {
-                _provisional[method] = Initial(method);
-                _solving.Add(method);
-                for (var round = 0; round < MaxRounds; round++)
-                {
-                    var changed = false;
-                    for (var i = 0; i < _solving.Count; i++)
-                    {
-                        var current = _solving[i];
-                        var next = Compute(current);
-                        if (!Equals(next, _provisional[current]))
-                        {
-                            _provisional[current] = next;
-                            changed = true;
-                        }
-                    }
-
-                    if (!changed)
-                    {
-                        break;
-                    }
-                }
-
-                foreach (var solved in _solving)
-                {
-                    var target = SymbolEqualityComparer.Default.Equals(solved, method) ? cache : _final;
-                    if (IsInferable(solved) || target == cache)
-                    {
-                        target.TryAdd(solved, _provisional[solved]);
-                    }
-                }
-
-                return cache[method];
-            }
-            finally
-            {
-                _provisional.Clear();
-                _solving.Clear();
-                t_solving = previous;
-            }
-        }
-    }
+        });
 
     /// <summary>The starting point: every parameter borrowed and not owned, nothing known about the result.</summary>
     private InferredMethod Initial(IMethodSymbol method)
@@ -438,10 +335,7 @@ internal sealed class OwnershipInference
         }
 
         var syntax = method.DeclaringSyntaxReferences[0].GetSyntax();
-        var semanticModel = _semanticModels.GetOrAdd(syntax.SyntaxTree, tree =>
-#pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
-            _model.Compilation.GetSemanticModel(tree));
-#pragma warning restore RS1030
+        var semanticModel = _model.SemanticModelFor(syntax.SyntaxTree);
         return semanticModel.GetOperation(syntax) switch
         {
             ILocalFunctionOperation local => (IOperation?)local.Body ?? local.IgnoredBody,
@@ -481,7 +375,7 @@ internal sealed class OwnershipInference
         return true;
     }
 
-    private static bool RegionInferable(IParameterSymbol parameter)
+    private bool RegionInferable(IParameterSymbol parameter)
     {
         if (parameter.RefKind != RefKind.None || !IsRegionCandidate(parameter.Type))
         {
@@ -517,10 +411,10 @@ internal sealed class OwnershipInference
            && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver)
            && !OwnershipModel.HasPatinaAttribute(method.GetAttributes(), PatinaNames.Consuming);
 
-    private static bool RegionOfInferable(IMethodSymbol method)
+    private bool RegionOfInferable(IMethodSymbol method)
         => method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction
            && !method.ReturnsVoid && !method.IsAsync
-           && IsArenaObject(method.ReturnType)
+           && _model.IsArenaObject(method.ReturnType)
            && !OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.RegionOf);
 
     private static bool IsReceiverType(INamedTypeSymbol type, ITypeSymbol returned)
@@ -709,7 +603,7 @@ internal sealed class OwnershipInference
         return InferredRegion.Escapes;
     }
 
-    private static InferredRegion Store(IMethodSymbol method, IOperation target, out string? storedIn)
+    private InferredRegion Store(IMethodSymbol method, IOperation target, out string? storedIn)
     {
         storedIn = null;
         switch (OperationHelpers.Unwrap(target))
@@ -829,7 +723,7 @@ internal sealed class OwnershipInference
 
         if (definition.ContainingSymbol is IMethodSymbol callee)
         {
-            foreach (var entry in _model.GetManifestEntries((callee.ReducedFrom ?? callee).OriginalDefinition))
+            foreach (var entry in _model.GetManifestEntries(OwnershipModel.Definition(callee)))
             {
                 if (entry.IsBorrowed(definition.Ordinal, definition.Name))
                 {
@@ -1042,7 +936,7 @@ internal sealed class OwnershipInference
                 return true;
 
             case IInvocationOperation invocation:
-                var callee = (invocation.TargetMethod.ReducedFrom ?? invocation.TargetMethod).OriginalDefinition;
+                var callee = OwnershipModel.Definition(invocation.TargetMethod);
                 if (!TryCalleeRegionOf(callee, out var calleeRoot))
                 {
                     return false;
@@ -1105,9 +999,9 @@ internal sealed class OwnershipInference
     /// object, or an arena (an <c>IArena</c>, or a type with a <c>[return: RegionOf]</c> allocator). Keeping an arena
     /// object in anything else, an ordinary heap object, is an escape.
     /// </summary>
-    private static bool CarriesRegion(ITypeSymbol type)
+    private bool CarriesRegion(ITypeSymbol type)
     {
-        if (IsArenaObject(type))
+        if (_model.IsArenaObject(type))
         {
             return true;
         }
@@ -1156,7 +1050,7 @@ internal sealed class OwnershipInference
         {
             changed = false;
             result.Clear();
-            foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+            foreach (var operation in body.DescendantsAndSelf())
             {
                 ISymbol? referenced = operation switch
                 {
@@ -1213,7 +1107,7 @@ internal sealed class OwnershipInference
     /// <summary>The values a local is initialized or assigned with in <paramref name="body"/>.</summary>
     private static IEnumerable<IOperation> Assignments(IOperation body, ILocalSymbol local)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+        foreach (var operation in body.DescendantsAndSelf())
         {
             switch (operation)
             {

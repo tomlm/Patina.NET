@@ -12,7 +12,7 @@ public class FixEdgeCaseTests
     // ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public Task Removing_A_Second_Release_Keeps_The_Directive_Before_It() => VerifyFix<DoubleReleaseFixer>.RunAsync(
+    public Task Removing_A_Second_Release_Keeps_The_Directive_Before_It() => VerifyFix<RemoveReleaseFixer>.RunAsync(
         """
         using System;
         using System.Buffers;
@@ -49,7 +49,7 @@ public class FixEdgeCaseTests
         EquivalenceKeys.RemoveRelease);
 
     [Fact]
-    public Task Removing_A_Second_Release_Keeps_Inactive_Code_Before_It() => VerifyFix<DoubleReleaseFixer>.RunAsync(
+    public Task Removing_A_Second_Release_Keeps_Inactive_Code_Before_It() => VerifyFix<RemoveReleaseFixer>.RunAsync(
         """
         using System;
         using System.Buffers;
@@ -86,7 +86,7 @@ public class FixEdgeCaseTests
         EquivalenceKeys.RemoveRelease);
 
     [Fact]
-    public Task Removing_A_Second_Release_Is_Not_Offered_When_It_Is_Inside_Another_Call() => VerifyFix<DoubleReleaseFixer>.NotOfferedAsync(
+    public Task Removing_A_Second_Release_Is_Not_Offered_When_It_Is_Inside_Another_Call() => VerifyFix<RemoveReleaseFixer>.NotOfferedAsync(
         """
         using System.Buffers;
         using Patina;

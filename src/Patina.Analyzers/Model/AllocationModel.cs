@@ -65,7 +65,7 @@ internal sealed class AllocationModel
     /// </summary>
     public bool IsNoGC(IMethodSymbol method)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         if (!_noGCCache.TryGetValue(method, out var result))
         {
             result = ComputeNoGC(method);
@@ -139,42 +139,11 @@ internal sealed class AllocationModel
             }
         }
 
-        foreach (var implemented in method.ExplicitInterfaceImplementations)
+        foreach (var implemented in OwnershipModel.ImplementedInterfaceMethods(method))
         {
             if (IsNoGC(implemented))
             {
                 return implemented;
-            }
-        }
-
-        if (method.IsStatic || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove)
-            || method.ContainingType is not { } type)
-        {
-            return null;
-        }
-
-        var memberName = method.AssociatedSymbol?.Name ?? method.Name;
-        foreach (var @interface in type.AllInterfaces)
-        {
-            foreach (var member in @interface.GetMembers(memberName))
-            {
-                var candidate = member switch
-                {
-                    IMethodSymbol m => m,
-                    _ => null,
-                };
-
-                if (candidate is null && member is IPropertySymbol property)
-                {
-                    candidate = method.MethodKind == MethodKind.PropertySet ? property.SetMethod : property.GetMethod;
-                }
-
-                if (candidate is not null
-                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method)
-                    && IsNoGC(candidate))
-                {
-                    return candidate;
-                }
             }
         }
 
@@ -198,7 +167,7 @@ internal sealed class AllocationModel
             return new(CallVerdict.Unknown, boxing);
         }
 
-        callee = Normalize(callee);
+        callee = OwnershipModel.Normalize(callee);
         if (callee.MethodKind == MethodKind.DelegateInvoke)
         {
             return new(CallVerdict.Unknown, "it invokes a delegate, whose target isn't known");
@@ -371,7 +340,7 @@ internal sealed class AllocationModel
     /// </summary>
     public IMethodSymbol? FactoryConstructor(IMethodSymbol method)
     {
-        method = Normalize(method);
+        method = OwnershipModel.Normalize(method);
         if (!_factoryConstructors.TryGetValue(method, out var constructor))
         {
             constructor = FindFactoryConstructor(method, depth: 0);
@@ -397,7 +366,7 @@ internal sealed class AllocationModel
                 continue;
             }
 
-            target = Normalize(target);
+            target = OwnershipModel.Normalize(target);
             if (Accessor(target) == AccessorTarget.Constructor && AccessedConstructor(target) is { } accessed)
             {
                 return accessed;
@@ -605,12 +574,6 @@ internal sealed class AllocationModel
         }
 
         return false;
-    }
-
-    public static IMethodSymbol Normalize(IMethodSymbol method)
-    {
-        method = (method.ReducedFrom ?? method).OriginalDefinition;
-        return method.PartialImplementationPart ?? method;
     }
 
     public static string MetadataName(INamedTypeSymbol type)

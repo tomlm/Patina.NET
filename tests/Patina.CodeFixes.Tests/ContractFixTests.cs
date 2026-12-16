@@ -238,7 +238,7 @@ public class ContractFixTests
         EquivalenceKeys.ReturnToRentalPool);
 
     [Fact]
-    public Task Release_Of_A_Forgotten_Value_Is_Removed() => VerifyFix<ForgottenReleaseFixer>.RunAsync(
+    public Task Release_Of_A_Forgotten_Value_Is_Removed() => VerifyFix<RemoveReleaseFixer>.RunAsync(
         """
         using System.IO;
         using Patina;
@@ -271,7 +271,7 @@ public class ContractFixTests
         EquivalenceKeys.RemoveForgottenRelease);
 
     [Fact]
-    public Task Release_Of_A_Maybe_Forgotten_Value_Is_Kept() => VerifyFix<ForgottenReleaseFixer>.NotOfferedAsync(
+    public Task Release_Of_A_Maybe_Forgotten_Value_Is_Kept() => VerifyFix<RemoveReleaseFixer>.NotOfferedAsync(
         """
         using System.IO;
         using Patina;

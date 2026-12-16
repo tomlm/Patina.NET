@@ -49,7 +49,7 @@ internal static class InferenceRules
             }
 
             // Region facts matter to callers only for arena objects (a delegate parameter's would be noise here).
-            if (!IsArenaObject(parameter.Type)
+            if (!model.IsArenaObject(parameter.Type)
                 || OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.Borrowed)
                 || OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.StoredIn))
             {
@@ -126,8 +126,4 @@ internal static class InferenceRules
 
         return false;
     }
-
-    private static bool IsArenaObject(ITypeSymbol type)
-        => (type is IPointerTypeSymbol pointer ? pointer.PointedAtType : type) is INamedTypeSymbol named
-           && OwnershipModel.HasPatinaAttribute(named.OriginalDefinition.GetAttributes(), PatinaNames.ArenaObject);
 }

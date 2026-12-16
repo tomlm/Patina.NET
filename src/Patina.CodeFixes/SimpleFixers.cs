@@ -15,16 +15,20 @@ using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace Patina.CodeFixes;
 
-/// <summary>PAT004: remove the second release when it is a statement of its own.</summary>
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(DoubleReleaseFixer)), Shared]
-public sealed class DoubleReleaseFixer : PatinaFixer
+/// <summary>
+/// Remove a release that is a statement of its own: PAT004's second release, or PAT017's release of a value forgotten
+/// on every path, which is never released.
+/// </summary>
+[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(RemoveReleaseFixer)), Shared]
+public sealed class RemoveReleaseFixer : PatinaFixer
 {
-    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT004_DoubleRelease.Id);
+    public override ImmutableArray<string> FixableDiagnosticIds { get; } =
+        ImmutableArray.Create(Descriptors.PAT004_DoubleRelease.Id, Descriptors.PAT017_ForgottenReleased.Id);
 
     internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
         // The whole statement must be the release: x.Dispose(); x?.Dispose(); pool.Return(x); await x.DisposeAsync();
-        // Only when the value was released on every path; otherwise the "second" release is the one some paths need.
+        // Only when the value was released (or forgotten) on every path; otherwise the release is one other paths need.
         var statement = node.FirstAncestorOrSelf<ExpressionStatementSyntax>();
         if (!diagnostic.Properties.ContainsKey(Descriptors.DefiniteProperty)
             || statement?.Parent is not BlockSyntax block || !IsReleaseStatement(statement, node)
@@ -33,9 +37,10 @@ public sealed class DoubleReleaseFixer : PatinaFixer
             return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
         }
 
+        var forgotten = diagnostic.Id == Descriptors.PAT017_ForgottenReleased.Id;
         var fix = new PatinaFix(
-            $"Remove the second release of '{node}'",
-            EquivalenceKeys.RemoveRelease,
+            forgotten ? $"Remove the release of forgotten '{node}'" : $"Remove the second release of '{node}'",
+            forgotten ? EquivalenceKeys.RemoveForgottenRelease : EquivalenceKeys.RemoveRelease,
             c => FixHelpers.ReplaceAsync(document, block, removed, c));
         return Task.FromResult(ImmutableArray.Create(fix));
     }
@@ -45,7 +50,7 @@ public sealed class DoubleReleaseFixer : PatinaFixer
     /// <c>x?.Dispose();</c>, <c>pool.Return(x);</c>, <c>await x.DisposeAsync().ConfigureAwait(false);</c>. Not when the
     /// release is an argument of another call, which removing the statement would drop too.
     /// </summary>
-    internal static bool IsReleaseStatement(ExpressionStatementSyntax statement, SyntaxNode released)
+    private static bool IsReleaseStatement(ExpressionStatementSyntax statement, SyntaxNode released)
     {
         var current = Up(released);
 
@@ -350,31 +355,6 @@ public sealed class WrongPoolFixer : PatinaFixer
             $"Return '{node}' to '{rented}'",
             EquivalenceKeys.ReturnToRentalPool,
             c => FixHelpers.ReplaceAsync(document, access.Expression, pool.WithTriviaFrom(access.Expression), c));
-        return Task.FromResult(ImmutableArray.Create(fix));
-    }
-}
-
-/// <summary>PAT017: a value forgotten on every path is never released, so remove the release.</summary>
-[ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ForgottenReleaseFixer)), Shared]
-public sealed class ForgottenReleaseFixer : PatinaFixer
-{
-    public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT017_ForgottenReleased.Id);
-
-    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
-    {
-        // Only when it was forgotten on every path: otherwise the release is what the other paths need.
-        var statement = node.FirstAncestorOrSelf<ExpressionStatementSyntax>();
-        if (!diagnostic.Properties.ContainsKey(Descriptors.DefiniteProperty)
-            || statement?.Parent is not BlockSyntax block || !DoubleReleaseFixer.IsReleaseStatement(statement, node)
-            || FixHelpers.RemoveStatement(block, statement) is not { } removed)
-        {
-            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
-        }
-
-        var fix = new PatinaFix(
-            $"Remove the release of forgotten '{node}'",
-            EquivalenceKeys.RemoveForgottenRelease,
-            c => FixHelpers.ReplaceAsync(document, block, removed, c));
         return Task.FromResult(ImmutableArray.Create(fix));
     }
 }

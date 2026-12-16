@@ -33,6 +33,71 @@ internal sealed class OwnershipModel
     /// <summary>The lock every inference engine of this compilation solves under.</summary>
     internal object InferenceGate { get; } = new();
 
+    private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semanticModels = new();
+    private readonly ConcurrentDictionary<ITypeSymbol, bool> _arenaTypes = new(SymbolEqualityComparer.Default);
+
+    /// <summary>
+    /// A semantic model for a tree of this compilation, shared by the inference engines, which read the bodies of
+    /// methods no analyzer callback hands over.
+    /// </summary>
+    internal SemanticModel SemanticModelFor(SyntaxTree tree)
+        => _semanticModels.GetOrAdd(tree, t =>
+#pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
+            Compilation.GetSemanticModel(t));
+#pragma warning restore RS1030
+
+    /// <summary>An <c>[ArenaObject]</c> class or struct, or a pointer to one: a value that lives in an arena's region.</summary>
+    public bool IsArenaObject(ITypeSymbol? type)
+    {
+        if (type is IPointerTypeSymbol pointer)
+        {
+            type = pointer.PointedAtType;
+        }
+
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        named = named.OriginalDefinition;
+        if (_arenaTypes.TryGetValue(named, out var result))
+        {
+            return result;
+        }
+
+        result = HasPatinaAttribute(named.GetAttributes(), PatinaNames.ArenaObject);
+        _arenaTypes.TryAdd(named, result);
+        return result;
+    }
+
+    /// <summary>A method as declared: an extension method's reduced form, or a constructed generic one, as its definition.</summary>
+    public static IMethodSymbol Definition(IMethodSymbol method) => (method.ReducedFrom ?? method).OriginalDefinition;
+
+    /// <summary>A method's <see cref="Definition"/>, and for a partial method its implementation part, whose body is the one to read.</summary>
+    public static IMethodSymbol Normalize(IMethodSymbol method)
+    {
+        method = Definition(method);
+        return method.PartialImplementationPart ?? method;
+    }
+
+    /// <summary>The type's own instance <c>[Owns]</c> fields and properties, as original definitions, in declaration order.</summary>
+    public static ImmutableArray<ISymbol> OwnsMembers(INamedTypeSymbol type)
+    {
+        var members = ImmutableArray.CreateBuilder<ISymbol>();
+        foreach (var member in type.GetMembers())
+        {
+            switch (member)
+            {
+                case IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field when IsOwnsMember(field):
+                case IPropertySymbol { IsStatic: false, IsIndexer: false } property when IsOwnsMember(property):
+                    members.Add(member.OriginalDefinition);
+                    break;
+            }
+        }
+
+        return members.ToImmutable();
+    }
+
     private AllocationModel? _allocations;
 
     /// <summary>What Patina knows about GC allocations, for <c>[NoGC]</c> (created on first use).</summary>
@@ -275,7 +340,7 @@ internal sealed class OwnershipModel
     /// <summary>Resolves how <paramref name="method"/> treats ownership of its return value, receiver, and arguments.</summary>
     public MethodOwnership GetMethodOwnership(IMethodSymbol method, DisposableTracking tracking = DisposableTracking.OptIn)
     {
-        var definition = (method.ReducedFrom ?? method).OriginalDefinition;
+        var definition = Definition(method);
         var cache = _methodCaches[(int)tracking];
         if (cache.TryGetValue(definition, out var ownership))
         {
@@ -371,25 +436,42 @@ internal sealed class OwnershipModel
     public static ImmutableArray<AttributeData> ContractAttributes(IMethodSymbol method, string name)
         => name == PatinaNames.ReturnsReceiver ? method.GetReturnTypeAttributes() : method.GetAttributes();
 
-    /// <summary>The interface methods <paramref name="method"/> implements, explicitly or implicitly.</summary>
-    private static IEnumerable<IMethodSymbol> ImplementedInterfaceMethods(IMethodSymbol method)
+    /// <summary>
+    /// The interface methods <paramref name="method"/> implements, explicitly or implicitly: for a property or event
+    /// accessor, the interface's matching accessors.
+    /// </summary>
+    public static IEnumerable<IMethodSymbol> ImplementedInterfaceMethods(IMethodSymbol method)
     {
-        foreach (var explicitImplementation in method.ExplicitInterfaceImplementations)
+        if (!method.ExplicitInterfaceImplementations.IsEmpty)
         {
-            yield return explicitImplementation;
+            foreach (var explicitImplementation in method.ExplicitInterfaceImplementations)
+            {
+                yield return explicitImplementation;
+            }
+
+            yield break;
         }
 
-        if (method.ContainingType is not { } type || method.MethodKind != MethodKind.Ordinary || method.DeclaredAccessibility != Accessibility.Public)
+        if (method.ContainingType is not { } type || method.DeclaredAccessibility != Accessibility.Public
+            || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove))
         {
             yield break;
         }
 
+        var name = method.AssociatedSymbol?.Name ?? method.Name;
         foreach (var @interface in type.AllInterfaces)
         {
-            foreach (var member in @interface.GetMembers(method.Name))
+            foreach (var member in @interface.GetMembers(name))
             {
-                if (member is IMethodSymbol candidate
-                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method))
+                var candidate = member switch
+                {
+                    IMethodSymbol m => m,
+                    IPropertySymbol property => method.MethodKind == MethodKind.PropertySet ? property.SetMethod : property.GetMethod,
+                    IEventSymbol @event => method.MethodKind == MethodKind.EventRemove ? @event.RemoveMethod : @event.AddMethod,
+                    _ => null,
+                };
+
+                if (candidate is not null && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method))
                 {
                     yield return candidate;
                 }

@@ -39,17 +39,13 @@ internal static class DisposeRules
         }
 
         var reported = false;
-        foreach (var member in type.GetMembers())
+        foreach (var member in OwnershipModel.OwnsMembers(type))
         {
-            if (member is IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } or IPropertySymbol { IsStatic: false, IsIndexer: false }
-                && OwnershipModel.IsOwnsMember(member))
-            {
-                var location = member.Locations[0];
-                var name = member.Name;
-                context.RegisterSymbolEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.PAT047_OwnsOnArenaOnlyType, location, name, type.Name, what)));
-                reported = true;
-            }
+            var location = member.Locations[0];
+            var name = member.Name;
+            context.RegisterSymbolEndAction(end => end.ReportDiagnostic(Diagnostic.Create(
+                Descriptors.PAT047_OwnsOnArenaOnlyType, location, name, type.Name, what)));
+            reported = true;
         }
 
         return reported;
@@ -86,19 +82,8 @@ internal sealed class DisposeTracker
 
     public static DisposeTracker? Create(OwnershipModel model, INamedTypeSymbol type)
     {
-        var members = ImmutableArray.CreateBuilder<ISymbol>();
-        foreach (var member in type.GetMembers())
-        {
-            switch (member)
-            {
-                case IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field when OwnershipModel.IsOwnsMember(field):
-                case IPropertySymbol { IsStatic: false, IsIndexer: false } property when OwnershipModel.IsOwnsMember(property):
-                    members.Add(member.OriginalDefinition);
-                    break;
-            }
-        }
-
-        return members.Count == 0 ? null : new DisposeTracker(model, type, members.ToImmutable());
+        var members = OwnershipModel.OwnsMembers(type);
+        return members.IsEmpty ? null : new DisposeTracker(model, type, members);
     }
 
     /// <summary>Whether the dataflow should track the members through this method.</summary>
@@ -128,7 +113,7 @@ internal sealed class DisposeTracker
             }
         }
 
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+        foreach (var operation in body.DescendantsAndSelf())
         {
             if (operation is not IInvocationOperation invocation)
             {

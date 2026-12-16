@@ -20,7 +20,7 @@ internal static class ElementReleases
     /// </summary>
     public static IEnumerable<(SyntaxNode Site, ISymbol Member)> Find(IOperation root, OwnershipModel model, DisposableTracking tracking)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
+        foreach (var operation in root.DescendantsAndSelf())
         {
             switch (operation)
             {
@@ -66,7 +66,7 @@ internal static class ElementReleases
     /// <summary>The <c>[Owns]</c> collection a local was filled from: <c>open = [.. _items.Values]</c>, <c>var open = _items.ToArray()</c>.</summary>
     private static ISymbol? SnapshotOf(ILocalSymbol local, IOperation root)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
+        foreach (var operation in root.DescendantsAndSelf())
         {
             var value = operation switch
             {
@@ -82,7 +82,7 @@ internal static class ElementReleases
                 continue;
             }
 
-            foreach (var part in OperationHelpers.DescendantsAndSelf(value))
+            foreach (var part in value.DescendantsAndSelf())
             {
                 if (part is IFieldReferenceOperation or IPropertyReferenceOperation
                     && Storage.GetOwnedCollection(part, out var here) is not null && here && FunctionContext.GetThisMember(part) is { } member)
@@ -123,7 +123,7 @@ internal static class ElementReleases
     /// <summary>Whether <paramref name="body"/> releases one of <paramref name="elements"/> (or its <c>.Value</c>).</summary>
     private static bool Releases(IOperation body, HashSet<ISymbol> elements, OwnershipModel model, DisposableTracking tracking)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+        foreach (var operation in body.DescendantsAndSelf())
         {
             switch (operation)
             {
