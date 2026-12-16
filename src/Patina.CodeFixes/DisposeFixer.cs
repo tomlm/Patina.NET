@@ -322,6 +322,14 @@ public sealed class GenerationFixer : PatinaFixer
             return null;
         }
 
+        // PAT013 is reported once per async field, so in a Fix All an earlier fix may already have declared it.
+        var asyncDisposable = semanticModel.Compilation.GetTypeByMetadataName("System.IAsyncDisposable");
+        if (type.GetMembers("DisposeAsync").OfType<IMethodSymbol>().Any(m => !m.IsStatic && m.Parameters.Length == 0 && !m.IsImplicitlyDeclared)
+            || asyncDisposable is not null && type.AllInterfaces.Contains(asyncDisposable, SymbolEqualityComparer.Default))
+        {
+            return null;
+        }
+
         // The partial Dispose declaration (no body), in this document.
         var dispose = type.DeclaringSyntaxReferences
             .Select(r => r.GetSyntax(cancellationToken))
