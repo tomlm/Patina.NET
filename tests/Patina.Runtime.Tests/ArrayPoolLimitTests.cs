@@ -65,11 +65,27 @@ public class ArrayPoolLimitTests
         var peak = 0;
         var refused = 0;
         var go = new Barrier(8);
+        var held = new Barrier(8);
         var threads = new Task[8];
         for (var t = 0; t < threads.Length; t++)
         {
             threads[t] = Task.Factory.StartNew(() =>
             {
+                // First every thread tries once while all of them hold what they got: exactly the limit succeed. This
+                // doesn't depend on the threads happening to overlap in the loop below, which a busy machine may not do.
+                go.SignalAndWait();
+                var first = pool.TryNew(32, out var one);
+                if (!first)
+                {
+                    Interlocked.Increment(ref refused);
+                }
+
+                held.SignalAndWait();
+                if (first)
+                {
+                    one.Dispose();
+                }
+
                 go.SignalAndWait();
                 for (var i = 0; i < 20_000; i++)
                 {
@@ -93,7 +109,7 @@ public class ArrayPoolLimitTests
 
         await Task.WhenAll(threads);
         Assert.InRange(peak, 1, Limit);
-        Assert.True(refused > 0, "eight threads against a limit of three never hit it");
+        Assert.True(refused >= threads.Length - Limit, "eight threads holding at once must see the limit refuse five of them");
         Assert.Equal(0, Limits.Rented(pool));
     }
 
