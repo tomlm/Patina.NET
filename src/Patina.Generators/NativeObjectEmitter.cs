@@ -301,7 +301,7 @@ internal static class NativeObjectEmitter
                     Line("    }");
                     Line();
                     Line($"    /// <summary>A new <see cref=\"{model.Name}\"/> from <paramref name=\"{pool}\"/>, as <c>New</c> does, or false when the pool is at its limit.</summary>");
-                    Line($"    {constructor.Accessibility} static bool TryNew(this in {poolType} {pool}{Comma(constructor.PoolParameters)}, [global::Patina.OwnsWhen(true)] out {handle} created)");
+                    Line($"    {constructor.Accessibility} static bool TryNew(this in {poolType} {pool}{Comma(constructor.PoolParameters)}, [global::Patina.Owned] out {handle} created)");
                     Line("    {");
                     Line("        unsafe");
                     Line("        {");

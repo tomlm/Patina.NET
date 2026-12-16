@@ -66,5 +66,5 @@ removed during 3.0.0 development. Their IDs aren't reused.
 | [PAT052](PAT052.md): Call from [NoGC] code to a member not known to be allocation-free | Warning | A virtual or interface member without `[NoGC]`, a delegate, or a library member without `[NoGC]` or a manifest entry | Add to the project manifest |
 | [PAT053](PAT053.md): [NoGC] on code that always allocates | Error | `[NoGC]` on an async method or an iterator |  |
 | [PAT054](PAT054.md): Override or implementation of a [NoGC] member allocates | Error | An override or implementation of a `[NoGC]` member allocates |  |
-| [PAT055](PAT055.md): [Owned] on a parameter that isn't out | Error | `[Owned]` on a parameter that isn't `out`, which hands nothing back |  |
+| [PAT055](PAT055.md): Ownership attribute on a parameter it can't apply to | Error | `[Owned]` on a parameter that isn't `out`, or `[OwnsWhen]` on an `out` parameter |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

@@ -387,12 +387,12 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "Calls to a [NoGC] virtual or interface member are trusted not to allocate, whichever override runs, so every override and implementation must be allocation-free too. It is checked as if it were [NoGC] itself.");
 
-    public static readonly DiagnosticDescriptor PAT055_OwnedOnNonOutParameter = Create(
+    public static readonly DiagnosticDescriptor PAT055_MisplacedParameterOwnership = Create(
         "PAT055",
-        "[Owned] on a parameter that isn't out",
-        "[Owned] on parameter '{0}' of '{1}' has no effect: only an out parameter hands its value to the caller",
+        "Ownership attribute on a parameter it can't apply to",
+        "[{0}] on parameter '{1}' of '{2}' has no effect: {3}",
         DiagnosticSeverity.Error,
-        "On an out parameter, [Owned] says the caller owns what the method writes to it, as [return: Owned] says of a result. A parameter that isn't out hands nothing back: for one the method takes ownership of, write [Owns].");
+        "[Owned] on a parameter says the caller owns what the method writes to it, so it applies only to an out parameter: a parameter the method takes ownership of is [Owns]. [OwnsWhen] says when the method takes ownership of an argument, so it doesn't apply to an out parameter, which takes nothing in: a value the caller receives is [Owned] out.");
 
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",

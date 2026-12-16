@@ -19,7 +19,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Owned]` | class, struct, interface | Values of this type are tracked |
 | `[Owned]` + `: IDisposable` | partial class or struct | No `Dispose` of your own: Patina generates one from the `[Owns]` fields ([Generated Dispose](GeneratedDispose.md)) |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
-| `[Owned] out` | out parameter | The caller receives ownership of what the method writes to it; for a method returning `bool`, only when it returns true. On a parameter that isn't `out`, PAT055 |
+| `[Owned] out` | out parameter | The caller receives ownership of what the method writes to it; for a method returning `bool`, only when it returns true (`pool.TryNew(n, out var array)`). On a parameter that isn't `out`, PAT055 |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` | field, auto-property | The containing type owns the value (for a collection of disposables, every element) and must release it in `Dispose` |
@@ -27,7 +27,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Borrowed]` | parameter, field | Explicit borrow; documents intent |
 | `[Releases]` | method | Calling it releases the receiver (`Close()`, `Shutdown()`) |
 | `[Releases(nameof(param))]` | method | Calling it releases the named argument (a custom pool's `Return`) |
-| `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns) |
+| `[OwnsWhen(bool)]` | parameter | The callee takes ownership only when the method returns that value (try-patterns). Not on an `out` parameter, which takes nothing in: write `[Owned] out` (PAT055) |
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`pool.New(n)`); a default argument (the shared pool) isn't judged |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |

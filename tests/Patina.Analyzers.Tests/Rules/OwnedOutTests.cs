@@ -94,7 +94,19 @@ public class OwnedOutTests
     public Task Owned_On_A_Parameter_That_Is_Not_Out_Is_PAT055() => VerifyAnalyzerAsync(Code.Members("""
         public static void Take([{|#0:Owned|}] Stream s) => s.Dispose();
         """),
-        new DiagnosticResult("PAT055", DiagnosticSeverity.Error).WithLocation(0).WithArguments("s", "Take"));
+        new DiagnosticResult("PAT055", DiagnosticSeverity.Error).WithLocation(0).WithArguments(
+            "Owned", "s", "Take", "only an out parameter hands its value to the caller; for a value the method takes, write [Owns]"));
+
+    [Fact]
+    public Task OwnsWhen_On_An_Out_Parameter_Is_PAT055() => VerifyAnalyzerAsync(Code.Members("""
+        public static bool TryOpen(string p, [{|#0:OwnsWhen(true)|}] out Stream? s)
+        {
+            s = null;
+            return false;
+        }
+        """),
+        new DiagnosticResult("PAT055", DiagnosticSeverity.Error).WithLocation(0).WithArguments(
+            "OwnsWhen", "s", "TryOpen", "it says when the method takes an argument, and an out parameter takes nothing; for a value the caller receives, write [Owned] out"));
 
     [Fact]
     public Task A_Manifest_Says_It_With_ArgN_Owned() => VerifyAnalyzerAsync("""
