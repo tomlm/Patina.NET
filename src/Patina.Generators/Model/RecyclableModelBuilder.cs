@@ -115,9 +115,10 @@ internal static class RecyclableModelBuilder
 
         var location = type.Locations.FirstOrDefault() ?? Location.None;
         var asked = HasRecyclableAttribute(type) ? "[Recyclable]" : "[ArenaObject]";   // what the messages name
-        if (InvalidReason(type, compilation) is { } reason)
+        if (InvalidReason(type, compilation, out var notPartial) is { } reason)
         {
-            problems?.Add(new GenerationProblem(GenerationProblemKind.RecyclableInvalidType, location, asked, type.Name, reason));
+            var problem = new GenerationProblem(GenerationProblemKind.RecyclableInvalidType, location, asked, type.Name, reason);
+            problems?.Add(notPartial ? problem.WithReason(GenerationProblem.NotPartial) : problem);
             return null;
         }
 
@@ -251,8 +252,10 @@ internal static class RecyclableModelBuilder
     }
 
     /// <summary>Why the generator can't take <paramref name="type"/> (PAT036), or null when it can.</summary>
-    private static string? InvalidReason(INamedTypeSymbol type, Compilation compilation)
+    /// <param name="notPartial">Set when the reason is that the type, or a type it is nested in, isn't partial: a code fix can add it.</param>
+    private static string? InvalidReason(INamedTypeSymbol type, Compilation compilation, out bool notPartial)
     {
+        notPartial = false;
         if (type.TypeKind == TypeKind.Struct)
         {
             return type.IsRefLikeType
@@ -279,6 +282,7 @@ internal static class RecyclableModelBuilder
         {
             if (!DisposeModelBuilder.IsPartial(current))
             {
+                notPartial = true;
                 return SymbolEqualityComparer.Default.Equals(current, type)
                     ? "is not partial; declare it 'partial' so the generator can add the factories"
                     : $"is nested in '{current.Name}', which is not partial; declare it 'partial'";

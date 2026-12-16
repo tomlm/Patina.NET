@@ -80,10 +80,11 @@ internal static class NativeObjectModelBuilder
         }
 
         var location = type.Locations.Length > 0 ? type.Locations[0] : Location.None;
-        var reason = InvalidReason(type, compilation);
+        var reason = InvalidReason(type, compilation, out var notPartial);
         if (reason is not null)
         {
-            problems?.Add(new GenerationProblem(GenerationProblemKind.NativeObjectInvalidType, location, type.Name, reason));
+            var problem = new GenerationProblem(GenerationProblemKind.NativeObjectInvalidType, location, type.Name, reason);
+            problems?.Add(notPartial ? problem.WithReason(GenerationProblem.NotPartial) : problem);
             return null;
         }
 
@@ -234,8 +235,10 @@ internal static class NativeObjectModelBuilder
             Version: typeof(NativeObjectModelBuilder).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
     }
 
-    private static string? InvalidReason(INamedTypeSymbol type, Compilation compilation)
+    /// <param name="notPartial">Set when the reason is that the struct isn't partial: a code fix can add it.</param>
+    private static string? InvalidReason(INamedTypeSymbol type, Compilation compilation, out bool notPartial)
     {
+        notPartial = false;
         if (type.TypeKind != TypeKind.Struct)
         {
             return "it isn't a struct; a native object is a struct in native memory, used through its handle";
@@ -243,6 +246,7 @@ internal static class NativeObjectModelBuilder
 
         if (!DisposeModelBuilder.IsPartial(type))
         {
+            notPartial = true;
             return "it isn't partial; the generator adds the 'Self' property and the INativeObject marker to it";
         }
 

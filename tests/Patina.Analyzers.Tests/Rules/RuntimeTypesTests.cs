@@ -191,6 +191,16 @@ public class RuntimeTypesTests
             var {|PAT001:array|} = pool.New(8);
             array.Span.Fill(1);
         }
+
+        static void TryNewLeaks(ArrayPool<int> pool)
+        {
+            if (pool.TryNew(8, out var {|PAT001:more|}))
+            {
+                more.Span.Fill(1);
+            }
+        }
+
+        static void TryNewDropped(ArrayPool<int> pool) => pool.TryNew(8, {|PAT008:out _|});
         """));
 
     [Fact]

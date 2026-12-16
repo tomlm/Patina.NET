@@ -103,7 +103,7 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     }
 
     /// <summary>What <see cref="ArrayPoolExtensions.TryNew{T}"/> and <see cref="ArrayPoolExtensions.TryNewZeroed{T}"/> call: <see cref="Rent"/>, or false at a limited pool's limit.</summary>
-    internal static bool TryRent(ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn, bool clear)
+    internal static bool TryRent(ArrayPool<T> pool, int length, [Owned] out RentedArray<T> array, bool clearOnReturn, bool clear)
     {
         ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(length);

@@ -56,7 +56,7 @@ public static class ArrayPoolExtensions
     /// <param name="array">The rented array, which the caller owns when this returns true.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static bool TryNew<[NoCopy] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
+    public static bool TryNew<[NoCopy] T>(this ArrayPool<T> pool, int length, [Owned] out RentedArray<T> array, bool clearOnReturn = false)
         => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn, clear: false);
 
     /// <summary>
@@ -68,7 +68,7 @@ public static class ArrayPoolExtensions
     /// <param name="array">The rented array, which the caller owns when this returns true.</param>
     /// <param name="clearOnReturn">Clear the elements on <see cref="RentedArray{T}.Dispose"/> (for secrets).</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="length"/> is negative.</exception>
-    public static bool TryNewZeroed<[NoCopy] T>(this ArrayPool<T> pool, int length, [OwnsWhen(true)] out RentedArray<T> array, bool clearOnReturn = false)
+    public static bool TryNewZeroed<[NoCopy] T>(this ArrayPool<T> pool, int length, [Owned] out RentedArray<T> array, bool clearOnReturn = false)
         => RentedArray<T>.TryRent(pool, length, out array, clearOnReturn, clear: true);
 
     /// <summary>
@@ -106,7 +106,7 @@ public static class ArrayPoolExtensions
     }
 
     /// <summary>A raw rental, or false at a limited pool's limit: what <see cref="TryNew{T}"/> wraps.</summary>
-    internal static bool TryRentArray<[NoCopy] T>(this ArrayPool<T> pool, int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
+    internal static bool TryRentArray<[NoCopy] T>(this ArrayPool<T> pool, int minimumLength, [Owned][NotNullWhen(true)] out T[]? array)
     {
         if (pool is LimitedArrayPool<T> limited)
         {
@@ -148,7 +148,7 @@ internal sealed class LimitedArrayPool<[NoCopy] T> : ArrayPool<T>
         return array;
     }
 
-    public bool TryRent(int minimumLength, [OwnsWhen(true)][NotNullWhen(true)] out T[]? array)
+    public bool TryRent(int minimumLength, [Owned][NotNullWhen(true)] out T[]? array)
     {
         // Claim a place first, so the limit holds however many threads rent at once.
         var rented = Interlocked.Increment(ref _rented);
