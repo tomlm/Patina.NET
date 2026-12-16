@@ -27,11 +27,12 @@ internal sealed record NativeMemberModel(
     string Parameters,
     string Arguments,
     bool ReturnsVoid,
-    int FixedSize = 0);
+    int FixedSize = 0,
+    string Attributes = "");
 
 /// <summary>A constructor the factories run: its parameters as the factory declares them, and the arguments it passes on.</summary>
 internal sealed record NativeConstructorModel(string Accessibility, string ArenaName, string Parameters, string Arguments, string AccessorParameters,
-    string PoolName = "pool", string PoolParameters = "");
+    string PoolName = "pool", string PoolParameters = "", bool IsImplicit = false);
 
 /// <summary>Everything the generator writes for one <c>[NativeObject]</c> struct.</summary>
 internal sealed record NativeObjectModel(
@@ -152,12 +153,14 @@ internal static class NativeObjectModelBuilder
                     break;
 
                 case IMethodSymbol { MethodKind: MethodKind.Ordinary, IsGenericMethod: false, ReturnsByRef: false, ReturnsByRefReadonly: false } method:
-                    // The forwarder carries the method's ownership attributes, so callers through the handle see them.
+                    // The forwarder carries the method's ownership attributes ([Consuming], [NoGC], [return: Owned], and its
+                    // parameters'), so callers through the handle, in this assembly or another, see them.
                     members.Add(new NativeMemberModel("method", Accessibility(method), RecyclableModelBuilder.Escape(method.Name),
                         method.ReturnsVoid ? "void" : TypeName(method.ReturnType, compilation), false, false, false,
                         string.Join(", ", method.Parameters.Select(p => PatinaAttributes(p.GetAttributes(), "") + ParameterDeclaration(p, compilation))),
                         string.Join(", ", method.Parameters.Select(Argument)),
-                        method.ReturnsVoid));
+                        method.ReturnsVoid,
+                        Attributes: (PatinaAttributes(method.GetAttributes(), "") + PatinaAttributes(method.GetReturnTypeAttributes(), "return: ")).TrimEnd()));
                     break;
             }
         }
@@ -169,11 +172,14 @@ internal static class NativeObjectModelBuilder
 
         var handle = HandleName(type);
         var constructors = new List<NativeConstructorModel>();
+        // A parameterless constructor gets Construct and the pool's New, but no arena.New<T>() extension: that is the
+        // arena's own method. The implicit one gets factories only when there is no other constructor, so a struct
+        // written with only fields still has a handle.
+        var others = type.InstanceConstructors.Any(c => c.Parameters.Length > 0 && !c.IsImplicitlyDeclared);
         foreach (var constructor in type.InstanceConstructors)
         {
-            // The implicit parameterless constructor has no factory: arena.New<T>() is the arena's own method.
-            if (constructor.Parameters.Length == 0
-                || constructor.DeclaredAccessibility is not (Microsoft.CodeAnalysis.Accessibility.Public or Microsoft.CodeAnalysis.Accessibility.Internal))
+            if (constructor.DeclaredAccessibility is not (Microsoft.CodeAnalysis.Accessibility.Public or Microsoft.CodeAnalysis.Accessibility.Internal)
+                || (constructor.IsImplicitlyDeclared && others))
             {
                 continue;
             }
@@ -206,7 +212,8 @@ internal static class NativeObjectModelBuilder
                 string.Join(", ", constructor.Parameters.Select(Argument)),
                 string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type, compilation) + " " + RecyclableModelBuilder.Escape(p.Name))),
                 poolName,
-                string.Join(", ", constructor.Parameters.Select(p => ConstructorParameterAttributes(p) + ParameterDeclaration(p, compilation)))));
+                string.Join(", ", constructor.Parameters.Select(p => ConstructorParameterAttributes(p) + ParameterDeclaration(p, compilation))),
+                constructor.IsImplicitlyDeclared));
         }
 
         var ns = type.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() : null;

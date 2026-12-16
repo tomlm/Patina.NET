@@ -167,6 +167,16 @@ public static unsafe class NativeObjectPool
     public static void Return(void* value)
     {
         var header = Header(value);
+        if (header->Magic != SlotHeader.Allocated)
+        {
+            if (SlotHeader.IsPoisoned(header->Magic))
+            {
+                return;   // an arena object whose arena was reset (debug guards poisoned it): it goes nowhere anyway
+            }
+
+            ThrowNotAllocated("native object");   // its "header" is someone else's memory: following Home would corrupt it
+        }
+
         if (header->Home != null)
         {
             ReturnToHome(header);
@@ -184,6 +194,7 @@ public static unsafe class NativeObjectPool
         where TArena : struct, IArena
     {
         ref var slot = ref arena.New<PoolSlot<T>>();
+        slot.Header.Magic = SlotHeader.Allocated;
         slot.Generation = arena.Generation;
         return (T*)((byte*)Unsafe.AsPointer(ref slot) + HeaderBytes);
     }
@@ -196,6 +207,18 @@ public static unsafe class NativeObjectPool
         where T : unmanaged
     {
         var header = Header(value);
+        if (header->Magic != SlotHeader.Allocated)
+        {
+            if (!SlotHeader.IsPoisoned(header->Magic))
+            {
+                ThrowNotAllocated(typeName);
+            }
+
+            // Poisoned by a reset with debug guards on: an arena object, and its generation says it is stale.
+            ((PoolSlot<T>*)header)->Generation.ThrowIfStale(typeName);
+            return;
+        }
+
         if (header->Home != null)
         {
             if (header->Out == 0)
@@ -217,6 +240,13 @@ public static unsafe class NativeObjectPool
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static SlotHeader* Header(void* value) => (SlotHeader*)((byte*)value - HeaderBytes);
+
+    /// <summary>A handle made from a pointer the generated factories didn't hand out: there is no header to read.</summary>
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowNotAllocated(string typeName)
+        => throw new InvalidOperationException(
+            $"This {typeName} handle points at memory that didn't come from a pool or a native arena. Make handles with the generated factories (New, Construct), not from a pointer.");
 
     private static void ReturnToHome(SlotHeader* header)
     {
@@ -260,6 +290,19 @@ internal unsafe struct SlotHeader
     /// <summary>1 while the object is out of its pool.</summary>
     [FieldOffset(8)]
     public int Out;
+
+    /// <summary><see cref="Allocated"/> in every header Patina wrote; anything else is not a header.</summary>
+    [FieldOffset(12)]
+    public uint Magic;
+
+    /// <summary>The marker every pool slot and arena-allocated poolable object carries ("PAT1").</summary>
+    public const uint Allocated = 0x31544150;
+
+    /// <summary>
+    /// Whether a marker was overwritten by debug guards' poison: the memory came from an arena that was reset or disposed
+    /// since, so it is stale rather than foreign.
+    /// </summary>
+    public static bool IsPoisoned(uint magic) => magic == 0x01010101u * DebugGuards.PoisonByte;
 }
 
 /// <summary>A poolable object with its header, and (in an arena) the generation it was allocated in.</summary>
@@ -312,6 +355,7 @@ internal unsafe struct NativeObjectPoolState
             var slot = state->Slots + ((nint)(capacity - 1 - i) * slotBytes);
             ((SlotHeader*)slot)->Home = state;
             ((SlotHeader*)slot)->Out = 0;
+            ((SlotHeader*)slot)->Magic = SlotHeader.Allocated;
             state->FreeStack[i] = slot;
         }
 
@@ -422,6 +466,7 @@ internal static unsafe class SharedSlots<T>
                 slot = (byte*)NativeMemory.AlignedAlloc((nuint)PoolSlot<T>.Bytes, 16);
                 Interlocked.Increment(ref s_live);
                 ((SlotHeader*)slot)->Home = State;
+                ((SlotHeader*)slot)->Magic = SlotHeader.Allocated;
             }
         }
 
