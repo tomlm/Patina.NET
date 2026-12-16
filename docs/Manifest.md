@@ -12,7 +12,7 @@ Each line is a documentation comment ID followed by facts:
 
 ```text
 # returns=owned | borrowed | rental
-# argN=owns | borrows | releases | releases-rental | owns-unless:<param> | owns-if:<param> | owns-when:true|false
+# argN=owns | borrows | releases | releases-rental | owned | owns-unless:<param> | owns-if:<param> | owns-when:true|false
 # this=releases
 # tracked=true | false
 # wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
@@ -34,6 +34,9 @@ T:MyLib.FastMath nogc=true
 A `wrapper=true` type built over a value it does not get to own (a `using` local, a borrowed parameter, a field,
 or `leaveOpen: true`) is a borrow: `new StreamReader(s).ReadToEnd()` over a `using` stream is clean. The built-in
 manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dropping one loses buffered data.
+
+`argN=owned` on an `out` parameter is `[Owned] out`: the caller owns what the method writes to it (for a method
+returning `bool`, only when it returns true): `M:MyLib.Native.TryOpen(System.String,System.IntPtr@) arg1=owned`.
 
 `returns=rental` and `releases-rental` read the same as `returns=owned` and `releases`: a rental is owned, and
 returning it to its pool releases it. They stay for readability on pool methods; which pool a rental goes back to is

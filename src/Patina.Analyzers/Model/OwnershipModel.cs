@@ -697,6 +697,11 @@ internal sealed class OwnershipModel
                 return new ParameterOwnership(ParameterOwnershipKind.Owns);
             }
 
+            if (parameter.RefKind == RefKind.Out && HasPatinaAttribute(attributes, PatinaNames.Owned))
+            {
+                return new ParameterOwnership(ParameterOwnershipKind.OwnedOut);
+            }
+
             if (HasPatinaAttribute(attributes, PatinaNames.Borrowed))
             {
                 return ParameterOwnership.Borrows;

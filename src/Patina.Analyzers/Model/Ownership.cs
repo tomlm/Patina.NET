@@ -35,6 +35,12 @@ internal enum ParameterOwnershipKind : byte
 
     /// <summary>Ownership passes only when the method returns <see cref="ParameterOwnership.WhenReturns"/> (<c>[OwnsWhen(bool)]</c>).</summary>
     OwnsWhen,
+
+    /// <summary>
+    /// An <c>out</c> parameter whose value the caller receives ownership of (<c>[Owned] out</c>, manifest <c>argN=owned</c>);
+    /// for a method returning <see langword="bool"/>, only when it returns true.
+    /// </summary>
+    OwnedOut,
 }
 
 /// <summary>Ownership behavior of one parameter.</summary>

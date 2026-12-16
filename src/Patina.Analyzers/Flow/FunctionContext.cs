@@ -514,7 +514,8 @@ internal sealed class FunctionContext
             }
         }
 
-        // Out values taken out of an [Owns] collection (_byId.TryRemove(id, out var x)).
+        // Out values the caller owns: taken out of an [Owns] collection (_byId.TryRemove(id, out var x)), or from an
+        // [Owned] out parameter (TryOpen(p, out var s)).
         foreach (var local in _removedLocals)
         {
             if (IsOwnVariable(local))
@@ -769,7 +770,7 @@ internal sealed class FunctionContext
                     assignments.Add(assignment);
                     break;
 
-                case IInvocationOperation call when Storage.IsOwnedOutRemoval(call):
+                case IInvocationOperation call when Storage.HasOwnedOut(call, Model, Tracking):
                     foreach (var argument in call.Arguments)
                     {
                         var value = OperationHelpers.Unwrap(argument.Value);
@@ -778,7 +779,7 @@ internal sealed class FunctionContext
                             value = declaration.Expression;
                         }
 
-                        if (argument.Parameter?.RefKind == RefKind.Out && value is ILocalReferenceOperation local)
+                        if (Storage.IsOwnedOut(argument, Model, Tracking) && value is ILocalReferenceOperation local)
                         {
                             _removedLocals.Add(local.Local);
                         }

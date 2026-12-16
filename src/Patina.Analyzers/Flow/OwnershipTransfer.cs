@@ -208,19 +208,22 @@ internal sealed class OwnershipTransfer
             return;
         }
 
-        // _byId.TryRemove(id, out var x): on the false side nothing was taken out, and x holds null.
-        if (!value && Storage.IsOwnedOutRemoval(invocation))
+        // _byId.TryRemove(id, out var x), TryOpen(p, out var s) on an [Owned] out: on the false side nothing came out.
+        if (!value && Storage.HasOwnedOut(invocation, context.Model, context.Tracking))
         {
             foreach (var argument in invocation.Arguments)
             {
                 var outValue = argument.Value is IDeclarationExpressionOperation declaration ? declaration.Expression : argument.Value;
-                if (argument.Parameter?.RefKind == RefKind.Out && context.Resolve(outValue) is var removed && removed >= 0)
+                if (Storage.IsOwnedOut(argument, context.Model, context.Tracking) && context.Resolve(outValue) is var removed && removed >= 0)
                 {
                     state[removed] = OwnState.Unassigned;
                 }
             }
 
-            return;
+            if (Storage.IsOwnedOutRemoval(invocation))
+            {
+                return;
+            }
         }
 
         // _byId.TryAdd(id, db) on an [Owns] collection: stored only when it returned true.
@@ -1457,6 +1460,11 @@ internal sealed class OwnershipTransfer
     // Classification of consumers
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>An <c>[Owned] out</c> parameter (or <c>argN=owned</c>) of the method being analyzed.</summary>
+    private bool IsOwnedOutParameter(IOperation target)
+        => OperationHelpers.Unwrap(target) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.Out, ContainingSymbol: IMethodSymbol method } parameter }
+           && _context.Model.GetMethodOwnership(method, _context.Tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.OwnedOut;
+
     private static Action RootAction(RootRole role)
         => role switch
         {
@@ -1479,6 +1487,12 @@ internal sealed class OwnershipTransfer
                 switch (Storage.Classify(assignment.Target, _context.Model, out var description, out var owner))
                 {
                     case StoreKind.Variable:
+                        // 's = t;' to this method's [Owned] out parameter hands the value to the caller, as a return does.
+                        if (IsOwnedOutParameter(assignment.Target))
+                        {
+                            return Action.Give;
+                        }
+
                         // 'var b = a;' aliases the owner: a give without Own.Give (PAT010).
                         return _context.ResolveAssignmentTarget(assignment.Target) >= 0 ? Action.ImplicitGive : Action.Escape;
                     case StoreKind.OwnsMember:
@@ -1583,7 +1597,8 @@ internal sealed class OwnershipTransfer
         {
             case RefKind.Out:
                 // _byId.TryRemove(id, out x) on an [Owns] collection hands x over (null when it returns false).
-                return argument.Parent is IInvocationOperation removal && Storage.IsOwnedOutRemoval(removal) ? Action.OutOwned : Action.OutWrite;
+                // So does an [Owned] out parameter (TryOpen(p, out s)).
+                return Storage.IsOwnedOut(argument, _context.Model, _context.Tracking) ? Action.OutOwned : Action.OutWrite;
             case RefKind.Ref:
                 return Action.Escape;
         }
