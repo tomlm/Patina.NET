@@ -107,9 +107,9 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PAT010_ImplicitCopy = Create(
         "PAT010",
         "Implicit copy of owned value",
-        "'{0}' gives ownership away implicitly; write Own.Give({0}) to make it explicit",
+        "'{0}' {1}",
         DiagnosticSeverity.Warning,
-        "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, gives the value away. Own.Give makes that visible at the call site.");
+        "Assigning an owned local to another variable, or passing it to a parameter that takes ownership, gives the value away; Own.Give makes that visible at the call site. Copying an owned struct out of an element (a ref-returning indexer or method, a span or array element) into a variable makes a second owner of one value; take a reference to it, or move it out with Own.Take.");
 
     public static readonly DiagnosticDescriptor PAT011_WrongPool = Create(
         "PAT011",

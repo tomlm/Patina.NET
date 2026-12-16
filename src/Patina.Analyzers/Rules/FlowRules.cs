@@ -108,7 +108,7 @@ internal static class FlowRules
                     // PAT010: a real give that was not written as Own.Give.
                     if (flowEvent.Kind == FlowEventKind.ImplicitGive && live)
                     {
-                        Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name);
+                        Add(Descriptors.PAT010_ImplicitCopy, flowEvent.Location, name, $"gives ownership away implicitly; write Own.Give({name}) to make it explicit");
                     }
 
                     break;
