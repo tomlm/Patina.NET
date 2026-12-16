@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\Patina.CodeFixes\Patina.CodeFixes.csproj" />
     <ProjectReference Include="..\..\src\Patina.Generators\Patina.Generators.csproj" />
     <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime.Native\Patina.Runtime.Native.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -74,4 +74,5 @@ internal static class EquivalenceKeys
     public const string AddToManifest = "Patina.AddToManifest";
     public const string MarkBorrowed = "Patina.MarkBorrowed";
     public const string UseRecyclableFactory = "Patina.UseRecyclableFactory";
+    public const string NoGCFalse = "Patina.NoGCFalse";
 }

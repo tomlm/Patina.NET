@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -141,9 +142,24 @@ internal static class ReceiverContractRules
         var reason = DescribeBorrow(receiver, through, context.ContainingSymbol);
         if (reason is not null)
         {
+            // What a fix can do: start the chain from Own.Give(local), or take the parameter with [Owns].
+            ImmutableDictionary<string, string?>? properties = null;
+            Location[]? additional = null;
+            if (through is not null && receiver is ILocalReferenceOperation)
+            {
+                properties = ImmutableDictionary<string, string?>.Empty.Add(Descriptors.BorrowKindProperty, Descriptors.BorrowKindChain);
+                additional = new[] { receiver.Syntax.GetLocation() };
+            }
+            else if (through is null && receiver is IParameterReferenceOperation { Parameter.RefKind: RefKind.None })
+            {
+                properties = ImmutableDictionary<string, string?>.Empty.Add(Descriptors.BorrowKindProperty, Descriptors.BorrowKindParameter);
+            }
+
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.PAT028_ConsumedReceiverIsBorrowed,
                 invocation.Instance.Syntax.GetLocation(),
+                additional,
+                properties,
                 invocation.TargetMethod.Name,
                 reason));
         }
