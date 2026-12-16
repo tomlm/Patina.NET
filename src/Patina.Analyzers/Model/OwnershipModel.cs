@@ -15,7 +15,9 @@ namespace Patina.Analyzers.Model;
 /// </summary>
 internal sealed class OwnershipModel
 {
-    private static readonly string[] s_ownedFactoryPrefixes = { "Create", "Open", "Rent", "Build", "Clone" };
+    // Factories by name, for a tracked return type: Create/Open/Rent/Build/Clone, and Execute (DbCommand.ExecuteReader) and
+    // Begin (DbConnection.BeginTransaction, EF's BeginTransaction), whose results are new each call.
+    private static readonly string[] s_ownedFactoryPrefixes = { "Create", "Open", "Rent", "Build", "Clone", "Execute", "Begin" };
 
     // One cache per DisposableTracking level.
     private readonly ConcurrentDictionary<ITypeSymbol, bool>[] _trackedCaches =

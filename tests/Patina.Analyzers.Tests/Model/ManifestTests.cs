@@ -17,6 +17,7 @@ public class ManifestTests
     private static readonly string[] OptionalPackages =
     {
         "System.Threading.Lock", "System.IO.Pipelines.", "System.IO.Hashing.", "Microsoft.Extensions.ObjectPool.", "CommunityToolkit.", "Patina.Runtime.Native.",
+        "Microsoft.Extensions.DependencyInjection.", "Microsoft.Extensions.Logging.", "Microsoft.EntityFrameworkCore.",
     };
 
     [Fact]
