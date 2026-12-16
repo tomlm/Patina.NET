@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using Patina.Analyzers.Flow;
 using Patina.Analyzers.Model;
@@ -428,6 +429,8 @@ internal sealed class RegionRules
                 return LocalOf(instance);
             case IPropertyReferenceOperation { Property.IsIndexer: true } indexer when indexer.Instance is { } indexed:
                 return LocalOf(indexed);
+            case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver }:
+                return InitializedLocal(target);
             default:
                 return null;
         }
@@ -437,8 +440,44 @@ internal sealed class RegionRules
             {
                 ILocalReferenceOperation local => local.Local,
                 IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } receiver => InitializedLocal(receiver),
                 _ => null,
             };
+    }
+
+    /// <summary>
+    /// The local an initializer fills, for its implicit receiver: <c>list</c> in <c>var list = new List&lt;Node&gt; { n }</c>,
+    /// <c>p</c> in <c>p = new Pair { A = n }</c>. Storing there is storing into the local's object, as the statements
+    /// <c>list.Add(n)</c> and <c>p.A = n</c> would. Null in a nested member initializer, or when the object goes elsewhere.
+    /// </summary>
+    private static ISymbol? InitializedLocal(IOperation receiver)
+    {
+        for (var current = receiver.Parent; current is not null; current = current.Parent)
+        {
+            if (current is not IObjectOrCollectionInitializerOperation initializer)
+            {
+                continue;
+            }
+
+            if (initializer.Parent is not IObjectCreationOperation creation)
+            {
+                return null;
+            }
+
+            return OperationHelpers.GetConsumer(creation, out var created) switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => declarator.Symbol,
+                ISimpleAssignmentOperation assignment when assignment.Value == created => OperationHelpers.Unwrap(assignment.Target) switch
+                {
+                    ILocalReferenceOperation local => local.Local,
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => parameter.Parameter,
+                    _ => null,
+                },
+                _ => null,
+            };
+        }
+
+        return null;
     }
 
     /// <summary>The regions of the value <paramref name="operation"/> computes, or null when it is not in any.</summary>
@@ -679,7 +718,13 @@ internal sealed class RegionRules
         var declarator = allocator.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
         for (var node = declarator?.Parent; node is not null; node = node.Parent)
         {
-            if (node is BlockSyntax or UsingStatementSyntax or SwitchSectionSyntax or ForStatementSyntax or CommonForEachStatementSyntax or GlobalStatementSyntax)
+            // Top-level statements share one scope, as a method's block does: each sits in a GlobalStatementSyntax of its own.
+            if (node is GlobalStatementSyntax { Parent: { } unit })
+            {
+                return unit;
+            }
+
+            if (node is BlockSyntax or UsingStatementSyntax or SwitchSectionSyntax or ForStatementSyntax or CommonForEachStatementSyntax)
             {
                 return node;
             }
@@ -1188,65 +1233,33 @@ internal sealed class RegionRules
 
     /// <summary>
     /// An arena object allocated from an arena (a local of its region, or of an arena parameter's) used after a call that resets
-    /// or releases that arena, in the method's own order: a reference after the call while the value it holds was
-    /// assigned before it, or a reference earlier in a loop that runs the call, holding a value from before the loop.
+    /// or releases that arena: a read the reset can reach, on some path, while the variable still holds a value from before
+    /// it. Followed on each function's control-flow graph, so a use in a sibling branch or another switch section is not
+    /// after the reset, and any write in between (an assignment, <c>out</c>, a deconstruction, a pattern variable) gives the
+    /// variable a value of its own again. A loop that runs the reset carries a value from before it into the next turn.
     /// </summary>
     private void CheckResets()
     {
-        var resets = new List<(ISymbol Arena, IInvocationOperation Call)>();
+        var arenas = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
         {
-            if (operation is IInvocationOperation { Instance: { } instance } call
-                && ArenaVariable(instance) is { } arena)
+            if (operation is IInvocationOperation { Instance: { } instance } call && ArenaVariable(instance) is { } arena && IsReset(call))
             {
-                var ownership = _model.GetMethodOwnership(call.TargetMethod);
-                if (ownership.InvalidatesBorrows || ownership.ReleasesReceiver)
-                {
-                    resets.Add((arena, call));
-                }
+                arenas.Add(arena);
             }
         }
 
-        if (resets.Count == 0)
+        if (arenas.Count == 0 || CreateGraph(_root) is not { } root)
         {
             return;
         }
 
-        var references = new Dictionary<ISymbol, List<IOperation>>(SymbolEqualityComparer.Default);
-        var assignments = new Dictionary<ISymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
-        {
-            switch (operation)
-            {
-                case IVariableDeclaratorOperation { Initializer: not null } declarator:
-                    Add(assignments, declarator.Symbol, declarator.Syntax);
-                    break;
-                case IAssignmentOperation { Target: ILocalReferenceOperation local } assignment:
-                    Add(assignments, local.Local, assignment.Syntax);
-                    break;
-                case IAssignmentOperation { Target: IParameterReferenceOperation parameter } assignment:
-                    Add(assignments, parameter.Parameter, assignment.Syntax);
-                    break;
-                case IForEachLoopOperation loop:
-                    foreach (var local in loop.Locals)
-                    {
-                        Add(assignments, local, loop.Syntax);
-                    }
-
-                    break;
-                case ILocalReferenceOperation local when !IsAssignmentTarget(operation):
-                    Add(references, local.Local, operation);
-                    break;
-                case IParameterReferenceOperation parameter when !IsAssignmentTarget(operation):
-                    Add(references, parameter.Parameter, operation);
-                    break;
-            }
-        }
+        var graphs = new List<(ControlFlowGraph Graph, ISymbol Function)>();
+        AddGraphs(root, _method, graphs);
 
         foreach (var pair in _variables)
         {
             var variable = pair.Key;
-            var atoms = pair.Value;
             var type = variable switch
             {
                 ILocalSymbol local => local.Type,
@@ -1256,46 +1269,78 @@ internal sealed class RegionRules
 
             // An arena object (or a native one's pointer) held in the variable itself. A collection that held one is a
             // store PAT032 judges; reading its count after a reset reads no arena memory.
-            if (!_facts.IsArenaObject(type) || !references.TryGetValue(variable, out var uses))
+            if (!_facts.IsArenaObject(type))
             {
                 continue;
             }
 
             var reported = false;
-            foreach (var atom in atoms)
+            foreach (var atom in pair.Value)
             {
-                foreach (var (arena, call) in resets)
+                if (reported || atom.Symbol is null || !arenas.Contains(atom.Symbol) || SymbolEqualityComparer.Default.Equals(variable, atom.Symbol))
                 {
-                    if (reported || !SymbolEqualityComparer.Default.Equals(atom.Symbol, arena) || SymbolEqualityComparer.Default.Equals(variable, arena))
+                    continue;
+                }
+
+                foreach (var (graph, function) in graphs)
+                {
+                    var (use, call) = new StaleUses(this, graph, function, variable, atom.Symbol).FirstStaleRead();
+                    if (use is null || call is null)
                     {
                         continue;
                     }
 
-                    var assigned = assignments.TryGetValue(variable, out var list) ? list : new List<SyntaxNode>();
-                    foreach (var use in uses)
-                    {
-                        if (FunctionSyntax(use) != FunctionSyntax(call) || !UsedAfter(call.Syntax, use.Syntax, assigned, variable is IParameterSymbol))
-                        {
-                            continue;
-                        }
+                    var line = call.Syntax.GetLocation().GetMappedLineSpan().StartLinePosition.Line + 1;
+                    _report(Diagnostic.Create(Descriptors.PAT035_ArenaObjectUsedAfterReset, use.Syntax.GetLocation(), $"'{variable.Name}'", atom.Description, call.Syntax.ToString(), line));
+                    reported = true;
+                    break;
+                }
+            }
+        }
+    }
 
-                        var line = call.Syntax.GetLocation().GetMappedLineSpan().StartLinePosition.Line + 1;
-                        _report(Diagnostic.Create(Descriptors.PAT035_ArenaObjectUsedAfterReset, use.Syntax.GetLocation(), $"'{variable.Name}'", atom.Description, call.Syntax.ToString(), line));
-                        reported = true;
-                        break;
+    /// <summary>A written call that resets or releases its receiver: <c>arena.Reset()</c>, <c>arena.Dispose()</c>.</summary>
+    private bool IsReset(IInvocationOperation call)
+    {
+        if (call.IsImplicit)
+        {
+            return false; // a 'using' disposing at the end of its scope, where nothing from the arena is left in it
+        }
+
+        var ownership = _model.GetMethodOwnership(call.TargetMethod);
+        return ownership.InvalidatesBorrows || ownership.ReleasesReceiver;
+    }
+
+    private static ControlFlowGraph? CreateGraph(IOperation root)
+        => root switch
+        {
+            IMethodBodyOperation body => ControlFlowGraph.Create(body),
+            IConstructorBodyOperation body => ControlFlowGraph.Create(body),
+            IBlockOperation { Parent: null } body => ControlFlowGraph.Create(body),
+            _ => null,
+        };
+
+    /// <summary>The graph, and those of the lambdas and local functions in it, each with the function it is the body of.</summary>
+    private static void AddGraphs(ControlFlowGraph graph, ISymbol function, List<(ControlFlowGraph Graph, ISymbol Function)> graphs)
+    {
+        graphs.Add((graph, function));
+        foreach (var block in graph.Blocks)
+        {
+            foreach (var root in block.BranchValue is { } branch ? block.Operations.Add(branch) : block.Operations)
+            {
+                foreach (var operation in root.DescendantsAndSelf())
+                {
+                    if (operation is IFlowAnonymousFunctionOperation lambda)
+                    {
+                        AddGraphs(graph.GetAnonymousFunctionControlFlowGraph(lambda), lambda.Symbol, graphs);
                     }
                 }
             }
         }
 
-        static void Add<T>(Dictionary<ISymbol, List<T>> map, ISymbol key, T value)
+        foreach (var local in graph.LocalFunctions)
         {
-            if (!map.TryGetValue(key, out var list))
-            {
-                map[key] = list = new List<T>();
-            }
-
-            list.Add(value);
+            AddGraphs(graph.GetLocalFunctionControlFlowGraph(local), local, graphs);
         }
     }
 
@@ -1308,69 +1353,325 @@ internal sealed class RegionRules
             _ => null,
         };
 
-    private static bool IsAssignmentTarget(IOperation reference)
-        => reference.Parent is IAssignmentOperation assignment && assignment.Target == reference
-           || reference.Parent is IDeclarationExpressionOperation;
-
     /// <summary>
-    /// Whether the value a variable holds at <paramref name="use"/> may be one from before <paramref name="reset"/>: the
-    /// use comes after the reset (and is reachable from it) with no assignment in between, or a loop runs both and the
-    /// variable isn't assigned in the loop. A parameter holds its value from the start.
+    /// One variable against one arena's resets, on one function's graph: a forward pass where a reset makes the value the
+    /// variable holds stale and a write makes it its own again. Exceptions reach a catch with any state of its try; a
+    /// branch through a finally runs it and then goes on to where the branch was going.
     /// </summary>
-    private bool UsedAfter(SyntaxNode reset, SyntaxNode use, List<SyntaxNode> assignments, bool isParameter)
+    private sealed class StaleUses
     {
-        if (reset.Span.End <= use.SpanStart)
+        private const int Unassigned = 1;
+        private const int Fresh = 2;
+        private const int Stale = 4;
+
+        private readonly RegionRules _rules;
+        private readonly ControlFlowGraph _graph;
+        private readonly ISymbol _function;
+        private readonly ISymbol _variable;
+        private readonly ISymbol _arena;
+        private readonly State?[] _in;
+        private readonly Dictionary<ControlFlowRegion, HashSet<int>> _afterFinally = new();
+        private readonly Dictionary<int, List<int>> _handlers = new();
+
+        private State _state;
+        private (IOperation? Use, IInvocationOperation? Call) _found;
+        private bool _reporting;
+
+        public StaleUses(RegionRules rules, ControlFlowGraph graph, ISymbol function, ISymbol variable, ISymbol arena)
         {
-            var assignedBefore = isParameter || assignments.Any(a => a.Span.End <= reset.SpanStart);
-            var assignedBetween = assignments.Any(a => a.SpanStart >= reset.Span.End && a.Span.End <= use.SpanStart);
-            return assignedBefore && !assignedBetween && Reaches(reset, use);
+            _rules = rules;
+            _graph = graph;
+            _function = function;
+            _variable = variable;
+            _arena = arena;
+            _in = new State?[graph.Blocks.Length];
+            IndexEdges();
         }
 
-        for (var node = use.Parent; node is not null; node = node.Parent)
+        /// <summary>The first read (in source order) that may see a value from before a reset, and that reset.</summary>
+        public (IOperation? Use, IInvocationOperation? Call) FirstStaleRead()
         {
-            if (node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or BaseMethodDeclarationSyntax)
+            // A parameter, or a variable of the function this one is inside, holds a value from before it starts.
+            var declaredHere = _variable is ILocalSymbol && SymbolEqualityComparer.Default.Equals(_variable.ContainingSymbol, _function);
+            var worklist = new Queue<int>();
+            Join(0, new State(declaredHere ? Unassigned : Fresh, null), worklist);
+            while (worklist.Count > 0)
             {
-                break;
+                var ordinal = worklist.Dequeue();
+                var output = Run(ordinal, _in[ordinal]!.Value);
+                foreach (var successor in Successors(ordinal))
+                {
+                    Join(successor, output, worklist);
+                }
+
+                if (_handlers.TryGetValue(ordinal, out var handlers))
+                {
+                    foreach (var handler in handlers)
+                    {
+                        Join(handler, _in[ordinal]!.Value, worklist);
+                        Join(handler, output, worklist);
+                    }
+                }
             }
 
-            if (node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax
-                && node.Span.Contains(reset.Span))
+            _reporting = true;
+            for (var ordinal = 0; ordinal < _in.Length; ordinal++)
             {
-                var loop = node;
-                return !assignments.Any(a => loop.Span.Contains(a.Span));
+                if (_in[ordinal] is { } input)
+                {
+                    Run(ordinal, input);
+                }
+            }
+
+            return _found;
+        }
+
+        private void Join(int ordinal, State state, Queue<int> worklist)
+        {
+            var joined = _in[ordinal] is { } existing ? existing.Join(state) : state;
+            if (_in[ordinal] is { } before && before.Equals(joined))
+            {
+                return;
+            }
+
+            _in[ordinal] = joined;
+            worklist.Enqueue(ordinal);
+        }
+
+        private State Run(int ordinal, State input)
+        {
+            _state = input;
+            var block = _graph.Blocks[ordinal];
+            foreach (var operation in block.Operations)
+            {
+                Walk(operation);
+            }
+
+            if (block.BranchValue is { } branch)
+            {
+                Walk(branch);
+            }
+
+            return _state;
+        }
+
+        /// <summary>The operation's reads and writes of the variable, and its resets of the arena, in evaluation order.</summary>
+        private void Walk(IOperation operation)
+        {
+            switch (operation)
+            {
+                case IFlowAnonymousFunctionOperation:
+                    return; // its own graph
+
+                case ISimpleAssignmentOperation assignment:
+                    Walk(assignment.Value);
+                    if (IsVariable(assignment.Target))
+                    {
+                        Write();
+                    }
+                    else
+                    {
+                        Walk(assignment.Target);
+                    }
+
+                    return;
+
+                case IDeconstructionAssignmentOperation deconstruction:
+                    Walk(deconstruction.Value);
+                    foreach (var target in deconstruction.Target.DescendantsAndSelf())
+                    {
+                        if (IsVariable(target))
+                        {
+                            Write();
+                        }
+                    }
+
+                    return;
+
+                case IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } argument
+                    when IsVariable(argument.Value is IDeclarationExpressionOperation declared ? declared.Expression : argument.Value):
+                    Write();
+                    return;
+
+                case IDeclarationPatternOperation { DeclaredSymbol: { } declared } when SymbolEqualityComparer.Default.Equals(declared, _variable):
+                case IRecursivePatternOperation { DeclaredSymbol: { } recursive } when SymbolEqualityComparer.Default.Equals(recursive, _variable):
+                    WalkChildren(operation);
+                    Write();
+                    return;
+
+                case IInvocationOperation { Instance: { } instance } call:
+                    WalkChildren(call);
+                    if (_rules.IsReset(call) && SymbolEqualityComparer.Default.Equals(ArenaVariable(instance), _arena)
+                        && (_state.Flags & Fresh) != 0)
+                    {
+                        _state = new State((_state.Flags & ~Fresh) | Stale, State.Earlier(_state.Reset, call));
+                    }
+
+                    return;
+
+                case ILocalReferenceOperation or IParameterReferenceOperation when IsVariable(operation):
+                    if (_reporting && (_state.Flags & Stale) != 0
+                        && (_found.Use is null || operation.Syntax.SpanStart < _found.Use.Syntax.SpanStart))
+                    {
+                        _found = (operation, _state.Reset);
+                    }
+
+                    return;
+            }
+
+            WalkChildren(operation);
+        }
+
+        private void WalkChildren(IOperation operation)
+        {
+            foreach (var child in operation.ChildOperations)
+            {
+                Walk(child);
             }
         }
 
-        return false;
-    }
+        private void Write() => _state = new State(Fresh, null);
 
-    /// <summary>
-    /// Whether control can get from <paramref name="reset"/> to <paramref name="use"/>: not when, in some block around the
-    /// reset that doesn't hold the use, the statements from the reset's on never finish and leave only by returning.
-    /// </summary>
-    private bool Reaches(SyntaxNode reset, SyntaxNode use)
-    {
-        var model = _root.SemanticModel;
-        for (var statement = reset.FirstAncestorOrSelf<StatementSyntax>(); statement is not null; statement = statement.Parent?.FirstAncestorOrSelf<StatementSyntax>())
+        private bool IsVariable(IOperation operation)
+            => OperationHelpers.Unwrap(operation) switch
+            {
+                ILocalReferenceOperation local => SymbolEqualityComparer.Default.Equals(local.Local, _variable),
+                IParameterReferenceOperation parameter => SymbolEqualityComparer.Default.Equals(parameter.Parameter, _variable),
+                _ => false,
+            };
+
+        private IEnumerable<int> Successors(int ordinal)
         {
-            if (statement.Span.Contains(use.Span))
+            var block = _graph.Blocks[ordinal];
+            if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.StructuredExceptionHandling })
             {
-                break;
+                // The end of a finally: on to wherever the branches that ran it were going.
+                if (Enclosing(block, ControlFlowRegionKind.Finally) is { } region && _afterFinally.TryGetValue(region, out var targets))
+                {
+                    foreach (var target in targets)
+                    {
+                        yield return target;
+                    }
+                }
+
+                yield break;
             }
 
-            if (statement.Parent is not BlockSyntax block || block.Span.Contains(use.Span) || model is null)
+            foreach (var branch in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
             {
-                continue;
-            }
+                if (branch is null || branch.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow
+                    or ControlFlowBranchSemantics.Error or ControlFlowBranchSemantics.ProgramTermination)
+                {
+                    continue;
+                }
 
-            var flow = model.AnalyzeControlFlow(statement, block.Statements[block.Statements.Count - 1]);
-            if (flow is { Succeeded: true, EndPointIsReachable: false } && flow.ExitPoints.All(e => e is ReturnStatementSyntax or YieldStatementSyntax))
-            {
-                return false;
+                if (!branch.FinallyRegions.IsEmpty)
+                {
+                    yield return branch.FinallyRegions[0].FirstBlockOrdinal;
+                }
+                else if (branch.Destination is { } destination)
+                {
+                    yield return destination.Ordinal;
+                }
             }
         }
 
-        return true;
+        /// <summary>Where each finally goes when it ends, and which catches a block's exceptions may reach.</summary>
+        private void IndexEdges()
+        {
+            foreach (var block in _graph.Blocks)
+            {
+                foreach (var branch in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
+                {
+                    if (branch is null || branch.FinallyRegions.IsEmpty)
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < branch.FinallyRegions.Length; i++)
+                    {
+                        var next = i + 1 < branch.FinallyRegions.Length ? branch.FinallyRegions[i + 1].FirstBlockOrdinal : branch.Destination?.Ordinal;
+                        if (next is { } target)
+                        {
+                            if (!_afterFinally.TryGetValue(branch.FinallyRegions[i], out var targets))
+                            {
+                                _afterFinally[branch.FinallyRegions[i]] = targets = new HashSet<int>();
+                            }
+
+                            targets.Add(target);
+                        }
+                    }
+                }
+            }
+
+            IndexHandlers(_graph.Root);
+        }
+
+        private void IndexHandlers(ControlFlowRegion region)
+        {
+            if (region.Kind == ControlFlowRegionKind.TryAndCatch && region.NestedRegions.Length > 1)
+            {
+                var guarded = region.NestedRegions[0];
+                for (var ordinal = guarded.FirstBlockOrdinal; ordinal <= guarded.LastBlockOrdinal; ordinal++)
+                {
+                    if (!_handlers.TryGetValue(ordinal, out var handlers))
+                    {
+                        _handlers[ordinal] = handlers = new List<int>();
+                    }
+
+                    for (var i = 1; i < region.NestedRegions.Length; i++)
+                    {
+                        handlers.Add(region.NestedRegions[i].FirstBlockOrdinal);
+                    }
+                }
+            }
+
+            foreach (var nested in region.NestedRegions)
+            {
+                IndexHandlers(nested);
+            }
+        }
+
+        private static ControlFlowRegion? Enclosing(BasicBlock block, ControlFlowRegionKind kind)
+        {
+            for (var region = block.EnclosingRegion; region is not null; region = region.EnclosingRegion)
+            {
+                if (region.Kind == kind)
+                {
+                    return region;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// What the variable may hold at a point (Unassigned, Fresh, Stale, as flags that join by OR), and the earliest
+        /// reset that made it stale.
+        /// </summary>
+        private readonly struct State : IEquatable<State>
+        {
+            public State(int flags, IInvocationOperation? reset)
+            {
+                Flags = flags;
+                Reset = reset;
+            }
+
+            public int Flags { get; }
+
+            public IInvocationOperation? Reset { get; }
+
+            public State Join(State other) => new(Flags | other.Flags, Earlier(Reset, other.Reset));
+
+            public static IInvocationOperation? Earlier(IInvocationOperation? a, IInvocationOperation? b)
+                => a is null ? b : b is null ? a : a.Syntax.SpanStart <= b.Syntax.SpanStart ? a : b;
+
+            public bool Equals(State other) => Flags == other.Flags && ReferenceEquals(Reset, other.Reset);
+
+            public override bool Equals(object? obj) => obj is State other && Equals(other);
+
+            public override int GetHashCode() => Flags;
+        }
     }
 
     // -------------------------------------------------------------------------------------------------------------
