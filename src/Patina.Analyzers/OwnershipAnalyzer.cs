@@ -141,6 +141,11 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             Scoped(operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.LocalFunction);
         context.RegisterOperationAction(Scoped(ReceiverContractRules.AnalyzeReturn), OperationKind.Return);
+        context.RegisterOperationAction(
+            Scoped(operationContext => ElementCopyRules.Analyze(operationContext, model)),
+            OperationKind.ArrayElementReference,
+            OperationKind.PropertyReference,
+            OperationKind.Invocation);
         context.RegisterSymbolAction(Scoped(OwnedParameterRules.AnalyzeMethod), SymbolKind.Method);
         context.RegisterOperationAction(Scoped(OwnedParameterRules.AnalyzeLocalFunction), OperationKind.LocalFunction);
 
