@@ -1017,8 +1017,43 @@ internal sealed class OwnershipModel
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>Whether a parameter is declared <c>[Owns]</c>, so the method starts out owning its value.</summary>
+    /// <summary>
+    /// Whether a parameter is <c>[Owns]</c>: on itself, or on the method it overrides or the interface method it implements,
+    /// unless a nearer declaration says <c>[Borrowed]</c> or <c>[OwnsWhen]</c>.
+    /// </summary>
     public static bool IsOwnsParameter(IParameterSymbol parameter)
-        => HasPatinaAttribute(parameter.GetAttributes(), PatinaNames.Owns);
+    {
+        if (HasPatinaAttribute(parameter.GetAttributes(), PatinaNames.Owns))
+        {
+            return true;
+        }
+
+        if (parameter.ContainingSymbol is not IMethodSymbol method)
+        {
+            return false;
+        }
+
+        foreach (var candidate in SelfAndOverridden(method))
+        {
+            if (parameter.Ordinal >= candidate.Parameters.Length)
+            {
+                return false;
+            }
+
+            var attributes = candidate.Parameters[parameter.Ordinal].GetAttributes();
+            if (HasPatinaAttribute(attributes, PatinaNames.Owns))
+            {
+                return true;
+            }
+
+            if (HasPatinaAttribute(attributes, PatinaNames.Borrowed) || HasPatinaAttribute(attributes, PatinaNames.OwnsWhen))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Whether a field or property is declared <c>[Owns]</c>.</summary>
     public static bool IsOwnsMember(ISymbol member)
@@ -1096,11 +1131,29 @@ internal sealed class OwnershipModel
     // Attribute matching (by name, so users may declare their own copies, as with nullable attributes)
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Where a method's contract can be written, nearest first: the method, the methods it overrides, then the interface
+    /// methods any of them implements. An implementation of <c>void Take([Owns] Stream s)</c> takes ownership too.
+    /// </summary>
     internal static IEnumerable<IMethodSymbol> SelfAndOverridden(IMethodSymbol method)
     {
+        var chain = new List<IMethodSymbol>();
         for (var current = method; current is not null; current = current.OverriddenMethod)
         {
+            chain.Add(current);
             yield return current;
+        }
+
+        HashSet<IMethodSymbol>? seen = null;
+        foreach (var member in chain)
+        {
+            foreach (var implemented in ImplementedInterfaceMethods(member))
+            {
+                if ((seen ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(implemented))
+                {
+                    yield return implemented;
+                }
+            }
         }
     }
 
