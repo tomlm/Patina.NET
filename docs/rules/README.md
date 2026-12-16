@@ -9,6 +9,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 `IDisposable`); Error and Info rules keep their defaults, and `.editorconfig` still overrides any rule. See
 [Strict mode](../../README.md#strict-mode).
 
+PAT020, PAT022 and PAT041 are retired, and their IDs aren't reused.
+
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
 | [PAT001](PAT001.md): Owned value may leak | Warning | An owned value is still Live on some path to exit, or is overwritten while Live | Declare with `using` (when the value is never given away, or only with `Own.Give`) · Release in a `finally` block, turning hand-offs into `Own.Give(x)` · Mark a deliberate leak with `Own.Forget` |
@@ -59,4 +61,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 | [PAT048](PAT048.md): Own.Give clears a readonly field | Info | `Own.Give(_field)` on a `readonly` field, which it resets to `default` |  |
 | [PAT049](PAT049.md): Arena object class used with an ObjectPool | Warning | `ObjectPool<T>` of an `[ArenaObject]` class: pooled objects aren't arena-bound, so the region checks don't fit them; use separate types |  |
 | [PAT050](PAT050.md): Redundant [Recyclable] on an arena object class | Info | `[Recyclable]` beside `[ArenaObject]` on a class, which already implies it | Remove `[Recyclable]` |
+| [PAT051](PAT051.md): Allocation in [NoGC] code | Error | `[NoGC]` code allocates on the GC heap (`new` of a class, arrays, boxing, strings built at run time, capturing lambdas, ...) or calls a member that does |  |
+| [PAT052](PAT052.md): Call from [NoGC] code to a member not known to be allocation-free | Warning | A virtual or interface member without `[NoGC]`, a delegate, or a library member without `[NoGC]` or a manifest entry | Add to the project manifest |
+| [PAT053](PAT053.md): [NoGC] on code that always allocates | Error | `[NoGC]` on an async method or an iterator |  |
+| [PAT054](PAT054.md): Override or implementation of a [NoGC] member allocates | Error | An override or implementation of a `[NoGC]` member allocates |  |
 | [PAT900](PAT900.md): Invalid ownership manifest entry | Warning | A line in a `*.patina.txt` manifest can't be parsed |  |

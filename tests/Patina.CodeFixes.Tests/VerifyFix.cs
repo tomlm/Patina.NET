@@ -28,6 +28,19 @@ internal static class VerifyFix<TFixer>
         await test.RunAsync(CancellationToken.None);
     }
 
+    /// <summary>Like <see cref="RunAsync(string, string, string)"/>, with additional setup (additional files, references).</summary>
+    public static async Task RunAsync(string source, string fixedSource, string equivalenceKey, System.Action<CSharpCodeFixTest<OwnershipAnalyzer, TFixer, DefaultVerifier>> configure)
+    {
+        var test = new Test
+        {
+            TestCode = source,
+            FixedCode = fixedSource,
+            CodeActionEquivalenceKey = equivalenceKey,
+        };
+        configure(test);
+        await test.RunAsync(CancellationToken.None);
+    }
+
     /// <summary>Asserts the fix with <paramref name="equivalenceKey"/> is not offered.</summary>
     public static async Task NotOfferedAsync(string source, string equivalenceKey)
     {

@@ -18,6 +18,7 @@ Each line is a documentation comment ID followed by facts:
 # wrapper=true   (holds nothing of its own beyond what its constructor takes ownership of)
 # nocopy=true  (on a generic type or method: never duplicates a value of its type parameters; see PAT026)
 # borrowed=<param>[,<param>...]  (on a method: these parameters only borrow, as if declared [Borrowed]; see PAT032)
+# nogc=true | false  (on M:, P: or T: lines: allocation-free, so [NoGC] code may call it; see NoGC.md)
 T:MyLib.Handle tracked=true
 T:MyLib.LineReader wrapper=true
 T:MyLib.Collections.Ring`1 nocopy=true
@@ -26,6 +27,8 @@ M:MyLib.Native.Open returns=owned
 M:MyLib.Native.Close(System.IntPtr) arg0=releases
 M:MyLib.Wrapper.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveOpen
 M:MyLib.Connection.Shutdown this=releases
+M:MyLib.Codec.Encode nogc=true
+T:MyLib.FastMath nogc=true
 ```
 
 A `wrapper=true` type built over a value it does not get to own (a `using` local, a borrowed parameter, a field,
@@ -34,8 +37,13 @@ manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dr
 
 `nocopy=true` marks every type parameter of a generic type or method as if it were declared `[NoCopy]`, so
 `[Owned]` (non-copyable) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
-built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, and the channel
-types.
+built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, the channel
+types, `ArrayPool<T>`, `MemoryExtensions.AsSpan`, `MemoryMarshal.GetArrayDataReference` and `Unsafe.Add`.
+
+`nogc=true` says a member makes no GC allocations, so `[NoGC]` code may call it (PAT052). On a `T:` line it covers
+every member of the type and its nested types; `nogc=false` on one member excludes it, and a `P:` line covers both
+accessors. Members known to allocate (`ToString`, `ToArray`, string building, LINQ) stay reported even under a type
+entry. The built-in manifest lists the span-based BCL and the pools; see [NoGC](NoGC.md#manifests).
 
 `borrowed=body,localInit` marks parameters by name, as if each were declared `[Borrowed]`: an arena object (PAT032) may
 be passed to them, and a lambda that captures one may be passed to a delegate parameter among them. Naming parameters

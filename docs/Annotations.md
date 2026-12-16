@@ -30,10 +30,11 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[return: AllocatedFrom]` | instance method | The caller owns the return value, allocated from the receiver (its allocator): release it before the allocator, and don't let it escape past it (PAT025). Implies `[return: Owned]` |
 | `[return: AllocatedFrom(nameof(pool))]` | method | The same, with the allocator passed as the named argument (`pool.New(n)`); a default argument (the shared pool) isn't judged |
 | `[InvalidatesBorrows]` | instance method | Calling it invalidates every view (span, memory, pointer) into the receiver without releasing it, like an arena's `Reset()` |
+| `[NoGC]` | method, constructor, accessor, property, type, assembly | The code makes no GC heap allocations, checked at build time (PAT051-PAT054); `[NoGC(false)]` opts out of an enclosing `[NoGC]`. See [NoGC](NoGC.md) |
 | `[NoCopy]` | generic type parameter | The generic never copies a value of this type, so `[Owned]` types may be its type argument (PAT026) |
 | `[Consuming]` | instance method | The method takes ownership of its receiver (Rust's `self`): the caller's variable is given away, and the method must release `this` or give it away |
 | `[return: This]` | instance method's return value | The method returns its receiver on every path: the result is owned if the receiver was an owned temporary, otherwise a borrow of it |
-| `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). On a class it implies `[Recyclable]` ([Recycled objects](Recyclable.md#arenaobject-or-recyclable)); for a struct, the values are pointers to it |
+| `[ArenaObject]` | class, struct | Instances live in an arena's region: not owned, shared freely inside the region, never outliving it (PAT032). On a class it implies `[Recyclable]` ([Recycled objects](Recyclable.md#arenaobject-or-recyclable)); for a struct, the values are pointers to it ([Native objects](NativeObjects.md)) |
 | `[return: RegionOf]` | method | The result lives in the region of the receiver (an arena's `NewObject<T>()`), or of the named argument: `[return: RegionOf(nameof(arena))]` |
 | `[StoredIn]` | parameter | The method may keep the argument in its receiver (for a constructor, the new object), or with `[StoredIn(nameof(arena))]` in an object from that argument's region; an arena object passed to it must outlive that holder |
 
@@ -210,7 +211,7 @@ An allocator hands out values that live in memory it owns: a pool's slots, an ar
 describe one:
 
 ```csharp
-// Your own allocators, declared the way Patina.Runtime.Native's NativeArrayPool<T> and Arena are:
+// Your own allocators, declared the way Patina.Runtime.Native's NativeArrayPool<T> and Patina.Runtime's Arena are:
 [Owned]
 public struct SlotPool<T> : IDisposable
 {

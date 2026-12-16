@@ -11,6 +11,8 @@
 #               this=releases
 #               nocopy=true: a generic method that never duplicates a value of its type parameters (PAT026)
 #               borrowed=<param>[,<param>...]: these parameters only borrow, as if declared [Borrowed] (PAT032)
+#   nogc=true   on M:, P: or T: lines: allocation-free, so [NoGC] code may call it (PAT052); a T: line covers every
+#               member of the type and its nested types, and nogc=false on a member opts it out
 # An M: entry without a parameter list applies to every overload of that method.
 # Ownership of a Task<T>/ValueTask<T> return applies to the awaited result.
 # The nearest entry on a type's base-type chain wins, so a derived type can opt back out.
@@ -263,3 +265,227 @@ M:System.Runtime.InteropServices.GCHandle.FromIntPtr(System.IntPtr) returns=borr
 T:System.Buffers.MemoryHandle tracked=true
 M:System.Memory`1.Pin returns=owned
 M:System.ReadOnlyMemory`1.Pin returns=owned
+
+# ---------------------------------------------------------------------------
+# Allocation-free members ([NoGC], PAT052)
+# ---------------------------------------------------------------------------
+# [NoGC] code may call these. Members known to allocate (ToString, ToArray, string building, LINQ: see the analyzer's
+# list) stay reported even under a type entry. Seeded from Keen#'s allocation checker (its recognized pools), extended
+# with the span-based BCL.
+
+# Spans, memory, and low-level memory access
+T:System.Span`1 nogc=true
+T:System.ReadOnlySpan`1 nogc=true
+T:System.Memory`1 nogc=true
+T:System.ReadOnlyMemory`1 nogc=true
+T:System.MemoryExtensions nogc=true
+T:System.Runtime.InteropServices.MemoryMarshal nogc=true
+M:System.Runtime.InteropServices.MemoryMarshal.ToEnumerable``1 nogc=false
+M:System.Runtime.InteropServices.CollectionsMarshal.AsSpan``1 nogc=true
+T:System.Runtime.CompilerServices.Unsafe nogc=true
+T:System.Runtime.InteropServices.NativeMemory nogc=true
+T:System.Buffers.ReadOnlySequence`1 nogc=true
+T:System.Buffers.SequenceReader`1 nogc=true
+T:System.Index nogc=true
+T:System.Range nogc=true
+T:System.Nullable`1 nogc=true
+T:System.HashCode nogc=true
+M:System.Array.Empty``1 nogc=true
+P:System.Array.Length nogc=true
+M:System.Array.Clear nogc=true
+M:System.Array.Copy nogc=true
+M:System.Array.Fill``1 nogc=true
+M:System.Array.IndexOf``1 nogc=true
+M:System.Object.ReferenceEquals nogc=true
+M:System.GC.KeepAlive nogc=true
+
+# Reading strings (building one allocates)
+P:System.String.Length nogc=true
+M:System.String.get_Chars(System.Int32) nogc=true
+M:System.String.op_Equality nogc=true
+M:System.String.op_Inequality nogc=true
+M:System.String.op_Implicit nogc=true
+M:System.String.Equals nogc=true
+M:System.String.GetHashCode nogc=true
+M:System.String.IsNullOrEmpty nogc=true
+M:System.String.CompareOrdinal nogc=true
+
+# Primitive values: arithmetic, comparison, parsing and TryFormat (their ToString stays reported)
+T:System.Boolean nogc=true
+T:System.Byte nogc=true
+T:System.SByte nogc=true
+T:System.Int16 nogc=true
+T:System.UInt16 nogc=true
+T:System.Int32 nogc=true
+T:System.UInt32 nogc=true
+T:System.Int64 nogc=true
+T:System.UInt64 nogc=true
+T:System.Int128 nogc=true
+T:System.UInt128 nogc=true
+T:System.IntPtr nogc=true
+T:System.UIntPtr nogc=true
+T:System.Half nogc=true
+T:System.Single nogc=true
+T:System.Double nogc=true
+T:System.Decimal nogc=true
+M:System.Decimal.GetBits nogc=false
+T:System.Char nogc=true
+M:System.Char.ConvertFromUtf32 nogc=false
+T:System.TimeSpan nogc=true
+T:System.DateTime nogc=true
+M:System.DateTime.ToLongDateString nogc=false
+M:System.DateTime.ToLongTimeString nogc=false
+M:System.DateTime.ToShortDateString nogc=false
+M:System.DateTime.ToShortTimeString nogc=false
+M:System.DateTime.GetDateTimeFormats nogc=false
+T:System.DateTimeOffset nogc=true
+T:System.DateOnly nogc=true
+T:System.TimeOnly nogc=true
+T:System.Guid nogc=true
+M:System.Guid.ToByteArray nogc=false
+M:System.ISpanFormattable.TryFormat nogc=true
+M:System.IUtf8SpanFormattable.TryFormat nogc=true
+
+# Formatting and parsing into spans
+T:System.Text.Unicode.Utf8 nogc=true
+T:System.Buffers.Text.Utf8Parser nogc=true
+T:System.Buffers.Text.Utf8Formatter nogc=true
+T:System.Buffers.Text.Base64 nogc=true
+M:System.Convert.TryToBase64Chars nogc=true
+M:System.Convert.TryFromBase64Chars nogc=true
+M:System.Convert.TryFromBase64String nogc=true
+T:System.Runtime.CompilerServices.DefaultInterpolatedStringHandler nogc=true
+M:System.Runtime.CompilerServices.DefaultInterpolatedStringHandler.ToString nogc=false
+M:System.Runtime.CompilerServices.DefaultInterpolatedStringHandler.ToStringAndClear nogc=false
+
+# Text encoding into spans
+P:System.Text.Encoding.UTF8 nogc=true
+P:System.Text.Encoding.ASCII nogc=true
+P:System.Text.Encoding.Unicode nogc=true
+M:System.Text.Encoding.GetBytes(System.ReadOnlySpan{System.Char},System.Span{System.Byte}) nogc=true
+M:System.Text.Encoding.GetChars(System.ReadOnlySpan{System.Byte},System.Span{System.Char}) nogc=true
+M:System.Text.Encoding.GetByteCount(System.ReadOnlySpan{System.Char}) nogc=true
+M:System.Text.Encoding.GetCharCount(System.ReadOnlySpan{System.Byte}) nogc=true
+M:System.Text.Encoding.GetMaxByteCount nogc=true
+M:System.Text.Encoding.GetMaxCharCount nogc=true
+M:System.Text.Encoding.TryGetBytes nogc=true
+M:System.Text.Encoding.TryGetChars nogc=true
+
+# JSON over spans (the writer is a class: create it once, over a pooled IBufferWriter<byte>)
+T:System.Text.Json.Utf8JsonReader nogc=true
+M:System.Text.Json.Utf8JsonReader.GetString nogc=false
+M:System.Text.Json.Utf8JsonReader.GetComment nogc=false
+M:System.Text.Json.Utf8JsonReader.GetBytesFromBase64 nogc=false
+T:System.Text.Json.Utf8JsonWriter nogc=true
+M:System.Buffers.IBufferWriter`1.GetSpan nogc=true
+M:System.Buffers.IBufferWriter`1.GetMemory nogc=true
+M:System.Buffers.IBufferWriter`1.Advance nogc=true
+
+# Hashing into spans
+M:System.Security.Cryptography.SHA1.TryHashData nogc=true
+M:System.Security.Cryptography.SHA256.TryHashData nogc=true
+M:System.Security.Cryptography.SHA384.TryHashData nogc=true
+M:System.Security.Cryptography.SHA512.TryHashData nogc=true
+M:System.Security.Cryptography.MD5.TryHashData nogc=true
+M:System.IO.Hashing.XxHash3.HashToUInt64 nogc=true
+M:System.IO.Hashing.XxHash64.HashToUInt64 nogc=true
+M:System.IO.Hashing.XxHash32.HashToUInt32 nogc=true
+M:System.IO.Hashing.XxHash128.HashToUInt128 nogc=true
+M:System.IO.Hashing.Crc32.HashToUInt32 nogc=true
+M:System.IO.Hashing.Crc64.HashToUInt64 nogc=true
+
+# Math, bits, vectors and hardware intrinsics
+T:System.Math nogc=true
+T:System.MathF nogc=true
+T:System.Numerics.BitOperations nogc=true
+T:System.Buffers.Binary.BinaryPrimitives nogc=true
+T:System.Numerics.Vector nogc=true
+T:System.Numerics.Vector`1 nogc=true
+T:System.Runtime.Intrinsics.Vector64 nogc=true
+T:System.Runtime.Intrinsics.Vector64`1 nogc=true
+T:System.Runtime.Intrinsics.Vector128 nogc=true
+T:System.Runtime.Intrinsics.Vector128`1 nogc=true
+T:System.Runtime.Intrinsics.Vector256 nogc=true
+T:System.Runtime.Intrinsics.Vector256`1 nogc=true
+T:System.Runtime.Intrinsics.Vector512 nogc=true
+T:System.Runtime.Intrinsics.Vector512`1 nogc=true
+T:System.Runtime.Intrinsics.X86.Sse nogc=true
+T:System.Runtime.Intrinsics.X86.Sse2 nogc=true
+T:System.Runtime.Intrinsics.X86.Sse3 nogc=true
+T:System.Runtime.Intrinsics.X86.Ssse3 nogc=true
+T:System.Runtime.Intrinsics.X86.Sse41 nogc=true
+T:System.Runtime.Intrinsics.X86.Sse42 nogc=true
+T:System.Runtime.Intrinsics.X86.Avx nogc=true
+T:System.Runtime.Intrinsics.X86.Avx2 nogc=true
+T:System.Runtime.Intrinsics.X86.Avx512F nogc=true
+T:System.Runtime.Intrinsics.X86.Bmi1 nogc=true
+T:System.Runtime.Intrinsics.X86.Bmi2 nogc=true
+T:System.Runtime.Intrinsics.X86.Lzcnt nogc=true
+T:System.Runtime.Intrinsics.X86.Popcnt nogc=true
+T:System.Runtime.Intrinsics.X86.Fma nogc=true
+T:System.Runtime.Intrinsics.X86.Aes nogc=true
+T:System.Runtime.Intrinsics.X86.Pclmulqdq nogc=true
+T:System.Runtime.Intrinsics.Arm.AdvSimd nogc=true
+T:System.Runtime.Intrinsics.Arm.ArmBase nogc=true
+T:System.Runtime.Intrinsics.Arm.Crc32 nogc=true
+
+# Threading and timing
+T:System.Threading.Interlocked nogc=true
+T:System.Threading.Volatile nogc=true
+T:System.Threading.Monitor nogc=true
+T:System.Threading.Lock nogc=true
+T:System.Threading.SpinWait nogc=true
+M:System.Diagnostics.Stopwatch.GetTimestamp nogc=true
+M:System.Diagnostics.Stopwatch.GetElapsedTime nogc=true
+
+# Reading collections (adding may grow them)
+P:System.Collections.Generic.List`1.Count nogc=true
+P:System.Collections.Generic.List`1.Item(System.Int32) nogc=true
+P:System.Collections.Generic.Dictionary`2.Count nogc=true
+M:System.Collections.Generic.Dictionary`2.TryGetValue nogc=true
+M:System.Collections.Generic.Dictionary`2.ContainsKey nogc=true
+P:System.Collections.Generic.HashSet`1.Count nogc=true
+M:System.Collections.Generic.HashSet`1.Contains nogc=true
+
+# I/O into and out of spans
+M:System.IO.Stream.Read(System.Span{System.Byte}) nogc=true
+M:System.IO.Stream.Write(System.ReadOnlySpan{System.Byte}) nogc=true
+M:System.IO.Stream.ReadExactly(System.Span{System.Byte}) nogc=true
+M:System.IO.Stream.ReadAtLeast(System.Span{System.Byte},System.Int32,System.Boolean) nogc=true
+M:System.IO.Stream.ReadByte nogc=true
+M:System.IO.Stream.WriteByte nogc=true
+M:System.Net.Sockets.Socket.Send(System.ReadOnlySpan{System.Byte}) nogc=true
+M:System.Net.Sockets.Socket.Send(System.ReadOnlySpan{System.Byte},System.Net.Sockets.SocketFlags) nogc=true
+M:System.Net.Sockets.Socket.Receive(System.Span{System.Byte}) nogc=true
+M:System.Net.Sockets.Socket.Receive(System.Span{System.Byte},System.Net.Sockets.SocketFlags) nogc=true
+M:System.IO.RandomAccess.Read(Microsoft.Win32.SafeHandles.SafeFileHandle,System.Span{System.Byte},System.Int64) nogc=true
+M:System.IO.RandomAccess.Write(Microsoft.Win32.SafeHandles.SafeFileHandle,System.ReadOnlySpan{System.Byte},System.Int64) nogc=true
+M:System.IO.RandomAccess.GetLength nogc=true
+M:System.IO.Pipelines.PipeReader.TryRead nogc=true
+M:System.IO.Pipelines.PipeReader.AdvanceTo nogc=true
+M:System.IO.Pipelines.PipeWriter.GetSpan nogc=true
+M:System.IO.Pipelines.PipeWriter.GetMemory nogc=true
+M:System.IO.Pipelines.PipeWriter.Advance nogc=true
+
+# Diagnostics: Debug.Assert's handler overload formats only when the assertion fails
+M:System.Diagnostics.Debug.Assert(System.Boolean) nogc=true
+M:System.Diagnostics.Debug.Assert(System.Boolean,System.Diagnostics.Debug.AssertInterpolatedStringHandler@) nogc=true
+T:System.Diagnostics.Debug.AssertInterpolatedStringHandler nogc=true
+
+# Pools and allocators: they reuse memory, and may allocate only while they grow to their working size.
+M:System.Buffers.ArrayPool`1.Rent nogc=true
+M:System.Buffers.ArrayPool`1.Return nogc=true
+P:System.Buffers.ArrayPool`1.Shared nogc=true
+T:Microsoft.Extensions.ObjectPool.ObjectPool`1 nogc=true
+T:CommunityToolkit.HighPerformance.Buffers.SpanOwner`1 nogc=true
+T:Patina.Runtime.ArrayPoolExtensions nogc=true
+T:Patina.Runtime.RentedArray`1 nogc=true
+T:Patina.Runtime.Arena nogc=true
+T:Patina.Runtime.ObjectPool`1 nogc=true
+T:Patina.Runtime.Native.NativeArrayPool`1 nogc=true
+T:Patina.Runtime.Native.NativeArray`1 nogc=true
+T:Patina.Runtime.Native.NativeArena nogc=true
+T:Patina.Runtime.Native.NativeHeap nogc=true
+T:Patina.Runtime.Native.NativeAllocator nogc=true
+T:Patina.Runtime.Native.NativeObjectPool`1 nogc=true
+T:Patina.Runtime.Native.NativeObjectPool nogc=true

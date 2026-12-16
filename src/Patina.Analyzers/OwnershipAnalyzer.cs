@@ -61,6 +61,10 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT048_GiveClearsReadonlyField,
         Descriptors.PAT049_ArenaObjectInObjectPool,
         Descriptors.PAT050_RedundantRecyclable,
+        Descriptors.PAT051_AllocationInNoGC,
+        Descriptors.PAT052_CallNotKnownAllocationFree,
+        Descriptors.PAT053_NoGCAlwaysAllocates,
+        Descriptors.PAT054_NoGCOverrideAllocates,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -89,6 +93,13 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
 
         context.RegisterSymbolStartAction(typeContext => OnTypeStart(typeContext, model), SymbolKind.NamedType);
+
+        // [NoGC] (PAT051-PAT054): only where the attribute exists at all.
+        if (context.Compilation.GetTypeByMetadataName("Patina.NoGCAttribute") is not null)
+        {
+            context.RegisterOperationBlockAction(blockContext => NoGCRules.AnalyzeBlock(blockContext, model.Allocations));
+            context.RegisterSymbolAction(symbolContext => NoGCRules.AnalyzeMethod(symbolContext, model.Allocations), SymbolKind.Method);
+        }
 
         // Arena regions (PAT032-PAT034): only where [ArenaObject] exists at all.
         var regions = new RegionFacts(model);

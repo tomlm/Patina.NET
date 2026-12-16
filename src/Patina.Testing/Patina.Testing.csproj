@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Run-time checks for tests: AllocationAssert.None proves code makes no GC heap allocations once warmed up, the
+    run-time half of [NoGC]. For test projects only; no dependencies.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Patina.Testing</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageId>Patina.Testing</PackageId>
+    <Title>Patina.Testing</Title>
+    <Description>Test helpers for Patina: AllocationAssert.None(warmUp, measured) fails when code allocates on the GC heap once warmed up, the run-time check behind [NoGC]. Works with any test framework; for test projects only.</Description>
+    <PackageTags>testing;allocation;zero-allocation;gc;nogc;performance</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+</Project>

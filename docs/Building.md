@@ -3,7 +3,8 @@
 ```shell
 dotnet build Patina.NET.slnx
 dotnet test Patina.NET.slnx
-dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Annotations, Patina.Runtime
+dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Annotations, Patina.Runtime,
+                                                 #    Patina.Runtime.Native, Patina.Testing
 
 # Prove the packed packages work end to end:
 dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
@@ -21,25 +22,28 @@ dotnet run -c Release --project benchmarks/Patina.Benchmarks -- --filter "*"
 
 ```text
 src/
-  Patina.Annotations/     netstandard2.0: attributes and the Own helper (the Patina.Annotations package)
+  Patina.Annotations/     netstandard2.0 and net8.0: attributes and the Own helper (the Patina.Annotations package)
   Patina.Analyzers/       ownership model, manifest, dataflow, rules
     Manifest/bcl.patina.txt
-  Patina.Generators/      incremental generator for Dispose/DisposeAsync
+  Patina.Generators/      incremental generators: Dispose/DisposeAsync, recycled-object factories, [NativeObject] handles
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
   Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
   Patina.Runtime/         net8.0: buffers, pools, arenas and owned arrays (the Patina.Runtime package)
   Patina.Runtime.Native/  net8.0: NativeArrayPool<T>, NativeArena, NativeHeap, INativeAllocator (the Patina.Runtime.Native package)
+  Patina.Testing/         net8.0: AllocationAssert, the run-time check behind [NoGC] (the Patina.Testing package)
   Patina.Cli/             the 'patina' command line (patina manifest), not packaged yet
 tests/
   Patina.Analyzers.Tests/     rule tests (markup-based), model and manifest tests
   Patina.Corpus.Tests/        false-positive corpus: must stay at zero diagnostics
   Patina.Generators.Tests/    Verify snapshots, compile-and-run, diagnostics
   Patina.CodeFixes.Tests/     before/after for every fix, including Fix All
-  Patina.Runtime.Tests/       inline and pooled paths, growth, clear-on-return, pools, arenas, debug guards
+  Patina.Runtime.Tests/       rented arrays, limits, clear-on-return, object pools, arenas, debug guards
   Patina.Runtime.Native.Tests/  native pools, arenas and heap, and the analyzer over every allocator
+  Patina.Testing.Tests/       AllocationAssert, and the [NoGC] WordStats sample measured at run time
   Patina.Cli.Tests/           manifest drafting from IL
 benchmarks/
   Patina.Benchmarks/          BenchmarkDotNet: raw ArrayPool idioms vs Patina.Runtime
+  BinaryTrees.CSharpNative/   binary-trees over [NativeObject] and NativeArena
 samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/

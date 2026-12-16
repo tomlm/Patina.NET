@@ -33,6 +33,14 @@ internal sealed class OwnershipModel
     /// <summary>The lock every inference engine of this compilation solves under.</summary>
     internal object InferenceGate { get; } = new();
 
+    private AllocationModel? _allocations;
+
+    /// <summary>What Patina knows about GC allocations, for <c>[NoGC]</c> (created on first use).</summary>
+    public AllocationModel Allocations
+        => Volatile.Read(ref _allocations)
+           ?? Interlocked.CompareExchange(ref _allocations, new AllocationModel(this), null)
+           ?? _allocations!;
+
     /// <summary>What Patina infers from method bodies, under one tracking mode (created on first use).</summary>
     public OwnershipInference GetInference(DisposableTracking tracking)
     {
@@ -1135,4 +1143,5 @@ internal static class PatinaNames
     public const string ArenaObject = "ArenaObjectAttribute";
     public const string RegionOf = "RegionOfAttribute";
     public const string StoredIn = "StoredInAttribute";
+    public const string NoGC = "NoGCAttribute";
 }

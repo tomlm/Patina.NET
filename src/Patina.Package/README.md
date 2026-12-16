@@ -76,15 +76,18 @@ public sealed partial class Session            // Dispose is generated from the 
 
 `[Consuming]` marks a method that takes ownership of its receiver (`Build()`), and `[return: This]` a fluent method
 whose result carries the receiver's ownership, so `new RequestBuilder().Url("x").Build()` checks with no other
-annotations. `Own.Give` (which also clears the variable it gives from), `Own.Take`, `Own.Escape`, `Own.Claim`, and `Own.Forget` make
-hand-offs explicit where a signature can't.
+annotations. `Own.Give` (which also clears the variable it gives from), `Own.Take`, `Own.Replace`, `Own.Escape`, `Own.Claim`,
+and `Own.Forget` make hand-offs explicit where a signature can't.
+
+`[NoGC]` marks a hot path that must make no GC heap allocations, and Patina proves it at build time (PAT051-PAT054).
+Set `<PatinaStrict>true</PatinaStrict>` to turn every Patina warning into a build error.
 
 ## Inside the package
 
 | Part | What it does |
 | --- | --- |
-| Analyzer | The ownership analysis and rules PAT001–PAT031 |
-| Generator | `Dispose`/`DisposeAsync` from `[Owns]` fields: reverse order, idempotent, AOT safe |
+| Analyzer | The ownership analysis, `[NoGC]` allocation checking, and 52 rules (PAT001–PAT054, PAT900) |
+| Generators | `Dispose`/`DisposeAsync` from `[Owns]` fields (reverse order, idempotent, AOT safe); factories that run real constructors on recycled `[Recyclable]`/`[ArenaObject]` objects; handles for `[NativeObject]` structs |
 | Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Give`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |
 
@@ -106,7 +109,9 @@ dotnet_diagnostic.PAT010.severity = suggestion
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): a small allocation library checked by these rules:
   arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas
   (`Arena`).
+- [Patina.Testing](https://www.nuget.org/packages/Patina.Testing): `AllocationAssert.None`, the run-time check behind `[NoGC]`, for
+  test projects.
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native
-  memory (`NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, `INativeAllocator`).
+  memory (`NativeArrayPool<T>`, `NativeArena`, `NativeObjectPool<T>`, `[NativeObject]`, `NativeHeap`, `INativeAllocator`).
 
 Full documentation, every rule with examples, and the design: [github.com/tomlm/Patina.NET](https://github.com/tomlm/Patina.NET).

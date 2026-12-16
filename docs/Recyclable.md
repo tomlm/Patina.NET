@@ -6,13 +6,15 @@ low-level entry points, `arena.NewObject<T>()` and `pool.NewObject()`, return an
 leave the caller to set every field by hand. `readonly` fields, field initializers and constructor checks don't work
 that way.
 
-`[Recyclable]` fixes that. Mark a `partial` class with it, and Patina's generator writes factories that take an object
-from the allocator, reset its fields, and run the class's **real constructor** on it:
+`[Recyclable]` fixes that, and so does `[ArenaObject]` on a class, which implies it. Mark a `partial` class, and
+Patina's generator writes factories that take an object from the allocator, reset its fields, and run the class's
+**real constructor** on it:
 
 ```csharp
+using Patina;
 using Patina.Runtime;
 
-[Recyclable]
+[ArenaObject]                               // lives in arenas
 public partial class Node
 {
     public readonly int Key;
@@ -22,11 +24,17 @@ public partial class Node
     public Node(int key, Node? next = null) { Key = key; Next = next; }
 }
 
+[Recyclable]                                // reused through a pool
+public sealed partial class Message : IDisposable
+{
+    public int Id;
+    public Message(int id) => Id = id;
+}
+
 using var arena = new Arena();
 var n = arena.New<Node>(1);                 // a recycled Node (or a new one while the arena grows), built by Node(int, Node?)
 
-using var pool = new ObjectPool<Node>();
-var m = pool.New(2);                        // the same, from a pool
+using var m = ObjectPool<Message>.Shared.New(2);   // the same, from a pool; disposing it returns it
 ```
 
 Ordinary `new Node(1)` still works and allocates on the GC heap.
@@ -130,9 +138,9 @@ using (var message = ObjectPool<Message>.Shared.New(1, 64))
 The class needs no `[Owns]` fields for this; with none, `Dispose` only returns the object. A derived class's object is
 returned to its own pool by the base class's generated `Dispose`.
 
-A `[Recyclable]` class without `IDisposable` is arena-only: an arena frees it without disposing anything, so it can't own
-anything either, and an `[Owns]` member there is [PAT047](rules/PAT047.md). Return such an object to a pool with
-`ObjectPool<Node>.ReturnToPool(node)`.
+A `[Recyclable]` class without `IDisposable` gets no generated `Dispose`. An arena frees its objects without disposing
+anything, so such a class can't own anything either: an `[Owns]` member there is [PAT047](rules/PAT047.md). An object of
+it taken from a pool goes back only through `ObjectPool<Node>.ReturnToPool(node)`.
 
 `ObjectPool<T>` is like Microsoft.Extensions.ObjectPool's `ObjectPool<T>`, but `New(args)` runs your constructor on a
 reused object, and disposing the object returns it: one way out and one way back, so an object can't be returned
@@ -154,6 +162,10 @@ The factories carry the same annotations as `NewObject`, so the existing rules s
   object escaping its arena (PAT032) or used after `Reset()` (PAT035). Arguments the constructor may keep are
   `[StoredIn(nameof(arena))]`, so linking objects of the same arena is fine.
 - `pool.New(...)` is `[return: Owned]`: the caller owns the object, which must be disposed or given away (PAT001 and the rest).
+- From [`[NoGC]`](NoGC.md) code, a factory call is judged as the constructor it runs, field initializers included: the
+  `Node` above can't be built there, because `Tags = new()` allocates a list on every construction
+  (*'Node..ctor' allocates: field initializer 'Tags': 'new()' allocates a List&lt;int&gt;*). Give such a field its value
+  from a pool, or leave it out of the hot path's types.
 
 And the new rules:
 

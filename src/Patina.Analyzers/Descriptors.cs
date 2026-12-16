@@ -353,6 +353,34 @@ internal static class Descriptors
         DiagnosticSeverity.Info,
         "On a class, [ArenaObject] gets the same generated recycling as [Recyclable] (the factories that run its constructor on a recycled object), plus the region rules. Writing both changes nothing.");
 
+    public static readonly DiagnosticDescriptor PAT051_AllocationInNoGC = Create(
+        "PAT051",
+        "Allocation in [NoGC] code",
+        "'{0}' is [NoGC], but {1}",
+        DiagnosticSeverity.Error,
+        "[NoGC] code makes no GC heap allocations: no new of a reference type, no arrays (params arrays included), no boxing, no strings built at run time (concatenation, an interpolated string converted to string, ToString(), an interpolation hole that isn't ISpanFormattable), no capturing lambdas or instance method groups, no foreach over a class or interface enumerator, and no call to a member known to allocate or whose body allocates. Anything inside a throw is allowed, and so are Patina's allocators, which only allocate while they grow to their working size.");
+
+    public static readonly DiagnosticDescriptor PAT052_CallNotKnownAllocationFree = Create(
+        "PAT052",
+        "Call from [NoGC] code to a member not known to be allocation-free",
+        "'{0}' {1}, but it calls '{2}', which isn't known to be allocation-free{3}",
+        DiagnosticSeverity.Warning,
+        "A call from [NoGC] code must be known not to allocate: the callee is [NoGC], is listed with nogc=true in a *.patina.txt manifest (the built-in one covers spans, formatting, Utf8 and much of System.Buffers), or is non-virtual code in this compilation whose body Patina reads and finds allocation-free. A virtual or interface member, a delegate, and a library member without [NoGC] or a manifest entry aren't known. Mark the member [NoGC], or add it to the project manifest.");
+
+    public static readonly DiagnosticDescriptor PAT053_NoGCAlwaysAllocates = Create(
+        "PAT053",
+        "[NoGC] on code that always allocates",
+        "'{0}' is [NoGC], but {1} always allocates",
+        DiagnosticSeverity.Error,
+        "An async method allocates its state machine and task when it suspends, and an iterator allocates its enumerator on every call, so neither can be [NoGC]. Mark it [NoGC(false)], or rewrite the hot path as a synchronous method or a struct enumerator.");
+
+    public static readonly DiagnosticDescriptor PAT054_NoGCOverrideAllocates = Create(
+        "PAT054",
+        "Override or implementation of a [NoGC] member allocates",
+        "'{0}' overrides or implements [NoGC] '{1}', but {2}",
+        DiagnosticSeverity.Error,
+        "Calls to a [NoGC] virtual or interface member are trusted not to allocate, whichever override runs, so every override and implementation must be allocation-free too. It is checked as if it were [NoGC] itself.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",
