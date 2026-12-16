@@ -35,7 +35,8 @@ Ship the reviewed file in the library's package as `patina/MyLib.patina.txt` (or
 it up in every project that references the library.
 
 Limits: async methods (compiled into state machines), runtime intrinsics, and pool contracts can't be seen in IL;
-abstract, interface, and virtual members are skipped; reference assemblies have no IL, so point it at implementation
-assemblies. Against the .NET runtime's own assemblies it reproduces 61% of the hand-written BCL manifest's facts.
+abstract and interface members have no IL and are skipped (a virtual member's line describes its own implementation,
+which an override may not share); releases in a catch block are cleanup after a failure and don't count; reference
+assemblies have no IL, so point it at implementation assemblies. Against the .NET runtime's own assemblies it reproduces 61% of the hand-written BCL manifest's facts.
 
 The command line is built on [CShell](https://github.com/tomlm/CShell)'s `Cli`.

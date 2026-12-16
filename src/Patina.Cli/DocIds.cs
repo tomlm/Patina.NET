@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Mono.Cecil;
@@ -70,17 +71,69 @@ internal static class DocIds
             case PinnedType pinned:
                 return TypeName(pinned.ElementType);
             case GenericInstanceType instance:
-                var name = Plain(instance.ElementType);
-                var tick = name.LastIndexOf('`');
-                if (tick > name.LastIndexOf('.'))
-                {
-                    name = name.Substring(0, tick);
-                }
-
-                return name + "{" + string.Join(",", instance.GenericArguments.Select(TypeName)) + "}";
+                return Constructed(instance.ElementType, instance.GenericArguments.Select(TypeName).ToList());
             default:
                 return Plain(type);
         }
+    }
+
+    /// <summary>
+    /// Whether every parameter's type has a documentation ID. A function pointer's doesn't here, so a method taking one
+    /// gets no manifest line rather than one no symbol matches.
+    /// </summary>
+    public static bool IsExpressible(MethodReference method)
+        => method.Parameters.All(p => IsExpressible(p.ParameterType)) && IsExpressible(method.ReturnType);
+
+    private static bool IsExpressible(TypeReference type)
+        => type switch
+        {
+            FunctionPointerType => false,
+            TypeSpecification specification => IsExpressible(specification.ElementType)
+                                               && (specification is not GenericInstanceType instance || instance.GenericArguments.All(IsExpressible)),
+            _ => true,
+        };
+
+    /// <summary>
+    /// A constructed generic type: each type in the nesting chain takes its own type arguments, in order, as Roslyn writes
+    /// them (<c>Dictionary{`0,`1}.Enumerator</c>, not <c>Dictionary`2.Enumerator{`0,`1}</c>). IL repeats an outer type's
+    /// parameters on a nested type, so each one's own count is its name's arity (<c>`2</c>), or none.
+    /// </summary>
+    private static string Constructed(TypeReference definition, List<string> arguments)
+    {
+        var chain = new List<TypeReference>();
+        for (var current = definition; current is not null; current = current.DeclaringType)
+        {
+            chain.Insert(0, current);
+        }
+
+        var builder = new StringBuilder();
+        var next = 0;
+        foreach (var segment in chain)
+        {
+            if (builder.Length == 0)
+            {
+                if (!string.IsNullOrEmpty(segment.Namespace))
+                {
+                    builder.Append(segment.Namespace).Append('.');
+                }
+            }
+            else
+            {
+                builder.Append('.');
+            }
+
+            var name = segment.Name;
+            var tick = name.LastIndexOf('`');
+            var own = tick > 0 && int.TryParse(name.Substring(tick + 1), out var arity) ? arity : 0;
+            builder.Append(own > 0 ? name.Substring(0, tick) : name);
+            if (own > 0 && next + own <= arguments.Count)
+            {
+                builder.Append('{').Append(string.Join(",", arguments.Skip(next).Take(own))).Append('}');
+                next += own;
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static string Plain(TypeReference type)
