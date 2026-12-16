@@ -142,8 +142,14 @@ internal static class NoGCRules
 
     /// <summary>PAT053 (or PAT054): <c>[NoGC]</c> on an async method or an iterator, which always allocate.</summary>
     public static void AnalyzeMethod(SymbolAnalysisContext context, AllocationModel model)
+        => CheckAlwaysAllocates((IMethodSymbol)context.Symbol, model, context.ReportDiagnostic);
+
+    /// <summary>PAT053 for a local function, which no symbol action sees.</summary>
+    public static void AnalyzeLocalFunction(OperationAnalysisContext context, AllocationModel model)
+        => CheckAlwaysAllocates(((ILocalFunctionOperation)context.Operation).Symbol, model, context.ReportDiagnostic);
+
+    private static void CheckAlwaysAllocates(IMethodSymbol method, AllocationModel model, System.Action<Diagnostic> report)
     {
-        var method = (IMethodSymbol)context.Symbol;
         var noGC = model.IsNoGC(method);
         var noGCBase = noGC ? null : model.NoGCBase(method);
         if (!noGC && noGCBase is null || method.Locations.IsEmpty || !method.IsAsync && !AllocationModel.IsIterator(method))
@@ -155,11 +161,11 @@ internal static class NoGCRules
         var name = AllocationModel.Display(method);
         if (noGCBase is null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT053_NoGCAlwaysAllocates, method.Locations[0], name, what));
+            report(Diagnostic.Create(Descriptors.PAT053_NoGCAlwaysAllocates, method.Locations[0], name, what));
         }
         else
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            report(Diagnostic.Create(
                 Descriptors.PAT054_NoGCOverrideAllocates, method.Locations[0], name, AllocationModel.Display(noGCBase), $"it is {what}, which always allocates"));
         }
     }

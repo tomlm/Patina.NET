@@ -497,16 +497,43 @@ internal sealed class AllocationModel
         return true;
     }
 
-    /// <summary>A constructor declared without <c>: base(...)</c> or <c>: this(...)</c>, or not declared at all.</summary>
+    /// <summary>
+    /// A constructor declared without <c>: base(...)</c> or <c>: this(...)</c>, a primary constructor whose type names its
+    /// base without arguments (<c>class D(int x) : B</c>), or a constructor not declared at all.
+    /// </summary>
     public static bool CallsBaseImplicitly(IMethodSymbol constructor)
     {
         foreach (var reference in constructor.DeclaringSyntaxReferences)
         {
-            return reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Initializer: null }
-                   || reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { BaseList: null } or Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: null };
+            return reference.GetSyntax() switch
+            {
+                Microsoft.CodeAnalysis.CSharp.Syntax.ConstructorDeclarationSyntax { Initializer: null } => true,
+                Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax => PrimaryConstructorBaseCall(constructor) is null,
+                _ => false,
+            };
         }
 
         return true;
+    }
+
+    /// <summary>A primary constructor's explicit base call, <c>: Base(args)</c> in its type's base list; null otherwise.</summary>
+    public static Microsoft.CodeAnalysis.CSharp.Syntax.PrimaryConstructorBaseTypeSyntax? PrimaryConstructorBaseCall(IMethodSymbol constructor)
+    {
+        foreach (var reference in constructor.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax { ParameterList: not null, BaseList: { } bases })
+            {
+                foreach (var baseType in bases.Types)
+                {
+                    if (baseType is Microsoft.CodeAnalysis.CSharp.Syntax.PrimaryConstructorBaseTypeSyntax call)
+                    {
+                        return call;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

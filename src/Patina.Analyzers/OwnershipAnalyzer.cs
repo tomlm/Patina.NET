@@ -99,6 +99,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         {
             context.RegisterOperationBlockAction(blockContext => NoGCRules.AnalyzeBlock(blockContext, model.Allocations));
             context.RegisterSymbolAction(symbolContext => NoGCRules.AnalyzeMethod(symbolContext, model.Allocations), SymbolKind.Method);
+            context.RegisterOperationAction(operationContext => NoGCRules.AnalyzeLocalFunction(operationContext, model.Allocations), OperationKind.LocalFunction);
         }
 
         // Arena regions (PAT032-PAT034): only where [ArenaObject] exists at all.
