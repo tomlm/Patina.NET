@@ -196,6 +196,9 @@ M:System.Security.Cryptography.CryptoStream.#ctor(System.IO.Stream,System.Securi
 M:System.Security.Cryptography.CryptoStream.#ctor(System.IO.Stream,System.Security.Cryptography.ICryptoTransform,System.Security.Cryptography.CryptoStreamMode,System.Boolean) arg0=owns-unless:leaveOpen
 M:System.Net.Security.SslStream.#ctor(System.IO.Stream) arg0=owns
 M:System.Net.Security.SslStream.#ctor(System.IO.Stream,System.Boolean) arg0=owns-unless:leaveInnerStreamOpen
+M:System.Net.Security.SslStream.#ctor(System.IO.Stream,System.Boolean,System.Net.Security.RemoteCertificateValidationCallback) arg0=owns-unless:leaveInnerStreamOpen
+M:System.Net.Security.SslStream.#ctor(System.IO.Stream,System.Boolean,System.Net.Security.RemoteCertificateValidationCallback,System.Net.Security.LocalCertificateSelectionCallback) arg0=owns-unless:leaveInnerStreamOpen
+M:System.Net.Security.SslStream.#ctor(System.IO.Stream,System.Boolean,System.Net.Security.RemoteCertificateValidationCallback,System.Net.Security.LocalCertificateSelectionCallback,System.Net.Security.EncryptionPolicy) arg0=owns-unless:leaveInnerStreamOpen
 M:System.Net.Sockets.NetworkStream.#ctor(System.Net.Sockets.Socket,System.Boolean) arg0=owns-if:ownsSocket
 M:System.Net.Sockets.NetworkStream.#ctor(System.Net.Sockets.Socket,System.IO.FileAccess,System.Boolean) arg0=owns-if:ownsSocket
 M:System.Net.Http.StreamContent.#ctor(System.IO.Stream) arg0=owns
@@ -215,6 +218,8 @@ M:System.Net.Sockets.UdpClient.Close this=releases
 M:System.Diagnostics.Process.Close this=releases
 M:System.Threading.WaitHandle.Close this=releases
 M:System.Runtime.InteropServices.SafeHandle.Close this=releases
+M:System.Timers.Timer.Close this=releases
+M:System.Data.Common.DbDataReader.Close this=releases
 
 # ---------------------------------------------------------------------------
 # Pools
@@ -340,7 +345,11 @@ M:System.DateTime.ToShortTimeString nogc=false
 M:System.DateTime.GetDateTimeFormats nogc=false
 T:System.DateTimeOffset nogc=true
 T:System.DateOnly nogc=true
+M:System.DateOnly.ToLongDateString nogc=false
+M:System.DateOnly.ToShortDateString nogc=false
 T:System.TimeOnly nogc=true
+M:System.TimeOnly.ToLongTimeString nogc=false
+M:System.TimeOnly.ToShortTimeString nogc=false
 T:System.Guid nogc=true
 M:System.Guid.ToByteArray nogc=false
 M:System.ISpanFormattable.TryFormat nogc=true
@@ -376,7 +385,9 @@ T:System.Text.Json.Utf8JsonReader nogc=true
 M:System.Text.Json.Utf8JsonReader.GetString nogc=false
 M:System.Text.Json.Utf8JsonReader.GetComment nogc=false
 M:System.Text.Json.Utf8JsonReader.GetBytesFromBase64 nogc=false
+M:System.Text.Json.Utf8JsonReader.TryGetBytesFromBase64(System.Byte[]@) nogc=false
 T:System.Text.Json.Utf8JsonWriter nogc=true
+M:System.Text.Json.Utf8JsonWriter.FlushAsync(System.Threading.CancellationToken) nogc=false
 M:System.Buffers.IBufferWriter`1.GetSpan nogc=true
 M:System.Buffers.IBufferWriter`1.GetMemory nogc=true
 M:System.Buffers.IBufferWriter`1.Advance nogc=true
@@ -438,7 +449,8 @@ T:System.Threading.SpinWait nogc=true
 M:System.Diagnostics.Stopwatch.GetTimestamp nogc=true
 M:System.Diagnostics.Stopwatch.GetElapsedTime nogc=true
 
-# Reading collections (adding may grow them)
+# Reading collections (adding may grow them). A lookup boxes a struct key that doesn't implement IEquatable<T> (the
+# default comparer falls back to object.Equals): Patina judges that key type at each call.
 P:System.Collections.Generic.List`1.Count nogc=true
 P:System.Collections.Generic.List`1.Item(System.Int32) nogc=true
 P:System.Collections.Generic.Dictionary`2.Count nogc=true
@@ -452,8 +464,11 @@ M:System.IO.Stream.Read(System.Span{System.Byte}) nogc=true
 M:System.IO.Stream.Write(System.ReadOnlySpan{System.Byte}) nogc=true
 M:System.IO.Stream.ReadExactly(System.Span{System.Byte}) nogc=true
 M:System.IO.Stream.ReadAtLeast(System.Span{System.Byte},System.Int32,System.Boolean) nogc=true
-M:System.IO.Stream.ReadByte nogc=true
-M:System.IO.Stream.WriteByte nogc=true
+# Not Stream.ReadByte/WriteByte: the base implementation allocates a byte[1] per call. These overrides don't.
+M:System.IO.MemoryStream.ReadByte nogc=true
+M:System.IO.MemoryStream.WriteByte(System.Byte) nogc=true
+M:System.IO.UnmanagedMemoryStream.ReadByte nogc=true
+M:System.IO.UnmanagedMemoryStream.WriteByte(System.Byte) nogc=true
 M:System.Net.Sockets.Socket.Send(System.ReadOnlySpan{System.Byte}) nogc=true
 M:System.Net.Sockets.Socket.Send(System.ReadOnlySpan{System.Byte},System.Net.Sockets.SocketFlags) nogc=true
 M:System.Net.Sockets.Socket.Receive(System.Span{System.Byte}) nogc=true
