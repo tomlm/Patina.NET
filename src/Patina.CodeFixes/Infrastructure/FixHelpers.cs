@@ -37,13 +37,66 @@ internal static class FixHelpers
         }
 
         var first = member.GetFirstToken() == list.GetFirstToken();
-        var removed = member.RemoveNode(list, SyntaxRemoveOptions.KeepNoTrivia)!;
         if (first)
         {
-            removed = removed.WithLeadingTrivia(list.GetLeadingTrivia());
+            var removed = member.RemoveNode(list, SyntaxRemoveOptions.KeepNoTrivia)!;
+            return ReplaceAsync(document, member, removed.WithLeadingTrivia(list.GetLeadingTrivia()), cancellationToken);
         }
 
-        return ReplaceAsync(document, member, removed, cancellationToken);
+        // A later list: its directives (an '#if' around it) move to the token after it.
+        var index = member.AttributeLists.IndexOf(list);
+        var next = list.GetLastToken().GetNextToken();
+        var kept = Directives(list.GetLeadingTrivia());
+        var withDirectives = kept.Count == 0 ? member : member.ReplaceToken(next, next.WithLeadingTrivia(kept.AddRange(next.LeadingTrivia)));
+        return ReplaceAsync(document, member, withDirectives.RemoveNode(withDirectives.AttributeLists[index], SyntaxRemoveOptions.KeepNoTrivia)!, cancellationToken);
+    }
+
+    /// <summary>
+    /// Removes <paramref name="statement"/> from <paramref name="block"/>. The preprocessor directives in front of it, and
+    /// the inactive code between them, move to what follows; its comments and indentation go with it. Null when the
+    /// statement holds directives of its own, which removing it would unbalance.
+    /// </summary>
+    public static BlockSyntax? RemoveStatement(BlockSyntax block, StatementSyntax statement)
+    {
+        var leading = statement.GetLeadingTrivia();
+        if (statement.DescendantTrivia().Count(t => t.IsDirective) != leading.Count(t => t.IsDirective))
+        {
+            return null;
+        }
+
+        var kept = Directives(leading);
+        var index = block.Statements.IndexOf(statement);
+        var statements = block.Statements.RemoveAt(index);
+        if (kept.Count == 0)
+        {
+            return block.WithStatements(statements);
+        }
+
+        if (index < statements.Count)
+        {
+            var following = statements[index];
+            return block.WithStatements(statements.Replace(following, following.WithLeadingTrivia(kept.AddRange(following.GetLeadingTrivia()))));
+        }
+
+        return block.WithStatements(statements)
+            .WithCloseBraceToken(block.CloseBraceToken.WithLeadingTrivia(kept.AddRange(block.CloseBraceToken.LeadingTrivia)));
+    }
+
+    /// <summary>The directives in <paramref name="trivia"/>, with the inactive code between them and the indentation of an indented directive.</summary>
+    private static SyntaxTriviaList Directives(SyntaxTriviaList trivia)
+    {
+        var kept = new System.Collections.Generic.List<SyntaxTrivia>();
+        for (var i = 0; i < trivia.Count; i++)
+        {
+            var t = trivia[i];
+            if (t.IsDirective || t.IsKind(SyntaxKind.DisabledTextTrivia)
+                || t.IsKind(SyntaxKind.WhitespaceTrivia) && i + 1 < trivia.Count && trivia[i + 1].IsDirective)
+            {
+                kept.Add(t);
+            }
+        }
+
+        return TriviaList(kept);
     }
 
     /// <summary><c>Own.{helper}(expression)</c>.</summary>
@@ -98,7 +151,24 @@ internal static class FixHelpers
             .WithTrailingTrivia(EndOfLine(newLine));
         if (unit.Usings.Count == 0)
         {
-            return unit.WithUsings(SingletonList(directive.WithTrailingTrivia(EndOfLine(newLine), EndOfLine(newLine))));
+            directive = directive.WithTrailingTrivia(EndOfLine(newLine), EndOfLine(newLine));
+            if (unit.Externs.Count > 0)
+            {
+                return unit.WithUsings(SingletonList(directive));
+            }
+
+            // The file header (a licence comment, #define) stays above the new using; what belongs to the first
+            // declaration (its doc comment) stays with it.
+            var firstToken = unit.GetFirstToken(includeZeroWidth: true);
+            var leading = firstToken.LeadingTrivia;
+            var split = HeaderLength(leading);
+            if (split > 0)
+            {
+                directive = directive.WithLeadingTrivia(leading.Take(split));
+                unit = unit.ReplaceToken(firstToken, firstToken.WithLeadingTrivia(leading.Skip(split)));
+            }
+
+            return unit.WithUsings(SingletonList(directive));
         }
 
         // Keep the conventional order: System namespaces first, then alphabetical.
@@ -121,6 +191,45 @@ internal static class FixHelpers
         }
 
         return unit.WithUsings(usings.Insert(index, directive));
+    }
+
+    /// <summary>
+    /// How much of a file's leading trivia is its header: everything up to the last blank line or <c>#define</c>/
+    /// <c>#undef</c> (which must stay before any using). 0 when there is none, so the using goes first.
+    /// </summary>
+    private static int HeaderLength(SyntaxTriviaList leading)
+    {
+        var split = 0;
+        var lineHasContent = false;
+        for (var i = 0; i < leading.Count; i++)
+        {
+            var t = leading[i];
+            if (t.IsKind(SyntaxKind.EndOfLineTrivia))
+            {
+                if (!lineHasContent)
+                {
+                    split = i + 1; // a blank line
+                }
+
+                lineHasContent = false;
+            }
+            else if (t.IsDirective)
+            {
+                // A directive carries its own line ending.
+                if (t.IsKind(SyntaxKind.DefineDirectiveTrivia) || t.IsKind(SyntaxKind.UndefDirectiveTrivia))
+                {
+                    split = i + 1;
+                }
+
+                lineHasContent = false;
+            }
+            else if (!t.IsKind(SyntaxKind.WhitespaceTrivia))
+            {
+                lineHasContent = true;
+            }
+        }
+
+        return split;
     }
 
     public static async Task<OwnershipModel> GetModelAsync(Document document, CancellationToken cancellationToken)

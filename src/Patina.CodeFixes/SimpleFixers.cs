@@ -27,7 +27,8 @@ public sealed class DoubleReleaseFixer : PatinaFixer
         // Only when the value was released on every path; otherwise the "second" release is the one some paths need.
         var statement = node.FirstAncestorOrSelf<ExpressionStatementSyntax>();
         if (!diagnostic.Properties.ContainsKey(Descriptors.DefiniteProperty)
-            || statement?.Parent is not BlockSyntax block || !IsReleaseStatement(statement.Expression))
+            || statement?.Parent is not BlockSyntax block || !IsReleaseStatement(statement, node)
+            || FixHelpers.RemoveStatement(block, statement) is not { } removed)
         {
             return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
         }
@@ -35,17 +36,57 @@ public sealed class DoubleReleaseFixer : PatinaFixer
         var fix = new PatinaFix(
             $"Remove the second release of '{node}'",
             EquivalenceKeys.RemoveRelease,
-            c => FixHelpers.ReplaceAsync(document, block, block.RemoveNode(statement, SyntaxRemoveOptions.KeepNoTrivia)!, c));
+            c => FixHelpers.ReplaceAsync(document, block, removed, c));
         return Task.FromResult(ImmutableArray.Create(fix));
     }
 
-    internal static bool IsReleaseStatement(ExpressionSyntax expression)
-        => expression switch
+    /// <summary>
+    /// Whether the whole statement is the release of <paramref name="released"/>: <c>x.Dispose();</c>,
+    /// <c>x?.Dispose();</c>, <c>pool.Return(x);</c>, <c>await x.DisposeAsync().ConfigureAwait(false);</c>. Not when the
+    /// release is an argument of another call, which removing the statement would drop too.
+    /// </summary>
+    internal static bool IsReleaseStatement(ExpressionStatementSyntax statement, SyntaxNode released)
+    {
+        var current = Up(released);
+
+        // pool.Return(x): the value is an argument of the release itself.
+        if (current.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax call } })
         {
-            AwaitExpressionSyntax awaited => IsReleaseStatement(awaited.Expression),
-            InvocationExpressionSyntax or ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax } => true,
-            _ => false,
-        };
+            current = call;
+        }
+
+        // Then only through calls on it, '?.', 'await' and parentheses, never into another call's arguments.
+        while (true)
+        {
+            current = Up(current);
+            switch (current.Parent)
+            {
+                case MemberAccessExpressionSyntax access when access.Expression == current
+                                                             && access.Parent is InvocationExpressionSyntax invocation && invocation.Expression == access:
+                    current = invocation;
+                    continue;
+                case ConditionalAccessExpressionSyntax conditional when conditional.Expression == current
+                                                                       && conditional.WhenNotNull is InvocationExpressionSyntax:
+                    current = conditional;
+                    continue;
+                case AwaitExpressionSyntax awaited:
+                    current = awaited;
+                    continue;
+            }
+
+            return current == statement.Expression && current is InvocationExpressionSyntax or ConditionalAccessExpressionSyntax or AwaitExpressionSyntax;
+        }
+
+        static SyntaxNode Up(SyntaxNode node)
+        {
+            while (node.Parent is ParenthesizedExpressionSyntax parenthesized)
+            {
+                node = parenthesized;
+            }
+
+            return node;
+        }
+    }
 }
 
 /// <summary>PAT005: mark the destination field [Owns], or hand a local off with Own.Escape.</summary>
@@ -207,9 +248,25 @@ public sealed class DiscardFixer : PatinaFixer
         }
 
         // Name the variable after its type. Not '_': a local named '_' would capture later '_ = ...' discards in scope.
+        // Not a name in scope here, nor one declared later in this scope (in a nested block, a lambda, a pattern),
+        // which the new local would make CS0136.
+        var scope = statement.Parent is GlobalStatementSyntax { Parent: { } unit } ? unit : statement.Parent;
+        var declared = scope.DescendantNodes()
+            .Select(n => n switch
+            {
+                VariableDeclaratorSyntax v => v.Identifier.ValueText,
+                SingleVariableDesignationSyntax d => d.Identifier.ValueText,
+                ForEachStatementSyntax f => f.Identifier.ValueText,
+                CatchDeclarationSyntax c => c.Identifier.ValueText,
+                ParameterSyntax p => p.Identifier.ValueText,
+                LocalFunctionStatementSyntax l => l.Identifier.ValueText,
+                _ => null,
+            })
+            .Where(n => n is not null)
+            .ToImmutableHashSet();
         var baseName = VariableName(type);
         var name = baseName;
-        for (var i = 2; semanticModel.LookupSymbols(statement.SpanStart, name: name).Any(); i++)
+        for (var i = 2; declared.Contains(name) || semanticModel.LookupSymbols(statement.SpanStart, name: name).Any(); i++)
         {
             name = baseName + i;
         }
@@ -308,7 +365,8 @@ public sealed class ForgottenReleaseFixer : PatinaFixer
         // Only when it was forgotten on every path: otherwise the release is what the other paths need.
         var statement = node.FirstAncestorOrSelf<ExpressionStatementSyntax>();
         if (!diagnostic.Properties.ContainsKey(Descriptors.DefiniteProperty)
-            || statement?.Parent is not BlockSyntax block || !DoubleReleaseFixer.IsReleaseStatement(statement.Expression))
+            || statement?.Parent is not BlockSyntax block || !DoubleReleaseFixer.IsReleaseStatement(statement, node)
+            || FixHelpers.RemoveStatement(block, statement) is not { } removed)
         {
             return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
         }
@@ -316,7 +374,7 @@ public sealed class ForgottenReleaseFixer : PatinaFixer
         var fix = new PatinaFix(
             $"Remove the release of forgotten '{node}'",
             EquivalenceKeys.RemoveForgottenRelease,
-            c => FixHelpers.ReplaceAsync(document, block, block.RemoveNode(statement, SyntaxRemoveOptions.KeepNoTrivia)!, c));
+            c => FixHelpers.ReplaceAsync(document, block, removed, c));
         return Task.FromResult(ImmutableArray.Create(fix));
     }
 }
