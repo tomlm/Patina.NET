@@ -131,7 +131,7 @@ public unsafe struct NativeArena : IArena, INativeAllocator, IDisposable
         {
             if (DebugGuards.IsEnabled)
             {
-                new Span<byte>(Chunk.Data(chunk), (int)chunk->Used).Fill(DebugGuards.PoisonByte);
+                NativeMemory.Fill(Chunk.Data(chunk), chunk->Used, DebugGuards.PoisonByte);   // not a Span: a chunk may pass 2 GiB
             }
 
             chunk->Used = 0;
@@ -245,7 +245,18 @@ public unsafe struct NativeArena : IArena, INativeAllocator, IDisposable
             if ((nuint)(state->End - result) >= size)
             {
                 state->Ptr = result + size;
-                Unsafe.InitBlockUnaligned(result, 0, (uint)size);
+
+                // InitBlock takes a uint: a block over 4 GiB (a huge first chunk reused after Reset) is cleared in full.
+                // With a constant size the JIT folds the test away.
+                if (size <= uint.MaxValue)
+                {
+                    Unsafe.InitBlockUnaligned(result, 0, (uint)size);
+                }
+                else
+                {
+                    NativeMemory.Clear(result, size);
+                }
+
                 return result;
             }
         }

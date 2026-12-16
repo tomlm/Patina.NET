@@ -208,7 +208,7 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
         var slot = PoolState.Take(state);
         if (slot < 0)
         {
-            ThrowExhausted(state->Capacity);
+            ThrowExhausted(state->Limit);
         }
 
         var block = PoolState.SlotAddress(state, slot);
@@ -452,7 +452,7 @@ internal unsafe struct PoolState
     [Releases(nameof(state))]
     public static void Free(PoolState* state) => NativeMemory.AlignedFree(state);
 
-    private static int AlignUp(int value, int alignment) => (value + alignment - 1) & ~(alignment - 1);
+    private static int AlignUp(int value, int alignment) => checked(value + alignment - 1) & ~(alignment - 1);
 
     private static void ThrowNotASlot()
         => throw new ArgumentException("The block is not the start of a slot of this pool.", "block");

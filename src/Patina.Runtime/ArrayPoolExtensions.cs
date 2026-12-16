@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 
@@ -124,6 +125,10 @@ internal sealed class LimitedArrayPool<[NoCopy] T> : ArrayPool<T>
     private readonly int _maxRented;
     private int _rented;
 
+    // The arrays out now, by reference: only those count back on Return. An array the pool didn't hand out still goes to
+    // the inner pool, but doesn't free a place (it would raise the limit). Grows to the limit once, then allocates nothing.
+    private readonly HashSet<T[]> _out = new(ReferenceEqualityComparer.Instance);
+
     public LimitedArrayPool(ArrayPool<T> inner, int maxRented)
     {
         _inner = inner;
@@ -164,18 +169,32 @@ internal sealed class LimitedArrayPool<[NoCopy] T> : ArrayPool<T>
             throw;
         }
 
+        lock (_out)
+        {
+            _out.Add(array);
+        }
+
         return true;
     }
 
     public override void Return(T[] array, bool clearArray = false)
     {
         ArgumentNullException.ThrowIfNull(array);
+        bool counted;
+        lock (_out)
+        {
+            counted = _out.Remove(array);
+        }
+
         _inner.Return(array, clearArray);
-        Interlocked.Decrement(ref _rented);
+        if (counted)
+        {
+            Interlocked.Decrement(ref _rented);
+        }
     }
 
     [DoesNotReturn]
     private static void ThrowAtLimit(int maxRented)
         => throw new InvalidOperationException(
-            $"This ArrayPool<{typeof(T).Name}> has its limit of {maxRented} arrays out. Return one first, or use TryRent to handle the limit.");
+            $"This ArrayPool<{typeof(T).Name}> has its limit of {maxRented} arrays out. Return one first, or use TryNew to handle the limit.");
 }
