@@ -23,6 +23,9 @@ dotnet publish samples/Patina.Samples -c Release -r linux-x64 -p:PatinaAot=true
 
 # Benchmarks: raw ArrayPool idioms against Patina.Runtime
 dotnet run -c Release --project benchmarks/Patina.Benchmarks -- --filter "*"
+
+# The analyzer's own cost over a codebase (this repository by default; --path for another, --serial for one thread)
+dotnet run -c Release --project benchmarks/Patina.AnalyzerPerf -- --runs 5
 ```
 
 ```text
@@ -48,6 +51,7 @@ tests/
   Patina.Cli.Tests/           manifest drafting from IL
 benchmarks/
   Patina.Benchmarks/          BenchmarkDotNet: raw ArrayPool idioms vs Patina.Runtime
+  Patina.AnalyzerPerf/        the analyzer's time and action counts over a codebase, against a do-nothing baseline
   BinaryTrees.CSharpNative/   binary-trees over [NativeObject] and NativeArena
 samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings

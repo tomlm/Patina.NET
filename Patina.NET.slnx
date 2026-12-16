@@ -22,6 +22,7 @@
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/BinaryTrees.CSharpNative/BinaryTrees.CSharpNative.csproj" />
+    <Project Path="benchmarks/Patina.AnalyzerPerf/Patina.AnalyzerPerf.csproj" />
     <Project Path="benchmarks/Patina.Benchmarks/Patina.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
