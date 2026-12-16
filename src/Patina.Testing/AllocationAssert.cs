@@ -28,7 +28,24 @@ public static class AllocationAssert
     /// <param name="warmUp">Run once first, unmeasured: the same work as <paramref name="measured"/>, or a part of it.</param>
     /// <param name="measured">The code that must not allocate.</param>
     /// <exception cref="AllocationAssertException"><paramref name="measured"/> allocated.</exception>
-    public static void None(Action warmUp, Action measured)
+    public static void None(Action warmUp, Action measured) => None(warmUp, measured, warmUpRuns: 1);
+
+    /// <summary>
+    /// Runs <paramref name="warmUp"/> <paramref name="warmUpRuns"/> times, then <paramref name="measured"/>, and fails if
+    /// <paramref name="measured"/> allocated anything on the GC heap.
+    /// </summary>
+    /// <remarks>
+    /// More than one warm-up run is for code that reaches its steady state gradually: a cache that fills over several calls,
+    /// or a pool that grows one item per call. It also gives the JIT's tiered compilation more calls to count, but
+    /// recompiling a method at full optimization happens in the background, so an allocation only optimized code avoids
+    /// (a box the JIT removes) can still show. To test such code deterministically, run the tests with
+    /// <c>DOTNET_TieredCompilation=0</c>, where every method is fully optimized from its first call.
+    /// </remarks>
+    /// <param name="warmUp">Run first, unmeasured: the same work as <paramref name="measured"/>, or a part of it.</param>
+    /// <param name="measured">The code that must not allocate.</param>
+    /// <param name="warmUpRuns">How many times to run <paramref name="warmUp"/>: at least 1.</param>
+    /// <exception cref="AllocationAssertException"><paramref name="measured"/> allocated.</exception>
+    public static void None(Action warmUp, Action measured, int warmUpRuns)
     {
         if (warmUp is null)
         {
@@ -40,10 +57,71 @@ public static class AllocationAssert
             throw new ArgumentNullException(nameof(measured));
         }
 
-        warmUp();
+        ThrowIfNoWarmUp(warmUpRuns);
+        for (var run = 0; run < warmUpRuns; run++)
+        {
+            warmUp();
+        }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         measured();
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        ThrowIfAllocated(GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    /// <summary>
+    /// <see cref="None(Action, Action)"/> with the code's input passed in, so both can be <c>static</c> lambdas that
+    /// capture nothing: <c>AllocationAssert.None(values, static v => Sum(v), static v => Sum(v))</c>. A lambda that captures
+    /// a local allocates its closure where it is created; this needs none.
+    /// </summary>
+    /// <param name="state">What <paramref name="warmUp"/> and <paramref name="measured"/> work on.</param>
+    /// <param name="warmUp">Run once first, unmeasured.</param>
+    /// <param name="measured">The code that must not allocate.</param>
+    /// <exception cref="AllocationAssertException"><paramref name="measured"/> allocated.</exception>
+    public static void None<TState>(TState state, Action<TState> warmUp, Action<TState> measured)
+        => None(state, warmUp, measured, warmUpRuns: 1);
+
+    /// <summary>
+    /// <see cref="None(Action, Action, int)"/> with the code's input passed in, so both can be <c>static</c> lambdas that
+    /// capture nothing.
+    /// </summary>
+    /// <param name="state">What <paramref name="warmUp"/> and <paramref name="measured"/> work on.</param>
+    /// <param name="warmUp">Run first, unmeasured.</param>
+    /// <param name="measured">The code that must not allocate.</param>
+    /// <param name="warmUpRuns">How many times to run <paramref name="warmUp"/>: at least 1.</param>
+    /// <exception cref="AllocationAssertException"><paramref name="measured"/> allocated.</exception>
+    public static void None<TState>(TState state, Action<TState> warmUp, Action<TState> measured, int warmUpRuns)
+    {
+        if (warmUp is null)
+        {
+            throw new ArgumentNullException(nameof(warmUp));
+        }
+
+        if (measured is null)
+        {
+            throw new ArgumentNullException(nameof(measured));
+        }
+
+        ThrowIfNoWarmUp(warmUpRuns);
+        for (var run = 0; run < warmUpRuns; run++)
+        {
+            warmUp(state);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        measured(state);
+        ThrowIfAllocated(GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static void ThrowIfNoWarmUp(int warmUpRuns)
+    {
+        if (warmUpRuns < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(warmUpRuns), warmUpRuns, "Run the warm-up at least once.");
+        }
+    }
+
+    private static void ThrowIfAllocated(long allocated)
+    {
         if (allocated != 0)
         {
             throw new AllocationAssertException(allocated);
@@ -51,7 +129,7 @@ public static class AllocationAssert
     }
 }
 
-/// <summary>Code checked with <see cref="AllocationAssert.None"/> allocated on the GC heap.</summary>
+/// <summary>Code checked with <c>AllocationAssert.None</c> allocated on the GC heap.</summary>
 public sealed class AllocationAssertException : Exception
 {
     /// <summary>Creates the exception for <paramref name="bytes"/> allocated bytes.</summary>
