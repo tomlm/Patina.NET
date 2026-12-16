@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -19,8 +20,14 @@ internal static class ReceiverContractRules
 {
     /// <summary>PAT027, PAT029 (signature), and PAT031 on a method declaration.</summary>
     public static void AnalyzeMethod(SymbolAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
+        => CheckDeclaration((IMethodSymbol)context.Symbol, model, tracking, context.ReportDiagnostic);
+
+    /// <summary>The same on a local function, which no symbol action reaches: a contract there has no effect.</summary>
+    public static void AnalyzeLocalFunction(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking)
+        => CheckDeclaration(((ILocalFunctionOperation)context.Operation).Symbol, model, tracking, context.ReportDiagnostic);
+
+    private static void CheckDeclaration(IMethodSymbol method, OwnershipModel model, DisposableTracking tracking, Action<Diagnostic> report)
     {
-        var method = (IMethodSymbol)context.Symbol;
         var attributes = method.GetAttributes();
         var consumes = FindAttribute(attributes, PatinaNames.Consuming);
         var returns = FindAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver);
@@ -32,7 +39,7 @@ internal static class ReceiverContractRules
         var location = method.Locations.Length > 0 ? method.Locations[0] : Location.None;
         if (consumes is not null && returns is not null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT031_ConsumingAndReturnsReceiver, AttributeLocation(consumes, location), method.Name));
+            report(Diagnostic.Create(Descriptors.PAT031_ConsumingAndReturnsReceiver, AttributeLocation(consumes, location), method.Name));
         }
         else if (consumes is not null)
         {
@@ -45,7 +52,7 @@ internal static class ReceiverContractRules
                         : null;
             if (reason is not null)
             {
-                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT027_InvalidConsuming, AttributeLocation(consumes, location), method.Name, reason));
+                report(Diagnostic.Create(Descriptors.PAT027_InvalidConsuming, AttributeLocation(consumes, location), method.Name, reason));
             }
         }
 
@@ -62,7 +69,7 @@ internal static class ReceiverContractRules
                         : null;
             if (reason is not null)
             {
-                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT029_ReturnsReceiverViolated, location, method.Name, reason));
+                report(Diagnostic.Create(Descriptors.PAT029_ReturnsReceiverViolated, location, method.Name, reason));
             }
         }
     }

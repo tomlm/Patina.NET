@@ -136,6 +136,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         context.RegisterSymbolAction(
             symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
             SymbolKind.Method);
+        context.RegisterOperationAction(
+            operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            OperationKind.LocalFunction);
         context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
 
         // [Recyclable] and [ArenaObject] classes (PAT039, PAT040, PAT049, PAT050): only where Patina.Runtime's attribute exists at all.
