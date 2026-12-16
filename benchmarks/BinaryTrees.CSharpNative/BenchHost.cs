@@ -84,9 +84,9 @@ internal static class BenchHost
     {
         var (n, workers, stats) = Parse(args);
         var start = Stopwatch.GetTimestamp();
-        var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = false, NewLine = "\n" };
+        using var output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = false, NewLine = "\n" };
         run(n, workers, output);
-        output.Flush();
+        output.Flush(); // before the stats line on stderr
         if (stats)
         {
             WriteStats(variant, workers, Stopwatch.GetElapsedTime(start));
