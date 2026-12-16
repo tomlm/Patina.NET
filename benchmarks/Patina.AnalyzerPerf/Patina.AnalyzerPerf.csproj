@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    How long Patina's analyzer takes over a codebase: dotnet run -c Release -project benchmarks/Patina.AnalyzerPerf
+    (see Program.cs for the options). Measures the analyzer alone, through Roslyn's CompilationWithAnalyzers, so the
+    numbers are its own execution time and action counts, not a whole build's.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <!-- The baseline analyzer in Program.cs is a measuring stick, never shipped: the analyzer-authoring rules don't apply. -->
+    <NoWarn>$(NoWarn);RS1036;RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" />
+    <!-- Referenced so their assemblies sit next to the harness: the code it analyzes is compiled against them. -->
+    <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime\Patina.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\Patina.Runtime.Native\Patina.Runtime.Native.csproj" />
+  </ItemGroup>
+
+</Project>
