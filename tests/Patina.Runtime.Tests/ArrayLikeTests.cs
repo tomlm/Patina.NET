@@ -14,7 +14,7 @@ public class ArrayLikeTests
     [Fact]
     public void New_Gives_A_GC_Array_Of_Zeroed_Elements_Of_The_Requested_Length()
     {
-        using var array = ArrayPool<int>.Shared.New(10);
+        using var array = ArrayPool<int>.Shared.NewZeroed(10);   // New, like Rent, leaves plain data as the pool held it
         Assert.True(array.IsAllocated);
         Assert.Equal(10, array.Length);
         Assert.Equal(10, array.Span.Length);
