@@ -76,7 +76,9 @@ internal sealed class RegionRules
             return;
         }
 
-        if (method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor)
+        // Every method that can carry the annotations: ordinary, explicit implementations, operators, accessors,
+        // constructors. Local functions have no block of their own: AnalyzeLocalFunction checks them.
+        if (method.MethodKind is not MethodKind.AnonymousFunction)
         {
             CheckDeclarations(method, facts, context.ReportDiagnostic);
         }
@@ -104,6 +106,10 @@ internal sealed class RegionRules
             new RegionRules(facts, model, method, root, context.ReportDiagnostic).Run();
         }
     }
+
+    /// <summary>PAT034 for a local function's region annotations.</summary>
+    public static void AnalyzeLocalFunction(OperationAnalysisContext context, RegionFacts facts)
+        => CheckDeclarations(((ILocalFunctionOperation)context.Operation).Symbol, facts, context.ReportDiagnostic);
 
     /// <summary>Cheap gate: does the body touch an arena object at all?</summary>
     private static bool Involved(IOperation root, IMethodSymbol method, RegionFacts facts)
@@ -379,8 +385,25 @@ internal sealed class RegionRules
 
                     break;
 
-                case IDeclarationPatternOperation { DeclaredSymbol: { } declared } pattern when pattern.Parent is IIsPatternOperation isPattern:
-                    flows.Add((declared, isPattern.Value));
+                // 'x is Node n', 'x is Node { } n', 'case Node n:', a switch expression arm: the variable holds the value tested.
+                case IDeclarationPatternOperation { DeclaredSymbol: { } declared } pattern when PatternInput(pattern) is { } input:
+                    flows.Add((declared, input));
+                    break;
+
+                case IRecursivePatternOperation { DeclaredSymbol: { } declared } pattern when PatternInput(pattern) is { } input:
+                    flows.Add((declared, input));
+                    break;
+
+                // 'var (a, b) = (n, 1)': each target its own value.
+                case IDeconstructionAssignmentOperation deconstruction:
+                    foreach (var (target, value) in DeconstructionPairs(deconstruction.Target, deconstruction.Value))
+                    {
+                        if (LocalContainer(target) is { } container)
+                        {
+                            flows.Add((container, value));
+                        }
+                    }
+
                     break;
 
                 case IArgumentOperation { Parameter: { } parameter, Parent: IInvocationOperation { Instance: { } instance } }
@@ -414,6 +437,62 @@ internal sealed class RegionRules
     }
 
     /// <summary>The local (or parameter) a store into <paramref name="target"/> lands in, when it is the variable itself or a container it holds.</summary>
+    /// <summary>
+    /// The value a pattern tests: the operand of <c>is</c>, or the value a switch statement or expression switches on.
+    /// A variable in a nested pattern holds part of it, which lives where it does.
+    /// </summary>
+    private static IOperation? PatternInput(IOperation pattern)
+    {
+        for (var current = pattern.Parent; current is not null; current = current.Parent)
+        {
+            switch (current)
+            {
+                case IIsPatternOperation isPattern:
+                    return isPattern.Value;
+                case ISwitchOperation switchStatement:
+                    return switchStatement.Value;
+                case ISwitchExpressionOperation switchExpression:
+                    return switchExpression.Value;
+                case IBlockOperation:
+                    return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Each target of a deconstruction with the value it receives, when the value is a tuple written out
+    /// (<c>(a, b) = (n, 1)</c>, nested ones too). A <c>Deconstruct</c> call's outputs aren't known.
+    /// </summary>
+    private static IEnumerable<(IOperation Target, IOperation Value)> DeconstructionPairs(IOperation target, IOperation value)
+    {
+        if (target is IDeclarationExpressionOperation declaration)
+        {
+            target = declaration.Expression;
+        }
+
+        target = OperationHelpers.Unwrap(target)!;
+        value = OperationHelpers.Unwrap(value)!;
+        if (target is ITupleOperation targets)
+        {
+            if (value is ITupleOperation values && values.Elements.Length == targets.Elements.Length)
+            {
+                for (var i = 0; i < targets.Elements.Length; i++)
+                {
+                    foreach (var pair in DeconstructionPairs(targets.Elements[i], values.Elements[i]))
+                    {
+                        yield return pair;
+                    }
+                }
+            }
+
+            yield break;
+        }
+
+        yield return (target, value);
+    }
+
     private static ISymbol? LocalContainer(IOperation target)
     {
         target = OperationHelpers.Unwrap(target)!;
@@ -831,6 +910,24 @@ internal sealed class RegionRules
                 CheckStore(assignment.Target, assignment.Value);
                 break;
 
+            // 's_node ??= n', 's_action += () => Look(n)': stores as much as '=' is.
+            case ICoalesceAssignmentOperation coalesce:
+                CheckStore(coalesce.Target, coalesce.Value);
+                break;
+
+            case ICompoundAssignmentOperation compound:
+                CheckStore(compound.Target, compound.Value);
+                break;
+
+            // '(s_node, i) = (n, 1)': each target its own value.
+            case IDeconstructionAssignmentOperation deconstruction:
+                foreach (var (target, value) in DeconstructionPairs(deconstruction.Target, deconstruction.Value))
+                {
+                    CheckStore(target, value);
+                }
+
+                break;
+
             case IEventAssignmentOperation { Adds: true } subscription when Evaluate(subscription.HandlerValue) is { } handler:
                 Report(handler, "be captured by an event handler, which may outlive it");
                 break;
@@ -878,9 +975,6 @@ internal sealed class RegionRules
 
             case IParameterReferenceOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } parameter when FunctionSyntax(target) is null:
                 CheckEscapeToCaller(region, $"be handed back through '{parameter.Parameter.Name}'");
-                return;
-
-            case ILocalReferenceOperation { Local.IsRef: true }:
                 return;
 
             default:
@@ -1144,14 +1238,15 @@ internal sealed class RegionRules
                 continue;
             }
 
-            var awaits = OwnOperations(body).OfType<IAwaitOperation>().Select(a => a.Syntax).ToList();
+            var awaits = AwaitPoints(body);
             if (awaits.Count == 0)
             {
                 continue;
             }
 
+            // In source order, so the first use after an await is the one reported.
             var reported = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var operation in OwnOperations(body))
+            foreach (var operation in OwnOperations(body).OrderBy(o => o.Syntax.SpanStart))
             {
                 ISymbol? symbol = operation switch
                 {
@@ -1174,7 +1269,8 @@ internal sealed class RegionRules
                     continue;
                 }
 
-                var after = awaits.FirstOrDefault(a => a.Span.End <= operation.Syntax.SpanStart || SharesLoop(a, operation.Syntax, body.Syntax));
+                var after = awaits.FirstOrDefault(a => a.Span.End <= operation.Syntax.SpanStart || SharesLoop(a, operation.Syntax, body.Syntax))
+                            ?? AwaitBeforeItsUse(operation);
                 if (after is null)
                 {
                     continue;
@@ -1185,6 +1281,72 @@ internal sealed class RegionRules
                 _report(Diagnostic.Create(Descriptors.PAT033_ArenaObjectUsedAfterAwait, operation.Syntax.GetLocation(), region.Subject, borrowed.Description, line));
             }
         }
+    }
+
+    /// <summary>
+    /// Where a function suspends: each <c>await</c>; an <c>await foreach</c>, whose body and what follows run after its
+    /// first <c>MoveNextAsync</c>; an <c>await using</c>, which awaits <c>DisposeAsync</c> where it ends (a statement's end,
+    /// or a declaration's block's end). What follows the returned node in source order runs after the await.
+    /// </summary>
+    private static List<SyntaxNode> AwaitPoints(IOperation body)
+    {
+        var points = new List<SyntaxNode>();
+        foreach (var operation in OwnOperations(body))
+        {
+            switch (operation)
+            {
+                case IAwaitOperation:
+                    points.Add(operation.Syntax);
+                    break;
+                case IForEachLoopOperation { IsAsynchronous: true } loop:
+                    points.Add(loop.Collection.Syntax);
+                    break;
+                case IUsingOperation { IsAsynchronous: true } statement:
+                    points.Add(statement.Syntax);
+                    break;
+                case IUsingDeclarationOperation { IsAsynchronous: true } declaration when declaration.Syntax.Parent is { } scope:
+                    points.Add(scope);
+                    break;
+            }
+        }
+
+        return points;
+    }
+
+    /// <summary>
+    /// An await that the use of <paramref name="reference"/> waits for: the value is read first, but the store or call it
+    /// is read for runs after a later operand's await (<c>node.Left = await F()</c>, <c>M(node, await G())</c>).
+    /// </summary>
+    private static SyntaxNode? AwaitBeforeItsUse(IOperation reference)
+    {
+        var current = reference;
+        while (current.Parent is { } parent)
+        {
+            switch (parent)
+            {
+                case IConversionOperation or IParenthesizedOperation or IArgumentOperation:
+                case IMemberReferenceOperation member when member.Instance == current:
+                    current = parent;
+                    continue;
+
+                case IAssignmentOperation assignment when assignment.Target == current:
+                    return FirstAwait(new[] { assignment.Value });
+
+                case IInvocationOperation invocation:
+                    return FirstAwait(invocation.Arguments.Where(a => a != current && a.Syntax.SpanStart > current.Syntax.Span.End));
+
+                case IObjectCreationOperation creation:
+                    return FirstAwait(creation.Arguments.Where(a => a != current && a.Syntax.SpanStart > current.Syntax.Span.End));
+
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+
+        static SyntaxNode? FirstAwait(IEnumerable<IOperation> operands)
+            => operands.SelectMany(o => OwnOperations(o).Prepend(o)).OfType<IAwaitOperation>().FirstOrDefault()?.Syntax;
     }
 
     /// <summary>The operations of a function body, not those of the lambdas and local functions inside it.</summary>
