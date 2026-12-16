@@ -1679,7 +1679,7 @@ internal sealed class OwnershipTransfer
 
     private static bool DeclaresSymbols(IPatternOperation pattern)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(pattern))
+        foreach (var operation in pattern.DescendantsAndSelf())
         {
             switch (operation)
             {

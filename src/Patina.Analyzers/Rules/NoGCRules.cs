@@ -114,7 +114,7 @@ internal static class NoGCRules
                         var properties = ImmutableDictionary<string, string?>.Empty;
                         if (finding.Callee is { } target && target.MethodKind != MethodKind.DelegateInvoke
                             && !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, model.Compilation.Assembly)
-                            && AllocationModel.Normalize(target).GetDocumentationCommentId() is { } id)
+                            && OwnershipModel.Normalize(target).GetDocumentationCommentId() is { } id)
                         {
                             properties = properties.Add(ManifestIdProperty, id);
                         }

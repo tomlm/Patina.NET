@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -78,18 +79,10 @@ internal static class OperationHelpers
         return operation is { ConstantValue: { HasValue: true, Value: null } } || operation is IDefaultValueOperation { Type.IsReferenceType: true };
     }
 
-    public static IEnumerable<IOperation> DescendantsAndSelf(IOperation root)
+    /// <summary>Source text for a message: on one line, whitespace collapsed, cut to <paramref name="maxLength"/> characters.</summary>
+    public static string Abbreviate(string text, int maxLength = 48)
     {
-        var stack = new Stack<IOperation>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            var current = stack.Pop();
-            yield return current;
-            foreach (var child in current.ChildOperations)
-            {
-                stack.Push(child);
-            }
-        }
+        text = string.Join(" ", text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length <= maxLength ? text : text.Substring(0, maxLength - 3) + "...";
     }
 }

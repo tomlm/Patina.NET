@@ -53,7 +53,7 @@ internal static class ProducerRules
                     report(Diagnostic.Create(
                         Descriptors.PAT008_OwnershipDiscarded,
                         argument.Syntax.GetLocation(),
-                        Abbreviate(removal.Syntax.ToString())));
+                        OperationHelpers.Abbreviate(removal.Syntax.ToString())));
                 }
             }
 
@@ -69,7 +69,7 @@ internal static class ProducerRules
             report(Diagnostic.Create(
                 Descriptors.PAT008_OwnershipDiscarded,
                 producer.Syntax.GetLocation(),
-                Abbreviate(producer.Syntax.ToString())));
+                OperationHelpers.Abbreviate(producer.Syntax.ToString())));
             return;
         }
 
@@ -85,7 +85,7 @@ internal static class ProducerRules
                 report(Diagnostic.Create(
                     Descriptors.PAT005_EscapesToUnownedStorage,
                     producer.Syntax.GetLocation(),
-                    Abbreviate(producer.Syntax.ToString()),
+                    OperationHelpers.Abbreviate(producer.Syntax.ToString()),
                     destination));
                 break;
 
@@ -93,7 +93,7 @@ internal static class ProducerRules
                 report(Diagnostic.Create(
                     Descriptors.PAT008_OwnershipDiscarded,
                     producer.Syntax.GetLocation(),
-                    Abbreviate(producer.Syntax.ToString())));
+                    OperationHelpers.Abbreviate(producer.Syntax.ToString())));
                 break;
         }
     }
@@ -270,11 +270,5 @@ internal static class ProducerRules
         }
 
         return false;
-    }
-
-    private static string Abbreviate(string text)
-    {
-        text = string.Join(" ", text.Split(new[] { ' ', '\t', '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries));
-        return text.Length <= 48 ? text : text.Substring(0, 45) + "...";
     }
 }

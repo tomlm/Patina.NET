@@ -127,7 +127,7 @@ internal sealed class RegionRules
             }
         }
 
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
+        foreach (var operation in root.DescendantsAndSelf())
         {
             if (operation.Type is { } type && facts.IsArenaObject(type))
             {
@@ -282,7 +282,7 @@ internal sealed class RegionRules
     {
         SeedParameters();
         SolveVariables();
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             CheckSink(operation);
         }
@@ -334,7 +334,7 @@ internal sealed class RegionRules
             }
         }
 
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             var (function, symbol) = operation switch
             {
@@ -365,7 +365,7 @@ internal sealed class RegionRules
     private void SolveVariables()
     {
         var flows = new List<(ISymbol Target, IOperation Value)>();
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             switch (operation)
             {
@@ -814,7 +814,7 @@ internal sealed class RegionRules
 
     private bool Resets(IOperation block, ILocalSymbol allocator)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(block))
+        foreach (var operation in block.DescendantsAndSelf())
         {
             if (operation is IInvocationOperation { Instance: { } instance } call
                 && OperationHelpers.ResolveConditionalInstance(instance) is ILocalReferenceOperation local
@@ -847,7 +847,7 @@ internal sealed class RegionRules
             ILocalFunctionOperation local => local.Symbol,
             _ => null,
         };
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(function))
+        foreach (var operation in function.DescendantsAndSelf())
         {
             RegionValue? captured = operation switch
             {
@@ -874,7 +874,7 @@ internal sealed class RegionRules
 
     private RegionValue? LocalFunctionCaptures(IMethodSymbol localFunction)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             if (operation is ILocalFunctionOperation declaration && SymbolEqualityComparer.Default.Equals(declaration.Symbol, localFunction.OriginalDefinition))
             {
@@ -1232,7 +1232,7 @@ internal sealed class RegionRules
     private void CheckAwaits()
     {
         var functions = new List<(IOperation Body, bool IsAsync)> { (_root, _method.IsAsync) };
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             switch (operation)
             {
@@ -1417,7 +1417,7 @@ internal sealed class RegionRules
     private void CheckResets()
     {
         var arenas = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(_root))
+        foreach (var operation in _root.DescendantsAndSelf())
         {
             if (operation is IInvocationOperation { Instance: { } instance } call && ArenaVariable(instance) is { } arena && IsReset(call))
             {

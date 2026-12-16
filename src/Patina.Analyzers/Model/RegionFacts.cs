@@ -12,7 +12,6 @@ namespace Patina.Analyzers.Model;
 internal sealed class RegionFacts
 {
     private readonly OwnershipModel _model;
-    private readonly ConcurrentDictionary<ITypeSymbol, bool> _arenaTypes = new(SymbolEqualityComparer.Default);
 
     public RegionFacts(OwnershipModel model)
     {
@@ -27,28 +26,7 @@ internal sealed class RegionFacts
     public bool Enabled { get; }
 
     /// <summary>An <c>[ArenaObject]</c> class or struct, or a pointer to one: a value that lives in an arena's region.</summary>
-    public bool IsArenaObject(ITypeSymbol? type)
-    {
-        if (type is IPointerTypeSymbol pointer)
-        {
-            type = pointer.PointedAtType;
-        }
-
-        if (type is not INamedTypeSymbol named)
-        {
-            return false;
-        }
-
-        named = named.OriginalDefinition;
-        if (_arenaTypes.TryGetValue(named, out var result))
-        {
-            return result;
-        }
-
-        result = OwnershipModel.HasPatinaAttribute(named.GetAttributes(), PatinaNames.ArenaObject);
-        _arenaTypes.TryAdd(named, result);
-        return result;
-    }
+    public bool IsArenaObject(ITypeSymbol? type) => _model.IsArenaObject(type);
 
     /// <summary>
     /// Whether <paramref name="parameter"/> only borrows its argument: <c>[Borrowed]</c> (on it or the parameter it
@@ -67,7 +45,7 @@ internal sealed class RegionFacts
             return false;
         }
 
-        method = (method.ReducedFrom ?? method).OriginalDefinition;
+        method = OwnershipModel.Definition(method);
         var ordinal = parameter.Ordinal;
         foreach (var candidate in OwnershipModel.SelfAndOverridden(method))
         {
@@ -112,7 +90,7 @@ internal sealed class RegionFacts
         }
 
         if (parameter.ContainingSymbol is IMethodSymbol method
-            && Inferred((method.ReducedFrom ?? method).OriginalDefinition, parameter.Ordinal) is { Region: InferredRegion.StoredIn } inferred)
+            && Inferred(OwnershipModel.Definition(method), parameter.Ordinal) is { Region: InferredRegion.StoredIn } inferred)
         {
             target = inferred.StoredInTarget;
             return true;
@@ -128,7 +106,7 @@ internal sealed class RegionFacts
     public IReadOnlyList<string?> GetRegionOf(IMethodSymbol method)
     {
         List<string?>? result = null;
-        method = (method.ReducedFrom ?? method).OriginalDefinition;
+        method = OwnershipModel.Definition(method);
         foreach (var candidate in OwnershipModel.SelfAndOverridden(method))
         {
             foreach (var attribute in candidate.GetReturnTypeAttributes())

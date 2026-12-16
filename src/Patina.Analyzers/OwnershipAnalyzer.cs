@@ -225,7 +225,9 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members : consumesReceiver ? OwnsMembers(type) : null;
+            IReadOnlyList<ISymbol>? members = isEntry ? tracker!.Members
+                : consumesReceiver && OwnershipModel.OwnsMembers(type) is { IsEmpty: false } owned ? owned
+                : null;
 
             var graph = context.GetControlFlowGraph(block);
             var captured = CaptureAnalysis.Analyze(root, model, tracking);
@@ -281,7 +283,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
     /// <summary>Does the body create, receive, or take ownership of anything? Skips the CFG for the vast majority of methods.</summary>
     private static bool MayTrackOwnership(IOperation body, OwnershipModel model, DisposableTracking tracking)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(body))
+        foreach (var operation in body.DescendantsAndSelf())
         {
             switch (operation)
             {
@@ -309,24 +311,6 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
-    }
-
-    /// <summary>The type's own instance <c>[Owns]</c> fields and properties (null when it has none).</summary>
-    private static IReadOnlyList<ISymbol>? OwnsMembers(INamedTypeSymbol type)
-    {
-        List<ISymbol>? members = null;
-        foreach (var member in type.GetMembers())
-        {
-            switch (member)
-            {
-                case IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } field when OwnershipModel.IsOwnsMember(field):
-                case IPropertySymbol { IsStatic: false, IsIndexer: false } property when OwnershipModel.IsOwnsMember(property):
-                    (members ??= new List<ISymbol>()).Add(member.OriginalDefinition);
-                    break;
-            }
-        }
-
-        return members;
     }
 
     private static bool HasOwnsParameter(IMethodSymbol method)

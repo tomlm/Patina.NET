@@ -22,99 +22,26 @@ namespace Patina.Analyzers.Model;
 /// </remarks>
 internal sealed class AllocationInference
 {
-    private const int MaxRounds = 30;
-
     private readonly AllocationModel _model;
-    private readonly object _gate;
     private readonly ConcurrentDictionary<IMethodSymbol, CallJudgement> _final = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semanticModels = new();
-
-    // Solve state, only touched under _gate.
-    private readonly Dictionary<IMethodSymbol, CallJudgement> _provisional = new(SymbolEqualityComparer.Default);
-    private readonly List<IMethodSymbol> _solving = new();
-
-    [System.ThreadStatic]
-    private static AllocationInference? t_solving;
+    private readonly FixedPointSolver<CallJudgement> _solver;
 
     public AllocationInference(AllocationModel model)
     {
         _model = model;
-        _gate = model.Ownership.InferenceGate;
+
+        // Only a new verdict replaces the old one: a reason found again through the cycle would embed the last round's
+        // reason and grow ('NG2 allocates: NG3 allocates: NG2 allocates: ...').
+        _solver = new FixedPointSolver<CallJudgement>(
+            model.Ownership.InferenceGate,
+            static _ => CallJudgement.Free,
+            Compute,
+            static (next, previous) => next.Verdict == previous.Verdict);
     }
 
     /// <summary>The verdict for a call to <paramref name="method"/>, a method of this compilation called without dispatch.</summary>
     public CallJudgement Judge(IMethodSymbol method)
-    {
-        method = AllocationModel.Normalize(method);
-        if (_final.TryGetValue(method, out var known))
-        {
-            return known;
-        }
-
-        lock (_gate)
-        {
-            if (_final.TryGetValue(method, out known))
-            {
-                return known;
-            }
-
-            if (t_solving == this)
-            {
-                // Reached again while solving: the current verdict, joining the solve if new.
-                if (!_provisional.TryGetValue(method, out var provisional))
-                {
-                    provisional = CallJudgement.Free;
-                    _provisional[method] = provisional;
-                    _solving.Add(method);
-                }
-
-                return provisional;
-            }
-
-            var previous = t_solving;
-            t_solving = this;
-            try
-            {
-                _provisional[method] = CallJudgement.Free;
-                _solving.Add(method);
-                for (var round = 0; round < MaxRounds; round++)
-                {
-                    var changed = false;
-                    for (var i = 0; i < _solving.Count; i++)
-                    {
-                        var current = _solving[i];
-                        var next = Compute(current);
-
-                        // Only a new verdict replaces the old one: a reason found again through the cycle would embed the
-                        // last round's reason and grow ('NG2 allocates: NG3 allocates: NG2 allocates: ...').
-                        if (next.Verdict != _provisional[current].Verdict)
-                        {
-                            changed = true;
-                            _provisional[current] = next;
-                        }
-                    }
-
-                    if (!changed)
-                    {
-                        break;
-                    }
-                }
-
-                foreach (var solved in _solving)
-                {
-                    _final.TryAdd(solved, _provisional[solved]);
-                }
-
-                return _final[method];
-            }
-            finally
-            {
-                _provisional.Clear();
-                _solving.Clear();
-                t_solving = previous;
-            }
-        }
-    }
+        => _solver.Solve(OwnershipModel.Normalize(method), _final, (solved, judgement) => _final.TryAdd(solved, judgement));
 
     private CallJudgement Compute(IMethodSymbol method)
     {
@@ -244,11 +171,7 @@ internal sealed class AllocationInference
         }
     }
 
-    private SemanticModel SemanticModelFor(SyntaxTree tree)
-        => _semanticModels.GetOrAdd(tree, t =>
-#pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
-            _model.Compilation.GetSemanticModel(t));
-#pragma warning restore RS1030
+    private SemanticModel SemanticModelFor(SyntaxTree tree) => _model.Ownership.SemanticModelFor(tree);
 
     /// <summary>
     /// The body to read: false when there is none (abstract, extern, a partial method without an implementation); true
@@ -275,10 +198,7 @@ internal sealed class AllocationInference
                 return false;
         }
 
-        var semanticModel = _semanticModels.GetOrAdd(syntax.SyntaxTree, tree =>
-#pragma warning disable RS1030 // Inference reads the bodies of other methods in the compilation, which no analyzer callback hands over.
-            _model.Compilation.GetSemanticModel(tree));
-#pragma warning restore RS1030
+        var semanticModel = SemanticModelFor(syntax.SyntaxTree);
         body = semanticModel.GetOperation(syntax) switch
         {
             ILocalFunctionOperation local => (IOperation?)local.Body ?? local.IgnoredBody,

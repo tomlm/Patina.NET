@@ -82,7 +82,7 @@ internal static class ReceiverContractRules
             return;
         }
 
-        var returned = operation.ReturnedValue is { } value ? Abbreviate(value.Syntax.ToString()) : "nothing";
+        var returned = operation.ReturnedValue is { } value ? OperationHelpers.Abbreviate(value.Syntax.ToString()) : "nothing";
         var location = operation.ReturnedValue?.Syntax.GetLocation() ?? operation.Syntax.GetLocation();
         if (OwnershipModel.HasPatinaAttribute(method.GetReturnTypeAttributes(), PatinaNames.ReturnsReceiver))
         {
@@ -274,10 +274,4 @@ internal static class ReceiverContractRules
 
     private static Location AttributeLocation(AttributeData attribute, Location fallback)
         => attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax ? syntax.GetLocation() : fallback;
-
-    private static string Abbreviate(string text)
-    {
-        text = string.Join(" ", text.Split(new[] { ' ', '\t', '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries));
-        return text.Length <= 48 ? text : text.Substring(0, 45) + "...";
-    }
 }

@@ -279,9 +279,7 @@ public sealed class DisposeFixer : PatinaFixer
     private static ITypeSymbol MemberType(ISymbol member) => member is IFieldSymbol field ? field.Type : ((IPropertySymbol)member).Type;
 
     private static IEnumerable<ISymbol> OwnedMembers(INamedTypeSymbol type)
-        => type.GetMembers()
-            .Where(m => m is IFieldSymbol { IsStatic: false, IsImplicitlyDeclared: false } or IPropertySymbol { IsStatic: false, IsIndexer: false })
-            .Where(OwnershipModel.IsOwnsMember)
+        => OwnershipModel.OwnsMembers(type)
             .OrderBy(m => m.Locations[0].SourceTree?.FilePath, System.StringComparer.Ordinal)
             .ThenBy(m => m.Locations[0].SourceSpan.Start);
 

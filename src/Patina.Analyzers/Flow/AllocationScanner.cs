@@ -889,9 +889,5 @@ internal sealed class AllocationScanner
 
     private static string Display(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
 
-    public static string Abbreviate(string text)
-    {
-        text = string.Join(" ", text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
-        return text.Length <= 60 ? text : text.Substring(0, 57) + "...";
-    }
+    private static string Abbreviate(string text) => OperationHelpers.Abbreviate(text, 60);
 }

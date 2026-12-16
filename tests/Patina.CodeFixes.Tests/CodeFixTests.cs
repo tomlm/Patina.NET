@@ -319,7 +319,7 @@ public class LeakFixerTests
 public class DoubleReleaseFixerTests
 {
     [Fact]
-    public Task Removes_A_Definite_Second_Release() => VerifyFix<DoubleReleaseFixer>.RunAsync(
+    public Task Removes_A_Definite_Second_Release() => VerifyFix<RemoveReleaseFixer>.RunAsync(
         """
         using System.Buffers;
 
@@ -349,7 +349,7 @@ public class DoubleReleaseFixerTests
         EquivalenceKeys.RemoveRelease);
 
     [Fact]
-    public Task Not_Offered_When_Only_Some_Paths_Released() => VerifyFix<DoubleReleaseFixer>.NotOfferedAsync(
+    public Task Not_Offered_When_Only_Some_Paths_Released() => VerifyFix<RemoveReleaseFixer>.NotOfferedAsync(
         """
         using System.Buffers;
 

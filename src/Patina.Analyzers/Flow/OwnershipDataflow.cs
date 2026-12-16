@@ -91,7 +91,7 @@ internal static class OwnershipDataflow
         FlowEvents events,
         CancellationToken cancellationToken)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
+        foreach (var operation in root.DescendantsAndSelf())
         {
             if (operation is IFlowAnonymousFunctionOperation lambda)
             {
@@ -343,7 +343,7 @@ internal static class OwnershipDataflow
 
         private static bool MentionsDisposedFlag(IOperation condition)
         {
-            foreach (var operation in OperationHelpers.DescendantsAndSelf(condition))
+            foreach (var operation in condition.DescendantsAndSelf())
             {
                 var name = operation switch
                 {

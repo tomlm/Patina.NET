@@ -727,7 +727,7 @@ internal sealed class FunctionContext
 
     private void Collect(IOperation root, List<ISimpleAssignmentOperation> assignments)
     {
-        foreach (var operation in OperationHelpers.DescendantsAndSelf(root))
+        foreach (var operation in root.DescendantsAndSelf())
         {
             switch (operation)
             {
