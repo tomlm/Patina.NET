@@ -109,8 +109,11 @@ internal static class ProducerRules
     {
         var child = producer;
         var parent = producer.Parent;
+        // Through what passes the value on: parentheses, conversions, '??', the arms of '?:' and of a switch expression.
         while (parent is IConversionOperation { Conversion.IsUserDefined: false } or IParenthesizedOperation or ICoalesceOperation
-               || (parent is IConditionalOperation conditional && conditional.Condition != child))
+               || (parent is IConditionalOperation conditional && conditional.Condition != child)
+               || (parent is ISwitchExpressionArmOperation arm && arm.Value == child)
+               || (parent is ISwitchExpressionOperation switchExpression && switchExpression.Value != child))
         {
             child = parent;
             parent = parent.Parent;
@@ -167,23 +170,51 @@ internal static class ProducerRules
             case IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: false } }:
                 return (Verdict.Escapes, "an array element");
 
+            // [File.OpenRead(p)]: a collection expression's element, like an array initializer's.
+            case { Kind: OperationKind.None, Syntax: CollectionExpressionSyntax }:
+                return (Verdict.Escapes, "a collection element");
+
+            // (File.OpenRead(p), 1): kept in a tuple local or deconstructed, where nothing follows it. Returned or passed on,
+            // it goes to the caller or callee as before.
+            case ITupleOperation tuple:
+                return OperationHelpers.GetConsumer(tuple, out _) is IReturnOperation or IArgumentOperation
+                    ? (Verdict.Fine, string.Empty)
+                    : (Verdict.Escapes, "a tuple element");
+
             // A temporary used once and dropped: File.OpenRead(p).CopyTo(target), File.OpenRead(p).Length.
             case IInvocationOperation invocation when invocation.Instance == child:
-                // Released or consumed ([Consuming]) by the call, or carried on by a fluent call: a [return: This] result is
-                // the owned temporary itself, and is judged where it goes in turn.
-                var callOwnership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
-                var releases = callOwnership.ReleasesReceiver || callOwnership.Consuming || callOwnership.ReturnsReceiver;
-                var fluent = invocation.Type is { } returned && child.Type is { } receiver
-                             && (SymbolEqualityComparer.Default.Equals(returned, receiver) || InheritsFrom(receiver, returned));
-                return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);
+                return JudgeReceiverCall(model, tracking, invocation, child);
 
             case IPropertyReferenceOperation property when property.Instance == child:
             case IFieldReferenceOperation field when field.Instance == child:
                 return (Verdict.Discarded, string.Empty);
 
+            // File.OpenRead(p)?.Length, File.OpenRead(p)?.Dispose(): the same, through '?.'.
+            case IConditionalAccessOperation access when access.Operation == child:
+                return access.WhenNotNull switch
+                {
+                    IInvocationOperation { Instance: IConditionalAccessInstanceOperation } call => JudgeReceiverCall(model, tracking, call, child),
+                    IPropertyReferenceOperation { Instance: IConditionalAccessInstanceOperation }
+                        or IFieldReferenceOperation { Instance: IConditionalAccessInstanceOperation } => (Verdict.Discarded, string.Empty),
+                    _ => (Verdict.Fine, string.Empty),
+                };
+
             default:
                 return (Verdict.Fine, string.Empty);
         }
+    }
+
+    /// <summary>
+    /// A call on an owned temporary: fine when the call releases or consumes it ([Consuming]), or carries it on (a
+    /// [return: This] or fluent result is the temporary itself, judged where it goes in turn); otherwise it is dropped.
+    /// </summary>
+    private static (Verdict Verdict, string Destination) JudgeReceiverCall(OwnershipModel model, DisposableTracking tracking, IInvocationOperation invocation, IOperation receiver)
+    {
+        var callOwnership = model.GetMethodOwnership(invocation.TargetMethod, tracking);
+        var releases = callOwnership.ReleasesReceiver || callOwnership.Consuming || callOwnership.ReturnsReceiver;
+        var fluent = invocation.Type is { } returned && receiver.Type is { } receiverType
+                     && (SymbolEqualityComparer.Default.Equals(returned, receiverType) || InheritsFrom(receiverType, returned));
+        return releases || fluent ? (Verdict.Fine, string.Empty) : (Verdict.Discarded, string.Empty);
     }
 
     private static (Verdict Verdict, string Destination) JudgeArgument(OwnershipModel model, DisposableTracking tracking, IArgumentOperation argument)

@@ -55,19 +55,7 @@ internal static class BorrowRules
     }
 
     private static bool IsBorrowedParameter(OwnershipModel model, DisposableTracking tracking, IParameterSymbol parameter)
-    {
-        if (parameter.RefKind is not (RefKind.None or RefKind.In)
-            || parameter.ContainingSymbol is not IMethodSymbol method
-            || method.MethodKind == MethodKind.AnonymousFunction
-            || !model.IsTracked(parameter.Type, tracking))
-        {
-            return false;
-        }
-
-        // [Owns], [Releases(nameof(p))], and manifest facts all mean the method may release it.
-        return model.GetMethodOwnership(method, tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.Borrows
-               && !OwnershipModel.IsOwnsParameter(parameter);
-    }
+        => model.IsTracked(parameter.Type, tracking) && model.IsBorrowedParameter(parameter, tracking);
 
     private static bool IsBorrowedMember(OwnershipModel model, DisposableTracking tracking, ISymbol member, ITypeSymbol type)
     {

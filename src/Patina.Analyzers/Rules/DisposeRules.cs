@@ -102,7 +102,13 @@ internal sealed class DisposeTracker
     }
 
     /// <summary>Whether the dataflow should track the members through this method.</summary>
-    public bool IsEntry(IMethodSymbol method) => _entries.Contains(method.OriginalDefinition);
+    public bool IsEntry(IMethodSymbol method) => _entries.Contains(Key(method));
+
+    /// <summary>
+    /// A method as the tracker knows it: its original definition, and for a partial method its declaration, which is what
+    /// the type's members list. The body being analyzed belongs to the implementation part.
+    /// </summary>
+    private static IMethodSymbol Key(IMethodSymbol method) => (method.PartialDefinitionPart ?? method).OriginalDefinition;
 
     /// <summary>For <c>Dispose(bool disposing)</c>, the parameter to assume true.</summary>
     public static IParameterSymbol? GetDisposingParameter(IMethodSymbol method)
@@ -157,11 +163,11 @@ internal sealed class DisposeTracker
             if (SymbolEqualityComparer.Default.Equals(target.ContainingType?.OriginalDefinition, _type.OriginalDefinition)
                 && (invocation.Instance is null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
             {
-                facts.Calls.Add(target.OriginalDefinition);
+                facts.Calls.Add(Key(target));
             }
         }
 
-        _facts[method.OriginalDefinition] = facts;
+        _facts[Key(method)] = facts;
     }
 
     /// <summary>Records the members the dataflow found not released on every path of an entry.</summary>
@@ -176,20 +182,17 @@ internal sealed class DisposeTracker
             }
         }
 
-        _unreleased[entry.OriginalDefinition] = unreleased;
+        _unreleased[Key(entry)] = unreleased;
     }
 
     public void Report(SymbolAnalysisContext context)
     {
         if (_entries.IsEmpty)
         {
+            var advice = NoDisposeAdvice();
             foreach (var member in Members)
             {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    Descriptors.PAT006_OwnedMemberNotReleased,
-                    member.Locations[0],
-                    member.Name,
-                    $"'{_type.Name}' has no Dispose method to release it; declare ': IDisposable' and Patina generates one"));
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT006_OwnedMemberNotReleased, member.Locations[0], member.Name, advice));
             }
 
             return;
@@ -216,6 +219,35 @@ internal sealed class DisposeTracker
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// What a type with [Owns] members and no Dispose of its own can do: declare <c>IDisposable</c> (Patina generates
+    /// Dispose); with a disposable base, be <c>partial</c> so Patina overrides its <c>Dispose(bool)</c>; with a disposable
+    /// base that has none to override, re-implement <c>IDisposable</c>.
+    /// </summary>
+    private string NoDisposeAdvice()
+    {
+        if (!_type.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_IDisposable) || _type.BaseType is not { } baseType)
+        {
+            return $"'{_type.Name}' has no Dispose method to release it; declare ': IDisposable' and Patina generates one";
+        }
+
+        for (var current = baseType; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers("Dispose"))
+            {
+                if (member is IMethodSymbol { Parameters.Length: 1, IsStatic: false } method
+                    && method.Parameters[0].Type.SpecialType == SpecialType.System_Boolean
+                    && (method.IsVirtual || method.IsAbstract || method.IsOverride) && !method.IsSealed
+                    && method.DeclaredAccessibility != Accessibility.Private)
+                {
+                    return $"'{_type.Name}' has no Dispose(bool) override to release it; make it partial and Patina overrides '{current.Name}.Dispose(bool)'";
+                }
+            }
+        }
+
+        return $"its base '{baseType.Name}' is disposable but has no virtual Dispose(bool) to override; re-implement IDisposable on '{_type.Name}' and release it there";
     }
 
     /// <summary>Whether any method of the type that <paramref name="entry"/> (transitively) calls releases the member.</summary>
@@ -272,11 +304,11 @@ internal sealed class DisposeTracker
 
             if (model.GetMethodOwnership(method).ReleasesReceiver)
             {
-                primary.Add(method.OriginalDefinition);
+                primary.Add(Key(method));
             }
             else if (GetDisposingParameter(method) is not null || method is { Name: "DisposeAsyncCore", Parameters.Length: 0 })
             {
-                secondary.Add(method.OriginalDefinition);
+                secondary.Add(Key(method));
             }
         }
 

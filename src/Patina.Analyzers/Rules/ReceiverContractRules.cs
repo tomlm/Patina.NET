@@ -53,6 +53,8 @@ internal static class ReceiverContractRules
         {
             var reason = method.IsStatic
                 ? "is static, so there is no receiver to return"
+                : method.MethodKind is not (MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation)
+                    ? "is not an ordinary method; only a method call carries its receiver through"
                 : method.ReturnsVoid
                     ? "returns void; it must return its receiver"
                     : !IsReceiverType(method.ReturnType, method.ContainingType)
