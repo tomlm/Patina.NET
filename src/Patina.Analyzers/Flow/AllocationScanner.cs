@@ -90,6 +90,29 @@ internal sealed class AllocationScanner
             case IThrowOperation:
                 return;
 
+            // nameof(c.Name) is a constant: nothing in it runs.
+            case INameOfOperation:
+                return;
+
+            case IUnaryOperation { OperatorMethod: { } unaryOperator } unary:
+                Call(unary, unaryOperator, isVirtual: false);
+                VisitChildren(unary);
+                return;
+
+            case IIncrementOrDecrementOperation { OperatorMethod: { } incrementOperator } increment:
+                Call(increment, incrementOperator, isVirtual: false);
+                VisitChildren(increment);
+                return;
+
+            case IDeconstructionAssignmentOperation deconstruction:
+                if (deconstruction.Syntax is AssignmentExpressionSyntax assignmentSyntax && deconstruction.SemanticModel is { } deconstructionModel)
+                {
+                    CallDeconstruct(deconstruction, deconstructionModel.GetDeconstructionInfo(assignmentSyntax));
+                }
+
+                VisitChildren(deconstruction);
+                return;
+
             case ILocalFunctionOperation local:
                 if (_scannedLocalFunctions.Add(local.Symbol) && _scanLocalFunction(local.Symbol))
                 {
@@ -382,8 +405,42 @@ internal sealed class AllocationScanner
         VisitChildren(array);
     }
 
+    /// <summary>The <c>Deconstruct</c> methods a deconstruction calls, nested ones too; a tuple calls none.</summary>
+    private void CallDeconstruct(IOperation operation, DeconstructionInfo info)
+    {
+        if (info.Method is { } method)
+        {
+            Call(operation, method, isVirtual: false);
+        }
+
+        foreach (var nested in info.Nested)
+        {
+            CallDeconstruct(operation, nested);
+        }
+    }
+
+    /// <summary>A lambda converted to <c>Expression&lt;T&gt;</c>: building the tree allocates its nodes.</summary>
+    private static bool IsExpressionTree(ITypeSymbol? type)
+    {
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            if (current is { Name: "Expression" or "LambdaExpression" } && current.ContainingNamespace?.ToDisplayString() == "System.Linq.Expressions")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void VisitConversion(IConversionOperation conversion)
     {
+        if (IsExpressionTree(conversion.Type) && OperationHelpers.Unwrap(conversion.Operand) is IAnonymousFunctionOperation)
+        {
+            Allocation(conversion, $"'{Abbreviate(conversion.Operand.Syntax.ToString())}' builds an expression tree");
+            return; // the lambda's body is data, not code that runs
+        }
+
         if (conversion.Conversion.IsUserDefined)
         {
             Call(conversion, conversion.Conversion.MethodSymbol, isVirtual: false);
@@ -581,8 +638,14 @@ internal sealed class AllocationScanner
 
     private void VisitForEach(IForEachLoopOperation forEach)
     {
-        if (forEach.Syntax is ForEachStatementSyntax syntax && forEach.SemanticModel is { } semanticModel && !forEach.IsAsynchronous)
+        // 'foreach (var x in ...)' and 'foreach (var (a, b) in ...)' alike.
+        if (forEach.Syntax is CommonForEachStatementSyntax syntax && forEach.SemanticModel is { } semanticModel && !forEach.IsAsynchronous)
         {
+            if (syntax is ForEachVariableStatementSyntax deconstructing)
+            {
+                CallDeconstruct(forEach, semanticModel.GetDeconstructionInfo(deconstructing));
+            }
+
             var info = semanticModel.GetForEachStatementInfo(syntax);
             var collectionType = forEach.Collection is IConversionOperation { IsImplicit: true } converted ? converted.Operand.Type : forEach.Collection.Type;
             var lowered = collectionType is IArrayTypeSymbol

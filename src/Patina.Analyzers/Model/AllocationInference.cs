@@ -84,12 +84,14 @@ internal sealed class AllocationInference
                     {
                         var current = _solving[i];
                         var next = Compute(current);
+
+                        // Only a new verdict replaces the old one: a reason found again through the cycle would embed the
+                        // last round's reason and grow ('NG2 allocates: NG3 allocates: NG2 allocates: ...').
                         if (next.Verdict != _provisional[current].Verdict)
                         {
                             changed = true;
+                            _provisional[current] = next;
                         }
-
-                        _provisional[current] = next;
                     }
 
                     if (!changed)
@@ -148,7 +150,20 @@ internal sealed class AllocationInference
                 parts.AddRange(Initializers(type));
             }
 
-            if (body is null || AllocationModel.CallsBaseImplicitly(method))
+            // A primary constructor's ': Base(args)': the base constructor it names, with its arguments.
+            if (AllocationModel.PrimaryConstructorBaseCall(method) is { } baseCall)
+            {
+                var baseOperation = SemanticModelFor(baseCall.SyntaxTree).GetOperation(baseCall);
+                if (baseOperation is not null)
+                {
+                    parts.Add((baseOperation, null));
+                }
+                else if (SemanticModelFor(baseCall.SyntaxTree).GetSymbolInfo(baseCall).Symbol is IMethodSymbol named)
+                {
+                    implicitBase = named;
+                }
+            }
+            else if (AllocationModel.CallsBaseImplicitly(method))
             {
                 implicitBase = AllocationModel.ImplicitBaseConstructor(type);
             }
@@ -254,6 +269,8 @@ internal sealed class AllocationInference
                 return !method.IsAbstract && !method.IsExtern; // an auto-property: reads or writes its field
             case TypeDeclarationSyntax:
                 return true; // a primary constructor: stores its parameters
+            case ParameterSyntax when method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet:
+                return true; // a positional record property: an auto-property
             case MethodDeclarationSyntax { Body: null, ExpressionBody: null }:
                 return false;
         }
