@@ -312,6 +312,9 @@ public unsafe struct NativeArray<T> : IDisposable
     /// <summary>The elements it exposes: the length it was rented with, at most the slot's.</summary>
     public readonly int Length => _pool == null ? 0 : _length;
 
+    /// <summary>Whether the array has no elements (including a default or returned array).</summary>
+    public readonly bool IsEmpty => Length == 0;
+
     /// <summary>The slot's first element, or null for a default or returned array.</summary>
     internal readonly T* Pointer => _pool == null ? null : _data;
 
@@ -334,6 +337,21 @@ public unsafe struct NativeArray<T> : IDisposable
 
     /// <summary>An element of the slot.</summary>
     public readonly ref T this[int index] => ref Span[index];
+
+    /// <summary>The elements, as a span.</summary>
+    public readonly Span<T> AsSpan() => Span;
+
+    /// <summary>The elements from <paramref name="start"/> on.</summary>
+    public readonly Span<T> AsSpan(int start) => Span[start..];
+
+    /// <summary><paramref name="length"/> elements from <paramref name="start"/>.</summary>
+    public readonly Span<T> AsSpan(int start, int length) => Span.Slice(start, length);
+
+    /// <summary><paramref name="length"/> elements from <paramref name="start"/>; what a range (<c>a[1..3]</c>) calls.</summary>
+    public readonly Span<T> Slice(int start, int length) => Span.Slice(start, length);
+
+    /// <summary>Enumerates the elements, by reference, with no allocation.</summary>
+    public readonly Span<T>.Enumerator GetEnumerator() => Span.GetEnumerator();
 
     /// <summary>Returns the slot to its pool. Safe to call twice on the same array; a copy returning it again throws.</summary>
     /// <exception cref="InvalidOperationException">The slot was already returned through a copy of this array.</exception>

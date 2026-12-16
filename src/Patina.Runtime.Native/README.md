@@ -36,7 +36,7 @@ GC's view.
 | Type | What it is |
 | --- | --- |
 | `NativeArrayPool<T>` | A fixed number of fixed-length slots of an unmanaged `T` in one native block: `pool.New(n)` lends a slot's first `n` elements as a `NativeArray<T>`, not cleared (`pool.NewZeroed(n)` clears them), and throws at the limit (its capacity, or less with `WithLimit(n)`); `pool.TryNew(n, out var array)` returns false instead. Disposing the array returns the slot, and a copy returning a slot twice always throws. |
-| `NativeArray<T>` | An array in a slot of a `NativeArrayPool<T>`: `Length`, `Span`, `Value`, a `ref` indexer. Owned: dispose it exactly once; it must not outlive its pool. |
+| `NativeArray<T>` | An array in a slot of a `NativeArrayPool<T>`: `Length`, `IsEmpty`, `Span`, `AsSpan(...)`, `Slice` and ranges (`a[1..^1]`), `foreach` by reference, `Value`, a `ref` indexer, as `RentedArray<T>` has. Owned: dispose it exactly once; it must not outlive its pool. |
 | `NativeObjectPool<T>` | A pool of `[NativeObject]` structs that declare `IDisposable`, one per slot: `pool.New(args)` (generated per constructor) runs the constructor in place and returns the object's handle, which owns its slot; disposing the handle returns it. `NativeObjectPool<T>.Shared` is a thread-safe pool per type. |
 | `NativeArena` | A bump arena over native chunks that double as it grows: `New<T>()`, `NewArray<T>(n)`, `arena.New<Node>(args)` for a `[NativeObject]` struct, freed all at once by `Reset()`, `Trim()` or `Dispose()`. |
 | `NativeMemoryManager<T>` | Lends a native block or a `NativeArray<T>` to `Memory<T>`-based APIs (`Stream.ReadAsync`, sockets, pipelines). Create it once and retarget it. |

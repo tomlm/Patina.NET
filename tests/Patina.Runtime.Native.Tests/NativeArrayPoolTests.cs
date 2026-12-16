@@ -5,6 +5,51 @@ namespace Patina.Runtime.Native.Tests;
 public class NativeArrayPoolTests
 {
     [Fact]
+    public void A_Native_Array_Slices_Ranges_And_Enumerates_Like_A_Rented_Array()
+    {
+        using var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 5);
+        using var array = pool.NewZeroed();
+        for (var i = 0; i < array.Length; i++)
+        {
+            array[i] = i * 10;
+        }
+
+        Assert.False(array.IsEmpty);
+        Assert.Equal(new[] { 0, 10, 20, 30, 40 }, array.AsSpan().ToArray());
+        Assert.Equal(new[] { 20, 30, 40 }, array.AsSpan(2).ToArray());
+        Assert.Equal(new[] { 10, 20 }, array.AsSpan(1, 2).ToArray());
+        Assert.Equal(new[] { 10, 20 }, array.Slice(1, 2).ToArray());
+        Assert.Equal(new[] { 10, 20, 30 }, array[1..4].ToArray());
+        Assert.Equal(new[] { 30, 40 }, array[^2..].ToArray());
+
+        var total = 0;
+        foreach (ref var value in array)
+        {
+            total += value;
+            value++;
+        }
+
+        Assert.Equal(100, total);
+        Assert.Equal(1, array[0]);
+    }
+
+    [Fact]
+    public void A_Default_Or_Returned_Native_Array_Is_Empty()
+    {
+        Assert.True(default(NativeArray<int>).IsEmpty);
+        Assert.Equal(0, default(NativeArray<int>).AsSpan().Length);
+
+        using var pool = new NativeArrayPool<int>(capacity: 1, slotLength: 3);
+        var array = pool.New();
+        array.Dispose();
+        Assert.True(array.IsEmpty);
+        foreach (var _ in array)
+        {
+            Assert.Fail("a returned array has no elements");
+        }
+    }
+
+    [Fact]
     public void NewZeroed_Hands_Out_Zeroed_Slots_Of_The_Slot_Length()
     {
         using var pool = new NativeArrayPool<int>(capacity: 2, slotLength: 8);
