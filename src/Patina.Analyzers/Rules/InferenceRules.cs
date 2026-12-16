@@ -48,6 +48,12 @@ internal static class InferenceRules
                 missing.Add(($"param:Owns:{parameter.Name}", $"[Owns] on '{parameter.Name}'"));
             }
 
+            // An out parameter the body only writes owned values to: its callers own them.
+            if (fact.OwnedOut && !OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.Owned))
+            {
+                missing.Add(($"param:Owned:{parameter.Name}", $"[Owned] on '{parameter.Name}'"));
+            }
+
             // Region facts matter to callers only for arena objects (a delegate parameter's would be noise here).
             if (!model.IsArenaObject(parameter.Type)
                 || OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.Borrowed)
