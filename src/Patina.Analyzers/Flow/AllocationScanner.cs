@@ -658,6 +658,20 @@ internal sealed class AllocationScanner
                 Allocation(forEach.Collection, $"foreach over '{Abbreviate(forEach.Collection.Syntax.ToString())}' allocates its enumerator ({Display(enumerator)}); use a type with a struct enumerator, a span, or a for loop");
             }
 
+            else if (!lowered && info.GetEnumeratorMethod is { } getEnumerator)
+            {
+                // A struct enumerator: the loop calls GetEnumerator, MoveNext, Current and Dispose, which are judged like
+                // any call (the built-in manifest vouches for the BCL's, a body in this compilation is read).
+                Call(forEach.Collection, getEnumerator, isVirtual: false);
+                Call(forEach.Collection, info.MoveNextMethod, isVirtual: false);
+                Call(forEach.Collection, info.CurrentProperty?.GetMethod, isVirtual: false);
+                // The loop disposes the enumerator through IDisposable: the call that runs is the struct's own Dispose.
+                if (info.DisposeMethod is { } dispose)
+                {
+                    Call(forEach.Collection, getEnumerator.ReturnType.FindImplementationForInterfaceMember(dispose) as IMethodSymbol ?? dispose, isVirtual: false);
+                }
+            }
+
             if (info.ElementConversion.IsBoxing)
             {
                 Allocation(forEach, $"each element is boxed to '{info.ElementType?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'");

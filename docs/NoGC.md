@@ -58,7 +58,12 @@ Allowed:
   delegate is passed: its body is checked (`span.Sort(static (a, b) => ...)` with a `ToString()` inside is PAT051), as
   local functions are.
 - **`lock`**, on an object (`Monitor`) or a `System.Threading.Lock`.
-- **`foreach` over arrays, spans, strings and struct enumerators** (`List<T>`, ZLinq).
+- **`foreach` over arrays, spans and strings**, and over a **struct enumerator** whose `GetEnumerator`, `MoveNext`,
+  `Current` and `Dispose` are allocation-free. The built-in manifest vouches for the BCL's (`List<T>`,
+  `Dictionary<TKey, TValue>` and its `Keys`/`Values`, `HashSet<T>`, `Queue<T>`, `Stack<T>`, `LinkedList<T>`,
+  `ImmutableArray<T>`, `ArraySegment<T>`); an enumerator in your project is read like any other code. Another library's
+  is PAT052 (once per loop) until a manifest vouches for it: one `T:` line covers an enumerator type and its members,
+  next to an `M:` line for the collection's `GetEnumerator`. `SortedSet<T>`'s enumerator allocates, so it isn't listed.
 - **`stackalloc`, structs, spans.**
 - **Patina's allocators:** `ArrayPool<T>.New`/`TryNew`/`NewZeroed`, `ObjectPool<T>`, `Arena.New`/`NewArray`, and their
   Patina.Runtime.Native partners. They may allocate while a pool or arena grows to its working size: `[NoGC]` means

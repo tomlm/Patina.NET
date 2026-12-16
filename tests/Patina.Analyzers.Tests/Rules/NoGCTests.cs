@@ -154,6 +154,50 @@ public class NoGCTests
         """);
 
     [Fact]
+    public Task A_Struct_Enumerator_Is_Judged_By_What_Foreach_Calls() => VerifyAnalyzerAsync(Usings + """
+        public struct Noisy
+        {
+            public Enumerator GetEnumerator() => default;
+
+            public struct Enumerator
+            {
+                private int _i;
+                public int Current => _i;
+                public bool MoveNext() => new object() is not null && ++_i < 3;
+            }
+        }
+
+        public struct Quiet
+        {
+            public Enumerator GetEnumerator() => default;
+
+            public struct Enumerator
+            {
+                private int _i;
+                public int Current => _i;
+                public bool MoveNext() => ++_i < 3;
+            }
+        }
+
+        public static class C
+        {
+            [NoGC]
+            public static int Run(Noisy noisy, Quiet quiet, List<int> list, Dictionary<int, int> map, HashSet<int> set, SortedSet<int> sorted)
+            {
+                var total = 0;
+                foreach (var x in {|PAT051:noisy|}) total += x;     // its MoveNext allocates
+                foreach (var x in quiet) total += x;                 // read, and allocation-free
+                foreach (var x in list) total += x;                  // the BCL's, vouched for by the built-in manifest
+                foreach (var pair in map) total += pair.Value;
+                foreach (var key in {|PAT052:map.Keys|}) total += key;  // Keys allocates its collection on first use
+                foreach (var x in set) total += x;
+                foreach (var x in {|PAT052:sorted|}) total += x;    // its enumerator allocates a stack: not listed, so one PAT052
+                return total;
+            }
+        }
+        """);
+
+    [Fact]
     public Task Virtual_And_Delegate_Calls_Need_NoGC() => VerifyAnalyzerAsync(Usings + """
         public abstract class Shape
         {

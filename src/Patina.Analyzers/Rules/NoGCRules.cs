@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -92,17 +93,46 @@ internal static class NoGCRules
                 continue; // an attribute's arguments are metadata, not code that runs
             }
 
-            foreach (var finding in AllocationScanner.Scan(block, model, model.IsNoGC, scanLambdas: true))
+            var findings = AllocationScanner.Scan(block, model, model.IsNoGC, scanLambdas: true);
+            var judgements = new CallJudgement[findings.Count];
+
+            // Calls at one location (a foreach's GetEnumerator, MoveNext, Current and Dispose) are reported once: the
+            // first that allocates, or else the first not known to be allocation-free.
+            var chosen = new Dictionary<Location, int>();
+            for (var i = 0; i < findings.Count; i++)
             {
+                var finding = findings[i];
+                if (finding.Kind == AllocationFindingKind.Allocation)
+                {
+                    continue;
+                }
+
+                judgements[i] = finding.Callee is null
+                    ? new CallJudgement(CallVerdict.Unknown, "it calls through a function pointer, whose target isn't known")
+                    : model.JudgeCall(finding.Callee, finding.Virtual);
+                if (judgements[i].Verdict != CallVerdict.Free
+                    && (!chosen.TryGetValue(finding.Location, out var earlier)
+                        || judgements[i].Verdict == CallVerdict.Allocates && judgements[earlier].Verdict != CallVerdict.Allocates))
+                {
+                    chosen[finding.Location] = i;
+                }
+            }
+
+            for (var i = 0; i < findings.Count; i++)
+            {
+                var finding = findings[i];
                 if (finding.Kind == AllocationFindingKind.Allocation)
                 {
                     ReportAllocation(context.ReportDiagnostic, finding.Location, name, noGCBase, Labeled(label, finding.Text));
                     continue;
                 }
 
-                var judgement = finding.Callee is null
-                    ? new CallJudgement(CallVerdict.Unknown, "it calls through a function pointer, whose target isn't known")
-                    : model.JudgeCall(finding.Callee, finding.Virtual);
+                if (!chosen.TryGetValue(finding.Location, out var report) || report != i)
+                {
+                    continue;
+                }
+
+                var judgement = judgements[i];
                 switch (judgement.Verdict)
                 {
                     case CallVerdict.Allocates:

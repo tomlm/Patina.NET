@@ -304,6 +304,30 @@ M:System.Array.IndexOf``1 nogc=true
 M:System.Object.ReferenceEquals nogc=true
 M:System.GC.KeepAlive nogc=true
 
+# Struct enumerators: the GetEnumerator, MoveNext, Current and Dispose a foreach calls. (SortedSet's and
+# SortedDictionary's enumerators allocate a stack, so they aren't listed.)
+M:System.Collections.Generic.List`1.GetEnumerator nogc=true
+T:System.Collections.Generic.List`1.Enumerator nogc=true
+M:System.Collections.Generic.Dictionary`2.GetEnumerator nogc=true
+T:System.Collections.Generic.Dictionary`2.Enumerator nogc=true
+M:System.Collections.Generic.Dictionary`2.KeyCollection.GetEnumerator nogc=true
+T:System.Collections.Generic.Dictionary`2.KeyCollection.Enumerator nogc=true
+M:System.Collections.Generic.Dictionary`2.ValueCollection.GetEnumerator nogc=true
+T:System.Collections.Generic.Dictionary`2.ValueCollection.Enumerator nogc=true
+M:System.Collections.Generic.HashSet`1.GetEnumerator nogc=true
+T:System.Collections.Generic.HashSet`1.Enumerator nogc=true
+M:System.Collections.Generic.Queue`1.GetEnumerator nogc=true
+T:System.Collections.Generic.Queue`1.Enumerator nogc=true
+M:System.Collections.Generic.Stack`1.GetEnumerator nogc=true
+T:System.Collections.Generic.Stack`1.Enumerator nogc=true
+M:System.Collections.Generic.LinkedList`1.GetEnumerator nogc=true
+T:System.Collections.Generic.LinkedList`1.Enumerator nogc=true
+M:System.Collections.Immutable.ImmutableArray`1.GetEnumerator nogc=true
+T:System.Collections.Immutable.ImmutableArray`1.Enumerator nogc=true
+M:System.ArraySegment`1.GetEnumerator nogc=true
+T:System.ArraySegment`1.Enumerator nogc=true
+T:System.Collections.Generic.KeyValuePair`2 nogc=true
+
 # Reading strings (building one allocates)
 P:System.String.Length nogc=true
 M:System.String.get_Chars(System.Int32) nogc=true
