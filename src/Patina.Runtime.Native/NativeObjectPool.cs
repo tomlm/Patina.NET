@@ -197,6 +197,7 @@ public static unsafe class NativeObjectPool
         where T : unmanaged
         where TArena : struct, IArena
     {
+        NativeAllocator.ThrowIfMovable<TArena>();
         ref var slot = ref arena.New<PoolSlot<T>>();
         slot.Header.Magic = SlotHeader.Allocated;
         slot.Generation = arena.Generation;
