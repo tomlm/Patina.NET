@@ -12,8 +12,24 @@ partial class Custom
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        FreeHandle(this._handle);
-        this._channel?.Close();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            FreeHandle(this._handle);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            this._channel?.Close();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

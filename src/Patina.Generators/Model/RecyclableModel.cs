@@ -30,6 +30,8 @@ internal sealed record RecyclableConstructorModel(string Accessibility, Equatabl
 /// <param name="BaseFullName">The nearest <c>[Recyclable]</c> base class, or null when this type is the first.</param>
 /// <param name="BaseRecyclingClass">That base's nested class, as this type names it.</param>
 /// <param name="ResetDisposedFlag">The type has a generated <c>Dispose</c>, whose flag must be cleared for the next user.</param>
+/// <param name="DisposedFlagIsObject">That flag is a record class's flag object: a reused object gets a new one.</param>
+/// <param name="ReregisterFinalizer">The generated Dispose suppresses a finalizer (native memory): a reused object that was disposed registers it again.</param>
 /// <param name="EmitThrowIfStale">This type is the first <c>[Recyclable]</c> class and declares no <c>ThrowIfStale</c> itself.</param>
 /// <param name="IsUnsafe">A field or parameter is a pointer: the generated code needs an unsafe context.</param>
 internal sealed record RecyclableTypeModel(
@@ -50,6 +52,8 @@ internal sealed record RecyclableTypeModel(
     string? BaseRecyclingClass,
     EquatableArray<RecyclableFieldModel> Fields,
     bool ResetDisposedFlag,
+    bool DisposedFlagIsObject,
+    bool ReregisterFinalizer,
     bool EmitThrowIfStale,
     EquatableArray<RecyclableConstructorModel> Constructors,
     bool IsUnsafe,

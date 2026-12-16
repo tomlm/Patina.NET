@@ -225,6 +225,7 @@ internal static class DisposeModelBuilder
             DisposePartialAccessibility: request.PartialDispose is { } d ? PartialAccessibility(d) : null,
             GenerateDisposeAsync: generateDisposeAsync,
             DisposeAsyncPartialAccessibility: request.PartialDisposeAsync is { } da ? PartialAccessibility(da) : null,
+            IsRecordClass: type.IsRecord && !isStruct,
             DisposeBoolAccessibility: hasDisposableBase && type.BaseType is { } overridden
                 && FindOverridable(overridden, "Dispose", isBoolParameter: true) is { } baseDispose
                 ? OverrideAccessibility(baseDispose, type)
@@ -327,8 +328,9 @@ internal static class DisposeModelBuilder
         }
 
         // ': IDisposable' in the type's own declaration is the request, for a type Patina knows how to dispose: one with
-        // [Owns] members, an [Owned] type, or a [Recyclable] one (whose Dispose returns it to its pool). Patina never adds
-        // the interface itself; a type that doesn't list it gets no Dispose (and PAT006 if it owns members).
+        // [Owns] members, an [Owned] type, or a [Recyclable] one (whose Dispose returns it to its pool). The other request is
+        // a 'public partial void Dispose();', for which the interface is added; Patina never adds it unasked. A type with
+        // neither gets no Dispose (and PAT006 if it owns members).
         var declaresDisposable = false;
         var declaresAsyncDisposable = false;
         var hasOwnsMembers = GetOwnedMembers(type).Count > 0;

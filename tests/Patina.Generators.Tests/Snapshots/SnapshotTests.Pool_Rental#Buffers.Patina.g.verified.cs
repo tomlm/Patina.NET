@@ -12,8 +12,24 @@ partial class Buffers
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        if (this._chars is not null) this._pool.Return(this._chars);
-        if (this._bytes is not null) global::System.Buffers.ArrayPool<byte>.Shared.Return(this._bytes);
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (this._chars is not null) this._pool.Return(this._chars);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._bytes is not null) global::System.Buffers.ArrayPool<byte>.Shared.Return(this._bytes);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

@@ -162,7 +162,16 @@ internal static class RecyclableEmitter
 
         if (model.ResetDisposedFlag)
         {
-            w.Line("self._patinaDisposed = 0;");
+            var flag = model.DisposedFlagIsObject ? "self._patinaDisposed.Value" : "self._patinaDisposed";
+
+            // Dispose suppressed the finalizer that frees native memory; the next user needs it back.
+            if (model.ReregisterFinalizer)
+            {
+                w.Line($"if ({flag} != 0) global::System.GC.ReRegisterForFinalize(self);");
+            }
+
+            // A record class's flag object may be shared with 'with' copies of the last user: a new one for the next.
+            w.Line(model.DisposedFlagIsObject ? "self._patinaDisposed = new();" : "self._patinaDisposed = 0;");
         }
 
         w.Close();

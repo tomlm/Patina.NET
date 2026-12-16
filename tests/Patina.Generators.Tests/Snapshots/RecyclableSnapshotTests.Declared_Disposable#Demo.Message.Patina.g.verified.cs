@@ -24,8 +24,8 @@ namespace Demo
             if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
             OnDisposing();
             if (this._body is not null) await this._body.DisposeAsync().ConfigureAwait(false);
-            global::Patina.Runtime.ObjectPool<global::Demo.Message>.ReturnToPool(this);
             global::System.GC.SuppressFinalize(this);
+            global::Patina.Runtime.ObjectPool<global::Demo.Message>.ReturnToPool(this);
         }
 
         partial void OnDisposing();
