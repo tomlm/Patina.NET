@@ -1682,8 +1682,12 @@ internal sealed class OwnershipTransfer
                 }
 
                 // Any other generic parameter (Task.FromResult, Interlocked.Exchange) stores the value somewhere
-                // Patina can't follow.
-                return parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter ? Action.Escape : Action.Use;
+                // Patina can't follow. A delegate call's isn't one: Action<Stream>'s T is a borrow for the call, as a
+                // non-generic delegate's parameter is.
+                return parameter.OriginalDefinition.Type.TypeKind == TypeKind.TypeParameter
+                       && parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.DelegateInvoke }
+                    ? Action.Escape
+                    : Action.Use;
         }
     }
 
