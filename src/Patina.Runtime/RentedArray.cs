@@ -153,7 +153,7 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     /// The elements as <see cref="Memory{T}"/>, for <see cref="Memory{T}"/>-based APIs (<c>Stream.ReadAsync</c>, sockets,
     /// pipelines) with no wrapper. Borrowed like <see cref="Span"/>: await the operation, then dispose the array.
     /// </summary>
-    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/>.</exception>
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/> (Patina reports it at build time, PAT056).</exception>
     public readonly Memory<T> Memory
     {
         get
@@ -164,7 +164,7 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     }
 
     /// <summary>The elements, for APIs that take an array, offset and count. Valid until <see cref="Dispose"/>.</summary>
-    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/>.</exception>
+    /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/> (Patina reports it at build time, PAT056).</exception>
     public readonly ArraySegment<T> Segment
     {
         get

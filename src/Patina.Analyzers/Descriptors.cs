@@ -405,6 +405,13 @@ internal static class Descriptors
         DiagnosticSeverity.Error,
         "[Owned] on a parameter says the caller owns what the method writes to it, so it applies only to an out parameter: a parameter the method takes ownership of is [Owns]. [OwnsWhen] says when the method takes ownership of an argument, so it doesn't apply to an out parameter, which takes nothing in: a value the caller receives is [Owned] out.");
 
+    public static readonly DiagnosticDescriptor PAT056_MemoryOfOwnedElements = Create(
+        "PAT056",
+        "Memory or Segment of an array that owns its elements",
+        "'{0}' always throws on a RentedArray<{1}>: '{1}' is disposable, so the array owns its elements and lends them only as a Span; use .Span",
+        DiagnosticSeverity.Error,
+        "A RentedArray<T> of a disposable T owns its elements and releases them when it is disposed, so it lends them only as a Span<T>, which can't outlive the call. Memory and Segment throw NotSupportedException for such a T every time: a Memory<T> or an array kept past Dispose would let the elements be copied where nothing follows them.");
+
     public static readonly DiagnosticDescriptor PAT900_InvalidManifestEntry = Create(
         "PAT900",
         "Invalid ownership manifest entry",

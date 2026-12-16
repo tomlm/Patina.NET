@@ -338,7 +338,7 @@ public class RuntimeTypesTests
 
         static void LendsAsMemory(RentedArray<RentedArray<byte>> rows)
         {
-            {|PAT026:Memory<RentedArray<byte>>|} memory = rows.Memory;
+            {|PAT026:Memory<RentedArray<byte>>|} memory = {|PAT056:rows.Memory|};
             {|PAT026:IMemoryOwner<RentedArray<byte>>|} owner = rows;
         }
         """));
