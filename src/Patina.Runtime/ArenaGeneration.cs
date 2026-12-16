@@ -14,7 +14,7 @@ namespace Patina.Runtime.CompilerServices;
 /// <remarks>
 /// <para>
 /// Patina's generators write the check in Debug builds: a <c>[Recyclable]</c> class gets a field of this type, and a
-/// <c>[NativeObject]</c> struct a header word before it, both set when the arena hands the object out;
+/// <c>[NativeObject]</c> struct is followed by one in native memory, both set when the arena hands the object out;
 /// <see cref="ThrowIfStale"/> checks it (on every member access through a native object's handle). Release builds have
 /// neither the field, the header nor the check.
 /// </para>

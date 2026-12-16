@@ -9,7 +9,8 @@ Set `<PatinaStrict>true</PatinaStrict>` in a project to raise every Warning rule
 `IDisposable`); Error and Info rules keep their defaults, and `.editorconfig` still overrides any rule. See
 [Strict mode](../../README.md#strict-mode).
 
-PAT020, PAT022 and PAT041 are retired, and their IDs aren't reused.
+PAT020, PAT022 and PAT041 were never released: the first two were reserved in the original design, and PAT041 was
+removed during 3.0.0 development. Their IDs aren't reused.
 
 | Rule | Default | Fires when | Code fixes |
 | --- | --- | --- | --- |
@@ -51,7 +52,7 @@ PAT020, PAT022 and PAT041 are retired, and their IDs aren't reused.
 | [PAT038](PAT038.md): [Recyclable] type has no accessible constructor | Error | A `[Recyclable]` class has no public or internal constructor for the generated factories to run |  |
 | [PAT039](PAT039.md): NewObject on a [Recyclable] type skips its constructor | Warning | `arena.NewObject<T>()` or `pool.NewObject()` for a `[Recyclable]` class, which hands out the object as its last user left it | Use `arena.New<T>()` / `pool.New()` (when the class has a parameterless constructor) |
 | [PAT040](PAT040.md): Recycled object factory called for a different class | Error | `arena.New<Derived>(...)` resolves to a `[Recyclable]` base class's factory, because `Derived` has no constructor taking those arguments |  |
-| [PAT041](PAT041.md): Invalid [return: Given] method | Removed | Retired in 3.0.0 with `[return: Given]`: `Own.Give(x)` clears any variable, `using` ones included |  |
+| [PAT041](PAT041.md): Invalid [return: Given] method | Removed | Removed before 3.0.0 shipped, with `[return: Given]`: `Own.Give(x)` clears any variable, `using` ones included |  |
 | [PAT042](PAT042.md): Ownership of a public member isn't declared | Info | A public member's body implies `[Owns]`, `[Borrowed]`, `[StoredIn]`, `[return: Owned]`, `[return: RegionOf]` or `[return: This]`, which its signature lacks (Patina infers them for members only this compilation calls) | Add inferred ownership attributes (Fix All) |
 | [PAT043](PAT043.md): Invalid [NativeObject] type | Error | `[NativeObject]` on a type the generator can't take: not a partial struct, nested, generic, a ref struct, unsafe code not allowed, or the handle's name taken |  |
 | [PAT044](PAT044.md): [NativeObject] struct has a managed field | Error | A `[NativeObject]` struct has a field the GC has to see (a class, string, array...) |  |

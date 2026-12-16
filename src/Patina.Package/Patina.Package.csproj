@@ -16,9 +16,8 @@
     <PackageTags>analyzer;roslyn;ownership;idisposable;dispose;arraypool;borrow-checker</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeSymbols>false</IncludeSymbols>
+    <!-- Also covers NU5128: no lib/ folder by design, the only dependency is Patina.Annotations. -->
     <NoPackageAnalysis>true</NoPackageAnalysis>
-    <!-- No lib/ folder by design: the only dependency is Patina.Annotations. -->
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PatinaPackageFiles</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>

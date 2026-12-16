@@ -1,27 +1,10 @@
 ; Unshipped analyzer release
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
-
 ### New Rules
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
-PAT025 | Ownership | Warning | OwnershipAnalyzer
-PAT026 | Ownership | Warning | OwnershipAnalyzer
-PAT027 | Ownership | Error | OwnershipAnalyzer
-PAT028 | Ownership | Warning | OwnershipAnalyzer
-PAT029 | Ownership | Error | OwnershipAnalyzer
-PAT030 | Ownership | Error | OwnershipAnalyzer
-PAT031 | Ownership | Error | OwnershipAnalyzer
-PAT032 | Ownership | Error | OwnershipAnalyzer
-PAT033 | Ownership | Error | OwnershipAnalyzer
-PAT034 | Ownership | Error | OwnershipAnalyzer
-PAT035 | Ownership | Error | OwnershipAnalyzer
-PAT036 | Ownership | Error | OwnershipAnalyzer
-PAT037 | Ownership | Error | OwnershipAnalyzer
-PAT038 | Ownership | Error | OwnershipAnalyzer
-PAT039 | Ownership | Warning | OwnershipAnalyzer
-PAT040 | Ownership | Error | OwnershipAnalyzer
 PAT042 | Ownership | Info | OwnershipAnalyzer
 PAT043 | Ownership | Error | OwnershipAnalyzer
 PAT044 | Ownership | Error | OwnershipAnalyzer

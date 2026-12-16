@@ -35,6 +35,10 @@ A `wrapper=true` type built over a value it does not get to own (a `using` local
 or `leaveOpen: true`) is a borrow: `new StreamReader(s).ReadToEnd()` over a `using` stream is clean. The built-in
 manifest marks `StreamReader` and `BinaryReader`; writers stay owned, because dropping one loses buffered data.
 
+`returns=rental` and `releases-rental` read the same as `returns=owned` and `releases`: a rental is owned, and
+returning it to its pool releases it. They stay for readability on pool methods; which pool a rental goes back to is
+tracked from the code (PAT011), not from the manifest.
+
 `nocopy=true` marks every type parameter of a generic type or method as if it were declared `[NoCopy]`, so
 `[Owned]` (non-copyable) types may be used with it (PAT026). A generic method's ID ends with its arity (``` ``1 ```). The
 built-in manifest marks `Span<T>`, `ReadOnlySpan<T>`, `Task<T>`, `ValueTask<T>`, their `FromResult`, the channel

@@ -135,7 +135,7 @@ internal static class ElementReleases
                 case IArgumentOperation { Parameter: { } parameter, Parent: IInvocationOperation release } argument
                     when IsElement(argument.Value, elements)
                          && model.GetMethodOwnership(release.TargetMethod, tracking).GetParameter(parameter.Ordinal).Kind
-                             is ParameterOwnershipKind.Releases or ParameterOwnershipKind.ReleasesRental:
+                             is ParameterOwnershipKind.Releases:
                     return true;
             }
         }

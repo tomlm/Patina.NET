@@ -8,11 +8,11 @@ internal enum ReturnOwnership : byte
     /// <summary>A borrow (or an untracked value): the caller must not release it.</summary>
     Borrowed,
 
-    /// <summary>The caller owns the value and must release it or give it away.</summary>
+    /// <summary>
+    /// The caller owns the value and must release it or give it away. A pool rental is owned too (the manifest's
+    /// <c>returns=rental</c>); which pool it goes back to is <c>PoolIdentity</c>'s concern.
+    /// </summary>
     Owned,
-
-    /// <summary>The caller holds a pool rental that must go back to the same pool.</summary>
-    Rental,
 }
 
 /// <summary>What a method does with the value passed to one of its parameters.</summary>
@@ -24,11 +24,8 @@ internal enum ParameterOwnershipKind : byte
     /// <summary>The callee takes ownership; the caller's variable is given away.</summary>
     Owns,
 
-    /// <summary>The callee releases the value.</summary>
+    /// <summary>The callee releases the value: disposes it, or returns a rental to its pool (<c>releases-rental</c>).</summary>
     Releases,
-
-    /// <summary>The callee returns a rental to its pool.</summary>
-    ReleasesRental,
 
     /// <summary>Ownership passes unless the named boolean argument is <see langword="true"/>.</summary>
     OwnsUnless,

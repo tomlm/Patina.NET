@@ -265,9 +265,6 @@ public unsafe struct NativeArrayPool<T> : INativeAllocator, IDisposable
     private static void ThrowExhausted(int capacity)
         => throw new InvalidOperationException($"The NativeArrayPool<{typeof(T).Name}> has its limit of {capacity} arrays out. Return one first, or use TryNew to handle the limit.");
 
-    private static void ThrowNotFromThisPool()
-        => throw new ArgumentException($"The token doesn't name a slot of this NativeArrayPool<{typeof(T).Name}>.", "token");
-
     private static void ThrowLengthOutOfRange(int length, int slotLength)
         => throw new ArgumentOutOfRangeException(
             nameof(length), length, $"A NativeArrayPool<{typeof(T).Name}> hands out buffers of up to {slotLength} elements.");

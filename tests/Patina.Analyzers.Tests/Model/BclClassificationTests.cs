@@ -79,7 +79,7 @@ public class BclClassificationTests
     public async Task ArrayPool_Rent_Returns_Rental()
     {
         var (model, compilation) = await CreateAsync();
-        Assert.Equal(ReturnOwnership.Rental, model.GetMethodOwnership(Method(compilation, "M:System.Buffers.ArrayPool`1.Rent(System.Int32)")).Returns);
+        Assert.Equal(ReturnOwnership.Owned, model.GetMethodOwnership(Method(compilation, "M:System.Buffers.ArrayPool`1.Rent(System.Int32)")).Returns);
     }
 
     [Theory]
@@ -177,11 +177,11 @@ public class BclClassificationTests
     }
 
     [Fact]
-    public async Task ArrayPool_Return_ReleasesRental()
+    public async Task ArrayPool_Return_Releases()
     {
         var (model, compilation) = await CreateAsync();
         var ownership = model.GetMethodOwnership(Method(compilation, "M:System.Buffers.ArrayPool`1.Return(`0[],System.Boolean)"));
-        Assert.Equal(ParameterOwnershipKind.ReleasesRental, ownership.GetParameter(0).Kind);
+        Assert.Equal(ParameterOwnershipKind.Releases, ownership.GetParameter(0).Kind);
         Assert.Equal(ParameterOwnershipKind.Borrows, ownership.GetParameter(1).Kind);
     }
 
@@ -192,7 +192,7 @@ public class BclClassificationTests
         var pool = (INamedTypeSymbol)Type(compilation, "System.Buffers.ArrayPool`1");
         var ofByte = pool.Construct(compilation.GetSpecialType(SpecialType.System_Byte));
         var rent = (IMethodSymbol)ofByte.GetMembers("Rent")[0];
-        Assert.Equal(ReturnOwnership.Rental, model.GetMethodOwnership(rent).Returns);
+        Assert.Equal(ReturnOwnership.Owned, model.GetMethodOwnership(rent).Returns);
     }
 
     [Theory]

@@ -14,12 +14,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Manifest\bcl.patina.txt" LogicalName="Patina.Analyzers.Manifest.bcl.patina.txt" />
-    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
-    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The generator's model builder, so PAT013-PAT016 agree exactly with what gets generated. -->
+    <!-- The generators' model builders, so PAT013-PAT016, PAT036-PAT038 and PAT043-PAT045 agree exactly with what gets generated. -->
     <Compile Include="..\Patina.Generators\Model\*.cs" LinkBase="Generation" />
   </ItemGroup>
 
