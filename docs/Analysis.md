@@ -281,7 +281,7 @@ return () => s.ReadByte();                       // PAT021: 's' is disposed when
 
 ## Design principles and limits
 
-- **Prefer silence to a false positive.** Values passed somewhere Patina can't follow are marked *Escaped* and never reported. This covers aliases through ternaries, generic storage like `Task.FromResult`, `ref`/`out` arguments, method groups, and pattern aliases. Paths that end in `throw` are not leak paths.
+- **Prefer silence to a false positive.** Values passed somewhere Patina can't follow are marked *Escaped* and never reported. This covers aliases through ternaries, generic storage like `Task.FromResult`, `ref` arguments, method groups, pattern aliases, and the outputs of a `Deconstruct` call. A tuple written out and deconstructed (`var (a, b) = (x, y)`) is followed: each target is assigned its element. Paths that end in `throw` are not leak paths.
 - **Opt-in by type.** Field rules (PAT005 on fields, PAT007 on fields) apply only to ownership-aware types: those marked `[Owned]` or declaring an `[Owns]` member.
 - **`using` is trusted.** Compiler-generated disposal is never reported as a double release.
 - **Exceptions:** a `catch` block starts from the state at the beginning of its `try`; Patina doesn't add an exception edge from every call.
