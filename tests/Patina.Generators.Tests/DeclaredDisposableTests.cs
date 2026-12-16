@@ -353,4 +353,18 @@ public class DeclaredDisposableTests
                 [Owns] Recorder? _body;
             }
             """));
+
+    [Fact]
+    public async Task PAT014_Says_In_A_Property_When_The_Fix_Is_Partial()
+    {
+        // The make-partial fix reads the property, not the message (#23).
+        var diagnostic = Assert.Single(await GeneratorHarness.AnalyzeAsync(Recorder + """
+            public sealed class NotPartial : IDisposable
+            {
+                [Owns] readonly Recorder _a = new("a");
+            }
+            """), d => d.Id == "PAT014");
+
+        Assert.Equal("NotPartial", diagnostic.Properties["Patina.Reason"]);
+    }
 }

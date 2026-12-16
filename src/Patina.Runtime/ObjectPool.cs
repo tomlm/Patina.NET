@@ -76,8 +76,12 @@ public struct ObjectPool<[NoCopy] T> : IDisposable
     /// <summary>
     /// The process-wide, thread-safe pool of <typeparamref name="T"/>: per-thread caches in front of a bounded store.
     /// It never drops; disposing it does nothing. Returned by reference so it can be passed as <c>ref</c> to generic
-    /// code (<c>M(ref ObjectPool&lt;T&gt;.Shared)</c>).
+    /// code and to the generated factories (<c>Message.New(ref ObjectPool&lt;Message&gt;.Shared, ...)</c>).
     /// </summary>
+    /// <remarks>
+    /// The reference is writable only for those <c>ref</c> parameters. Never assign it (<c>ObjectPool&lt;T&gt;.Shared = ...</c>):
+    /// that replaces the pool for the whole process, and objects out from the old one return to a pool nothing uses.
+    /// </remarks>
     public static ref ObjectPool<T> Shared => ref s_shared;
 
     /// <summary>Whether the pool can hand out objects (false for a default or disposed pool).</summary>

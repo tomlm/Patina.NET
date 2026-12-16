@@ -41,7 +41,13 @@ public sealed class NoGCManifestFixer : PatinaFixer
     private static async Task<Solution> AddAsync(Project project, string id, CancellationToken cancellationToken)
     {
         var line = id + " nogc=true";
-        var manifest = project.AdditionalDocuments.FirstOrDefault(d => (d.FilePath ?? d.Name).EndsWith(".patina.txt", StringComparison.OrdinalIgnoreCase));
+
+        // The project's own manifest: one under its directory. A manifest from a dependency (a package's patina/ folder)
+        // is an additional file too, but not this project's to edit. Without a project path, the first one.
+        var directory = project.FilePath is { } projectPath ? Path.GetDirectoryName(projectPath) : null;
+        var manifest = project.AdditionalDocuments
+            .Where(d => (d.FilePath ?? d.Name).EndsWith(".patina.txt", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(d => directory is null || IsUnder(d.FilePath, directory));
         if (manifest is not null)
         {
             var text = await manifest.GetTextAsync(cancellationToken).ConfigureAwait(false);
@@ -57,11 +63,22 @@ public sealed class NoGCManifestFixer : PatinaFixer
         }
 
         const string Header = "# Members this project's [NoGC] code may call: they make no GC allocations (see Patina's docs/NoGC.md).\n";
-        var directory = project.FilePath is { } projectPath ? Path.GetDirectoryName(projectPath) : null;
         return project.Solution.AddAdditionalDocument(
             DocumentId.CreateNewId(project.Id),
             NewManifestName,
             SourceText.From(Header + line + "\n"),
             filePath: directory is null ? null : Path.Combine(directory, NewManifestName));
+    }
+
+    private static bool IsUnder(string? path, string directory)
+    {
+        if (path is null)
+        {
+            return false;
+        }
+
+        static string Normalize(string p) => p.Replace('\\', '/');
+        var prefix = Normalize(directory).TrimEnd('/') + "/";
+        return Normalize(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 }

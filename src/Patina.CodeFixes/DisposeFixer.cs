@@ -12,6 +12,7 @@ using Microsoft.CodeAnalysis.Formatting;
 using Patina.Analyzers;
 using Patina.Analyzers.Model;
 using Patina.CodeFixes.Infrastructure;
+using Patina.Generation;
 using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace Patina.CodeFixes;
@@ -398,7 +399,7 @@ public sealed class GenerationFixer : PatinaFixer
 
     private static PatinaFix? MakePartial(Document document, SyntaxNode node, Diagnostic diagnostic)
     {
-        if (!diagnostic.GetMessage().Contains("not partial")
+        if (!diagnostic.Properties.TryGetValue(GenerationProblem.ReasonProperty, out var reason) || reason != GenerationProblem.NotPartial
             || node.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not { } declaration)
         {
             return null;

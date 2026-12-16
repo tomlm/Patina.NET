@@ -197,7 +197,9 @@ structs and classes, `using` variables and ordinary locals, parameters and field
   value are quiet. The result is owned by whoever receives it; a discarded `Own.Give(x);` is PAT008.
 - **A `using` variable** given away with `Own.Give` is fine. Handing it off any other way (returning it, storing it,
   passing it straight to an `[Owns]` parameter) is PAT009, because the `using` would dispose a value someone else now
-  owns. PAT009's code fix wraps the hand-off in `Own.Give(...)`.
+  owns. PAT009's code fix wraps the hand-off in `Own.Give(...)`. This is why `Give` takes `in` and not `ref`: C# won't
+  pass a `using` variable by `ref` (CS1657), but `in` passes a reference to the variable itself, which `Give` clears.
+  The parameter is `in` for the call site's sake; `Give` does write through it.
 - **A field:** `Own.Give(_field)` empties the field, like `Own.Take(ref _field)`. On a `readonly` field it clears the
   field as well, which surprises readers, so PAT048 (Info) notes it.
 - **A value that isn't a variable** (a property, a method's result): there is nothing to clear, and the value is simply
