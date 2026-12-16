@@ -79,6 +79,8 @@ A library (or a separate package that describes one) can carry its manifest, and
 referenced assembly with no setup:
 
 - `patina/Foo.patina.txt` at the root of the NuGet package that contains `Foo.dll`: one file for every target framework.
+  It is found in whichever folder NuGet restored the package to or from: the global packages folder, or a fallback
+  folder such as an offline cache (`$(NuGetPackageFolders)`).
 - `Foo.patina.txt` next to `Foo.dll` (a package's `lib/<tfm>/` folder, a plain DLL reference, or a referenced
   project's output), for a library whose facts differ between target frameworks.
 
