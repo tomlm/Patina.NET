@@ -1,19 +1,15 @@
 name: BuildAndRunTests
 
+# No path filters: 'build' is a required check on main, and a PR the filters skip would wait for it forever
+# (a change to .github/, the props files, samples, benchmarks or docs).
 on:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-    - src/**
-    - tests/**
   pull_request:
     branches: [ "main" ]
-    paths:
-    - src/**
-    - tests/**
-    
+
 jobs:
   build:
     runs-on: ubuntu-latest
