@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -260,4 +261,129 @@ public class NativeObjectTests
             public void Bump(ref int total, int by = 1) => total += Key * by;
         }
         """));
+
+    [Fact]
+    public void A_Struct_With_Only_A_Parameterless_Constructor_Gets_Factories()
+    {
+        // #34: the implicit constructor (fields only) and an explicit parameterless one get Construct and the pool's New.
+        var result = GeneratorHarness.Execute(Usings + """
+            [NativeObject]
+            public partial struct Counter
+            {
+                public int Count;
+            }
+
+            [NativeObject]
+            public partial struct Started
+            {
+                public int Count;
+                public Started() => Count = 7;
+            }
+
+            [NativeObject]
+            public partial struct Slot : IDisposable
+            {
+                public int Count;
+            }
+
+            public static class Program
+            {
+                public static string Run()
+                {
+                    var arena = new NativeArena();
+                    try
+                    {
+                        var counter = CounterRef.Construct(ref arena);
+                        counter.Count = 3;
+                        var started = StartedRef.Construct(ref arena);
+
+                        using var pool = new NativeObjectPool<Slot>(capacity: 1);
+                        var first = pool.New();
+                        first.Count = 5;
+                        first.Dispose();
+                        var again = pool.New();         // the same slot, built again: cleared, not 5
+                        var result = $"{counter.Count} {started.Count} {again.Count}";
+                        again.Dispose();
+                        return result;
+                    }
+                    finally
+                    {
+                        arena.Dispose();
+                    }
+                }
+            }
+            """);
+
+        Assert.Equal("3 7 0", result);
+    }
+
+    [Fact]
+    public void A_Forwarder_Carries_The_Methods_Attributes()
+    {
+        // #34: a consumer in another assembly sees the handle's methods, so they need the struct method's attributes.
+        GeneratorHarness.Drive(GeneratorHarness.CreateCompilation(Usings + """
+            [NativeObject]
+            public partial struct Maker
+            {
+                public int Seed;
+
+                [NoGC]
+                public int Peek() => Seed;
+
+                [return: Owned]
+                public System.IO.MemoryStream Make() => new System.IO.MemoryStream();
+            }
+            """), out var output);
+        GeneratorHarness.AssertClean(output);
+
+        var handle = output.GetTypeByMetadataName("MakerRef")!;
+        Assert.Contains(handle.GetMembers("Peek").Single().GetAttributes(), a => a.AttributeClass!.Name == "NoGCAttribute");
+        Assert.Contains(((IMethodSymbol)handle.GetMembers("Make").Single()).GetReturnTypeAttributes(), a => a.AttributeClass!.Name == "OwnedAttribute");
+    }
+
+    [Fact]
+    public void A_Handle_Made_From_Some_Other_Pointer_Throws_Instead_Of_Reading_A_Header_That_Isnt_There()
+    {
+        // #34: the handle's pointer constructor is internal, so code in the same assembly can wrap any pointer.
+        var result = GeneratorHarness.Execute(new[] { ("Test.cs", Usings + """
+            [NativeObject]
+            public partial struct Counter
+            {
+                public int Count;
+            }
+
+            [NativeObject]
+            public partial struct Slot : IDisposable
+            {
+                public int Count;
+            }
+
+            public static unsafe class Program
+            {
+                public static string Run()
+                {
+                    var counters = stackalloc Counter[2];
+                    var slots = stackalloc Slot[2];
+                    var counter = new CounterRef(&counters[1]);   // not from an arena: no generation after it
+                    var slot = new SlotRef(&slots[1]);            // not from a pool: no header before it
+                    return Try(() => _ = counter.Count) + " " + Try(() => slot.Dispose());
+                }
+
+                static string Try(Action action)
+                {
+                    try
+                    {
+                        action();
+                        return "no throw";
+                    }
+                    catch (InvalidOperationException e) when (e.Message.Contains("didn't come from a pool or a native arena"))
+                    {
+                        return "refused";
+                    }
+                }
+            }
+            """) }, debug: true);
+
+        Assert.Equal("refused refused", result);
+    }
 }
