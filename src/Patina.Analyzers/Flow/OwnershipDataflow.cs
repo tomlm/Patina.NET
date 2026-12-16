@@ -20,9 +20,11 @@ namespace Patina.Analyzers.Flow;
 /// a fall-through path that share a finally do not pollute each other's states.
 /// </para>
 /// <para>
-/// Catch and filter handlers are entered with the state at the start of their try region; Patina does not add
-/// implicit exception edges from every call inside the try. Exceptional entry into finally regions is ignored,
-/// since those paths end by rethrowing and never reach a normal exit.
+/// Catch and filter handlers are entered from every point in their try region where an operation may throw: the state
+/// before each such operation (a call, a creation, a property, an await, an element access). An exception that leaves
+/// a try/finally nested in the try (a <c>using</c>) runs that finally on its way to the handler. Exceptional entry into
+/// a finally that isn't followed by a handler is ignored, since those paths end by rethrowing and never reach a
+/// normal exit.
 /// </para>
 /// </remarks>
 internal static class OwnershipDataflow
@@ -114,7 +116,8 @@ internal static class OwnershipDataflow
         private readonly Queue<FlowKey> _worklist = new();
         private readonly HashSet<FlowKey> _queued = new();
         private readonly Dictionary<FlowKey, FlowState> _exitEdges = new();
-        private readonly Dictionary<int, List<int>> _handlersByTryStart = new();
+        /// <summary>For a block in a try region: each handler an exception from it reaches, and the finally regions it runs on the way, innermost first.</summary>
+        private readonly Dictionary<int, List<(int Handler, ImmutableArray<ControlFlowRegion> Finallies)>> _handlersByBlock = new();
 
         public Solver(FunctionContext context, CancellationToken cancellationToken)
         {
@@ -150,12 +153,10 @@ internal static class OwnershipDataflow
             var block = _graph.Blocks[key.Ordinal];
             var reporting = events is not null;
 
-            if (!reporting && _handlersByTryStart.TryGetValue(block.Ordinal, out var handlers))
+            var handlers = reporting ? null : _handlersByBlock.TryGetValue(block.Ordinal, out var found) ? found : null;
+            if (handlers is not null)
             {
-                foreach (var handler in handlers)
-                {
-                    Propagate(new FlowKey(handler, key.Continuation), input);
-                }
+                ToHandlers(handlers, key.Continuation, input);
             }
 
             if (block.Kind == BasicBlockKind.Exit)
@@ -169,8 +170,16 @@ internal static class OwnershipDataflow
             }
 
             var state = input.Clone();
+            var first = true;
             foreach (var operation in block.Operations)
             {
+                // The block's input already went to the handlers: what an operation may throw from is the state before it.
+                if (handlers is not null && !first && MayThrow(operation))
+                {
+                    ToHandlers(handlers, key.Continuation, state);
+                }
+
+                first = false;
                 _transfer.Apply(operation, state, events);
                 _context.UpdateFlags(operation, state);
             }
@@ -178,6 +187,11 @@ internal static class OwnershipDataflow
             var fallThrough = block.FallThroughSuccessor;
             if (block.BranchValue is { } branchValue)
             {
+                if (handlers is not null && !first && MayThrow(branchValue))
+                {
+                    ToHandlers(handlers, key.Continuation, state);
+                }
+
                 var role = block.ConditionalSuccessor is null
                     ? fallThrough?.Semantics switch
                     {
@@ -405,20 +419,77 @@ internal static class OwnershipDataflow
             return false;
         }
 
+        /// <summary>An exception from here: each handler gets the state, through the finally regions in between.</summary>
+        private void ToHandlers(List<(int Handler, ImmutableArray<ControlFlowRegion> Finallies)> handlers, Continuation? continuation, FlowState state)
+        {
+            foreach (var (handler, finallies) in handlers)
+            {
+                if (finallies.IsEmpty)
+                {
+                    Propagate(new FlowKey(handler, continuation), state);
+                }
+                else
+                {
+                    var next = new Continuation(finallies, 1, _graph.Blocks[handler], continuation);
+                    Propagate(new FlowKey(finallies[0].FirstBlockOrdinal, next), state);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether evaluating <paramref name="operation"/> may throw: it calls, creates, reads a property or an element, or
+        /// awaits. A constant, a local, or an assignment of one doesn't, so it is no path into a catch.
+        /// </summary>
+        private static bool MayThrow(IOperation operation)
+        {
+            foreach (var part in operation.DescendantsAndSelf())
+            {
+                switch (part)
+                {
+                    case IInvocationOperation:
+                    case IObjectCreationOperation:
+                    case IPropertyReferenceOperation:
+                    case IArrayElementReferenceOperation:
+                    case IAwaitOperation:
+                    case IDynamicInvocationOperation:
+                    case IDynamicMemberReferenceOperation:
+                    case IConversionOperation { OperatorMethod: not null }:
+                    case IBinaryOperation { OperatorMethod: not null }:
+                    case IUnaryOperation { OperatorMethod: not null }:
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Maps each block of a try region with catch handlers to those handlers, with the finally regions an exception
+        /// runs on its way out (innermost first). A block inside a finally nested in the try isn't mapped: it runs under
+        /// that finally's continuation, not the try's.
+        /// </summary>
         private void IndexHandlers(ControlFlowRegion region)
         {
             if (region.Kind == ControlFlowRegionKind.TryAndCatch && region.NestedRegions.Length > 1)
             {
-                var tryStart = region.NestedRegions[0].FirstBlockOrdinal;
-                if (!_handlersByTryStart.TryGetValue(tryStart, out var handlers))
+                var tryRegion = region.NestedRegions[0];
+                for (var ordinal = tryRegion.FirstBlockOrdinal; ordinal <= tryRegion.LastBlockOrdinal; ordinal++)
                 {
-                    handlers = new List<int>();
-                    _handlersByTryStart.Add(tryStart, handlers);
-                }
+                    if (FinallyRegionsOut(_graph.Blocks[ordinal], tryRegion) is not { } finallies)
+                    {
+                        continue;
+                    }
 
-                for (var i = 1; i < region.NestedRegions.Length; i++)
-                {
-                    handlers.Add(region.NestedRegions[i].FirstBlockOrdinal);
+                    if (!_handlersByBlock.TryGetValue(ordinal, out var handlers))
+                    {
+                        handlers = new List<(int, ImmutableArray<ControlFlowRegion>)>();
+                        _handlersByBlock.Add(ordinal, handlers);
+                    }
+
+                    for (var i = 1; i < region.NestedRegions.Length; i++)
+                    {
+                        handlers.Add((region.NestedRegions[i].FirstBlockOrdinal, finallies));
+                    }
                 }
             }
 
@@ -426,6 +497,29 @@ internal static class OwnershipDataflow
             {
                 IndexHandlers(nested);
             }
+        }
+
+        /// <summary>
+        /// The finally regions an exception from <paramref name="block"/> runs before leaving <paramref name="tryRegion"/>,
+        /// innermost first; null when the block is itself in a finally (or filter) nested in the try.
+        /// </summary>
+        private static ImmutableArray<ControlFlowRegion>? FinallyRegionsOut(BasicBlock block, ControlFlowRegion tryRegion)
+        {
+            var finallies = ImmutableArray.CreateBuilder<ControlFlowRegion>();
+            for (var region = block.EnclosingRegion; region is not null && region != tryRegion; region = region.EnclosingRegion)
+            {
+                switch (region.Kind)
+                {
+                    case ControlFlowRegionKind.Finally:
+                    case ControlFlowRegionKind.Filter:
+                        return null;
+                    case ControlFlowRegionKind.Try when region.EnclosingRegion is { Kind: ControlFlowRegionKind.TryAndFinally } tryAndFinally:
+                        finallies.Add(tryAndFinally.NestedRegions[1]);
+                        break;
+                }
+            }
+
+            return finallies.ToImmutable();
         }
     }
 
