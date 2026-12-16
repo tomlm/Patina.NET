@@ -443,6 +443,59 @@ public class PAT001_LeakTests
         }
         """));
 
+    [Fact]
+    public Task Passing_A_Live_Variable_As_Out_Overwrites_It() => VerifyAnalyzerAsync(Code.Members("""
+        static bool TryMake(string p, out Stream? s)
+        {
+            s = null;
+            return false;
+        }
+
+        void M(string p)
+        {
+            Stream? s = File.OpenRead(p);
+            TryMake(p, out {|PAT001:s|});
+            s?.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task Passing_A_Released_Or_Empty_Variable_As_Out_Is_Clean() => VerifyAnalyzerAsync(Code.Members("""
+        static bool TryMake(string p, out Stream? s)
+        {
+            s = null;
+            return false;
+        }
+
+        void M(string p)
+        {
+            Stream? s = File.OpenRead(p);
+            s.Dispose();
+            TryMake(p, out s);
+
+            Stream? t = null;
+            TryMake(p, out t);
+
+            TryMake(p, out var u);
+        }
+        """));
+
+    [Fact]
+    public Task Passing_A_Variable_Live_On_One_Path_As_Out_Is_Reported() => VerifyAnalyzerAsync(Code.Members("""
+        static bool TryMake(string p, out Stream? s)
+        {
+            s = null;
+            return false;
+        }
+
+        void M(string p, bool c)
+        {
+            Stream? s = null;
+            if (c) s = File.OpenRead(p);
+            TryMake(p, out {|PAT001:s|});
+        }
+        """));
+
     // ----------------------------------------------------------------------------------- null checks
 
     [Fact]
