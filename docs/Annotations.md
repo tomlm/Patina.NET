@@ -19,6 +19,7 @@ All in namespace `Patina`. The analyzer matches them by name, so you may also de
 | `[Owned]` | class, struct, interface | Values of this type are tracked |
 | `[Owned]` + `: IDisposable` | partial class or struct | No `Dispose` of your own: Patina generates one from the `[Owns]` fields ([Generated Dispose](GeneratedDispose.md)) |
 | `[return: Owned]` | method | The caller receives ownership of the return value |
+| `[Owned] out` | out parameter | The caller receives ownership of what the method writes to it; for a method returning `bool`, only when it returns true. On a parameter that isn't `out`, PAT055 |
 | `[return: Borrowed]` | method, property | The caller receives a borrow (overrides the factory-name convention) |
 | `[Owns]` | parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` | field, auto-property | The containing type owns the value (for a collection of disposables, every element) and must release it in `Dispose` |
@@ -120,6 +121,27 @@ if (!registry.TryAdd(s))
     s.Dispose();                                 // fine: still owned only on the failure branch
 }
 ```
+
+The other direction, a value handed out through an `out` parameter, is `[Owned] out`, the parameter form of
+`[return: Owned]`. The caller owns what comes out; for a method that returns `bool`, only when it returns true:
+
+```csharp
+static class Opener
+{
+    public static bool TryOpen(string path, [Owned] out Stream? stream) { /* ... */ }
+}
+
+if (Opener.TryOpen(path, out var s))
+{
+    s.Dispose();                                 // s is owned here: without this, PAT001
+}
+
+Opener.TryOpen(path, out _);                     // PAT008: what came out is dropped
+```
+
+In the method, assigning an owned local to the parameter hands it to the caller, as returning it would
+(`s = t;`, then using `t` is PAT002). Passing a variable that still owns a value as an `out` argument drops that value
+(PAT001), whatever the parameter. For a library, the manifest says the same with `argN=owned`.
 
 ## Custom pools and release methods
 

@@ -43,21 +43,24 @@ internal static class ProducerRules
     private static void Analyze(IOperation producer, Action<Diagnostic> report, OwnershipModel model, DisposableTracking tracking)
     {
 
-        // _byId.TryRemove(id, out _) on an [Owns] collection: what it took out is dropped.
-        if (producer is IInvocationOperation removal && Storage.IsOwnedOutRemoval(removal))
+        // _byId.TryRemove(id, out _) on an [Owns] collection, TryOpen(p, out _) on an [Owned] out: what came out is dropped.
+        if (producer is IInvocationOperation call && Storage.HasOwnedOut(call, model, tracking))
         {
-            foreach (var argument in removal.Arguments)
+            foreach (var argument in call.Arguments)
             {
-                if (argument.Parameter?.RefKind == RefKind.Out && OperationHelpers.Unwrap(argument.Value) is IDiscardOperation)
+                if (Storage.IsOwnedOut(argument, model, tracking) && OperationHelpers.Unwrap(argument.Value) is IDiscardOperation)
                 {
                     report(Diagnostic.Create(
                         Descriptors.PAT008_OwnershipDiscarded,
                         argument.Syntax.GetLocation(),
-                        OperationHelpers.Abbreviate(removal.Syntax.ToString())));
+                        OperationHelpers.Abbreviate(call.Syntax.ToString())));
                 }
             }
 
-            return;
+            if (Storage.IsOwnedOutRemoval(call))
+            {
+                return;
+            }
         }
 
         // 'Own.Give(x);': x is emptied and its value thrown away, whatever x held.

@@ -128,6 +128,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[Owns]` on a parameter | The callee takes ownership; the caller's variable is given away |
 | `[Owns]` on a field or collection | The type owns it (or every element) and must release it: PAT006 checks your `Dispose`, or Patina [generates it](docs/GeneratedDispose.md) |
 | `[return: Owned]` / `[return: Borrowed]` | Whether the caller owns a result, overriding the naming conventions |
+| `[Owned] out` | The caller owns what the method writes to an `out` parameter (for a `bool` method, when it returns true) |
 | `[OwnsWhen(bool)]` | Try-patterns: ownership is given only when the method returns that value |
 | `[Releases]` | Custom release methods and pools (`Close()`, `pool.Put(buffer)`) |
 | `[Owned]` | Track a type that isn't disposable, or a library type |
@@ -210,7 +211,7 @@ at run time. **[NoGC →](docs/NoGC.md)**
 
 ## Rules and configuration
 
-Patina reports 52 rules (PAT001–PAT054 and PAT900; PAT020, PAT022 and PAT041 were never released); many have code fixes with Fix All.
+Patina reports 53 rules (PAT001–PAT055 and PAT900; PAT020, PAT022 and PAT041 were never released); many have code fixes with Fix All.
 **[All rules, with examples and fixes →](docs/rules/README.md)**
 
 ```ini

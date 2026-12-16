@@ -126,6 +126,30 @@ internal static class Storage
         return false;
     }
 
+    /// <summary>
+    /// An <c>out</c> argument whose value the caller owns afterwards: one taken out of an <c>[Owns]</c> collection
+    /// (<see cref="IsOwnedOutRemoval"/>), or passed to an <c>[Owned] out</c> parameter (manifest <c>argN=owned</c>).
+    /// </summary>
+    public static bool IsOwnedOut(IArgumentOperation argument, OwnershipModel model, DisposableTracking tracking)
+        => argument.Parameter is { RefKind: RefKind.Out } parameter
+           && argument.Parent is IInvocationOperation call
+           && (IsOwnedOutRemoval(call)
+               || model.GetMethodOwnership(call.TargetMethod, tracking).GetParameter(parameter.Ordinal).Kind == ParameterOwnershipKind.OwnedOut);
+
+    /// <summary>Whether any of the call's <c>out</c> arguments hands the caller an owned value (<see cref="IsOwnedOut"/>).</summary>
+    public static bool HasOwnedOut(IInvocationOperation call, OwnershipModel model, DisposableTracking tracking)
+    {
+        foreach (var argument in call.Arguments)
+        {
+            if (IsOwnedOut(argument, model, tracking))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static StoreKind ClassifyElement(IOperation? collection, string what, out string description, out ISymbol? owner)
     {
         description = string.Empty;

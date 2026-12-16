@@ -65,6 +65,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         Descriptors.PAT052_CallNotKnownAllocationFree,
         Descriptors.PAT053_NoGCAlwaysAllocates,
         Descriptors.PAT054_NoGCOverrideAllocates,
+        Descriptors.PAT055_OwnedOnNonOutParameter,
         Descriptors.PAT032_ArenaObjectEscapes,
         Descriptors.PAT033_ArenaObjectUsedAfterAwait,
         Descriptors.PAT034_InvalidRegionAnnotation,
@@ -140,6 +141,8 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
             OperationKind.LocalFunction);
         context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
+        context.RegisterSymbolAction(OwnedParameterRules.AnalyzeMethod, SymbolKind.Method);
+        context.RegisterOperationAction(OwnedParameterRules.AnalyzeLocalFunction, OperationKind.LocalFunction);
 
         // [Recyclable] and [ArenaObject] classes (PAT039, PAT040, PAT049, PAT050): only where Patina.Runtime's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
@@ -300,7 +303,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
                     if (OwnershipModel.GetOwnHelper(invocation.TargetMethod) != OwnHelper.None
                         || model.GetMethodOwnership(invocation.TargetMethod, tracking).Returns != ReturnOwnership.Borrowed
                         || Storage.ReturnsOwnedElement(invocation)
-                        || Storage.IsOwnedOutRemoval(invocation))
+                        || Storage.HasOwnedOut(invocation, model, tracking))
                     {
                         return true;
                     }
