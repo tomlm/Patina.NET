@@ -185,8 +185,9 @@ internal static class RecyclableEmitter
         w.Close();
         w.Line();
 
-        w.Line($"internal static {self} Take<TArena>(ref TArena arena)");
-        w.Line($"    where TArena : struct, {Runtime}.IArena");
+        var takeArena = FreeName("TArena", model.TypeParameters);
+        w.Line($"internal static {self} Take<{takeArena}>(ref {takeArena} arena)");
+        w.Line($"    where {takeArena} : struct, {Runtime}.IArena");
         w.Open("");
         w.Line($"var self = arena.NewObject<{self}>();");
         w.Line("Reset(self);");
@@ -230,7 +231,7 @@ internal static class RecyclableEmitter
         for (var i = 0; i < model.Constructors.Length; i++)
         {
             var constructor = model.Constructors[i];
-            var names = Names(constructor);
+            var names = Names(constructor, model);
             var arena = names.Arena;
             var pool = names.Pool;
             if (!first)
@@ -282,7 +283,7 @@ internal static class RecyclableEmitter
         var first = true;
         foreach (var constructor in model.Constructors)
         {
-            var names = Names(constructor);
+            var names = Names(constructor, model);
             var arena = names.Arena;
             var pool = names.Pool;
             var tSelf = names.TSelf;
@@ -334,10 +335,25 @@ internal static class RecyclableEmitter
     // Helpers
     // ---------------------------------------------------------------------------------------------
 
-    /// <summary>The names the factories add beside a constructor's parameters, chosen so none collides with them.</summary>
-    private static (string Arena, string Pool, string Self, string TArena, string TSelf) Names(RecyclableConstructorModel constructor)
+    /// <summary>
+    /// The names the factories add beside a constructor's parameters and the type's own type parameters, chosen so none
+    /// collides with them.
+    /// </summary>
+    /// <summary><paramref name="name"/>, or with underscores added until it isn't one of <paramref name="taken"/>.</summary>
+    private static string FreeName(string name, IEnumerable<string> taken)
     {
-        var taken = new HashSet<string>(constructor.Parameters.Select(p => p.Name.TrimStart('@')));
+        var used = new HashSet<string>(taken);
+        while (used.Contains(name))
+        {
+            name += "_";
+        }
+
+        return name;
+    }
+
+    private static (string Arena, string Pool, string Self, string TArena, string TSelf) Names(RecyclableConstructorModel constructor, RecyclableTypeModel model)
+    {
+        var taken = new HashSet<string>(constructor.Parameters.Select(p => p.Name.TrimStart('@')).Concat(model.TypeParameters));
         string Free(string name)
         {
             while (taken.Contains(name))
@@ -356,10 +372,15 @@ internal static class RecyclableEmitter
     /// arena object is <c>[StoredIn(nameof(arena))]</c>: the constructor may keep it in the new object, which is in the
     /// arena's region (Patina's PAT032).
     /// </summary>
+    /// <remarks>
+    /// The constructor's own Patina attributes come along (<c>[Owns]</c>: the factory takes ownership as the constructor
+    /// does), and a parameter that states its own contract gets no <c>[StoredIn]</c>.
+    /// </remarks>
     private static string Parameters(RecyclableConstructorModel constructor, string? storedIn)
         => string.Concat(constructor.Parameters.Select(p =>
             ", "
-            + (storedIn is not null && p.MayHoldReferences ? $"[global::Patina.StoredIn(nameof({storedIn}))] " : "")
+            + (p.Attributes.Length > 0 ? p.Attributes
+                : storedIn is not null && p.MayHoldReferences ? $"[global::Patina.StoredIn(nameof({storedIn}))] " : "")
             + p.Modifiers + p.Type + " " + p.Name
             + (p.Default is { } value ? " = " + value : "")));
 

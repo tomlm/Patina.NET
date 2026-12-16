@@ -182,9 +182,11 @@ internal static class NativeObjectModelBuilder
 
             var parameters = constructor.Parameters.Select(p =>
             {
-                // A handle the constructor may keep lives in the arena too: it must outlive the new object.
+                // The constructor's own Patina attributes come along ([Owns]: the factory takes ownership as it does). Without
+                // any, a handle the constructor may keep lives in the arena too: it must outlive the new object.
+                var own = ConstructorParameterAttributes(p);
                 var keeps = p.RefKind == RefKind.None && (p.Type.Name == handle || IsHandleOfNativeObject(p.Type));
-                return (keeps ? "[global::Patina.StoredIn(\"" + arenaName + "\")] " : "") + ParameterDeclaration(p);
+                return (own.Length > 0 ? own : keeps ? "[global::Patina.StoredIn(\"" + arenaName + "\")] " : "") + ParameterDeclaration(p);
             });
             constructors.Add(new NativeConstructorModel(
                 constructor.DeclaredAccessibility == Microsoft.CodeAnalysis.Accessibility.Public ? "public" : "internal",
@@ -193,7 +195,7 @@ internal static class NativeObjectModelBuilder
                 string.Join(", ", constructor.Parameters.Select(Argument)),
                 string.Join(", ", constructor.Parameters.Select(p => RecyclableModelBuilder.Modifiers(p) + TypeName(p.Type) + " " + RecyclableModelBuilder.Escape(p.Name))),
                 poolName,
-                string.Join(", ", constructor.Parameters.Select(ParameterDeclaration))));
+                string.Join(", ", constructor.Parameters.Select(p => ConstructorParameterAttributes(p) + ParameterDeclaration(p)))));
         }
 
         var ns = type.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() : null;
@@ -285,6 +287,15 @@ internal static class NativeObjectModelBuilder
            } + RecyclableModelBuilder.Escape(parameter.Name);
 
     /// <summary>The Patina attributes in <paramref name="attributes"/>, rendered for a declaration (with an optional target).</summary>
+    /// <summary>
+    /// A constructor parameter's Patina attributes as a factory restates them. A bare <c>[StoredIn]</c> says the new object
+    /// keeps the argument; on a factory that is the allocator's region, which the factory states itself.
+    /// </summary>
+    internal static string ConstructorParameterAttributes(IParameterSymbol parameter)
+        => PatinaAttributes(
+            parameter.GetAttributes().Where(a => !(a.AttributeClass?.Name == "StoredInAttribute" && a.ConstructorArguments.IsEmpty)),
+            "");
+
     internal static string PatinaAttributes(IEnumerable<AttributeData> attributes, string target)
     {
         var rendered = new List<string>();
