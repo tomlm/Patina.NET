@@ -107,6 +107,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         if (regions.Enabled)
         {
             context.RegisterOperationBlockAction(blockContext => RegionRules.Analyze(blockContext, regions, model));
+            context.RegisterOperationAction(operationContext => RegionRules.AnalyzeLocalFunction(operationContext, regions), OperationKind.LocalFunction);
         }
 
         context.RegisterOperationAction(
