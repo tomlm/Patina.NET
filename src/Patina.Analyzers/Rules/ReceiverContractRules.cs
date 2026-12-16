@@ -74,8 +74,7 @@ internal static class ReceiverContractRules
     public static void AnalyzeReturn(OperationAnalysisContext context)
     {
         var operation = (IReturnOperation)context.Operation;
-        if (operation.Kind != OperationKind.Return
-            || context.ContainingSymbol is not IMethodSymbol { IsStatic: false, ReturnsVoid: false, MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation } method
+        if (context.ContainingSymbol is not IMethodSymbol { IsStatic: false, ReturnsVoid: false, MethodKind: MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation } method
             || InNestedFunction(operation)
             || IsThis(operation.ReturnedValue)
             || OperationHelpers.Unwrap(operation.ReturnedValue) is IThrowOperation)

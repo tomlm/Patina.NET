@@ -463,7 +463,7 @@ public sealed class ConsumingAndReturnsReceiverFixer : PatinaFixer
 
     internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
-        if (node.FirstAncestorOrSelf<AttributeSyntax>() is not { Parent: AttributeListSyntax list } attribute)
+        if (node.FirstAncestorOrSelf<AttributeSyntax>() is not { Parent: AttributeListSyntax } attribute)
         {
             return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
         }

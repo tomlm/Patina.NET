@@ -135,15 +135,11 @@ internal sealed class MethodFlow
                     }
 
                     break;
-                case FlowControl.Return:
+                case FlowControl.Return: // also endfinally and endfilter
                 case FlowControl.Throw:
                     break;
                 default:
-                    if (instruction.OpCode.Code is not (Code.Endfinally or Code.Endfilter))
-                    {
-                        successors.Add(i + 1);
-                    }
-
+                    successors.Add(i + 1);
                     break;
             }
         }

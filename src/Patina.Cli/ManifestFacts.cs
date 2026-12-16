@@ -75,9 +75,6 @@ internal sealed class ManifestFacts
             : null;
     }
 
-    public string? Type(string typeId, string key)
-        => _entries.TryGetValue(typeId, out var entry) && entry.TryGetValue(key, out var value) ? value : null;
-
     /// <summary>A '#' starts a comment only at the start of a line or after whitespace ('#ctor' is part of an ID).</summary>
     private static string StripComment(string line)
     {
