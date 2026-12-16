@@ -582,6 +582,8 @@ internal sealed class FunctionContext
         }
         while (added);
 
+        AddPatternAliases(assignments);
+
         // Views: span/memory/pointer locals derived from an owned value (or from another view), to a fixed point.
         bool addedView;
         do
@@ -609,6 +611,104 @@ internal sealed class FunctionContext
     }
 
     private readonly HashSet<ISymbol> _views = new(SymbolEqualityComparer.Default);
+
+    // 'x is FileStream f' (and a switch case): the value tested, and the local the pattern declares for it.
+    private readonly List<(IOperation Value, ILocalSymbol Alias)> _patternCandidates = new();
+    private readonly HashSet<ILocalSymbol> _patternAliases = new(SymbolEqualityComparer.Default);
+
+    /// <summary>The local a pattern declares for the whole value it tests (<c>FileStream f</c>, <c>{ } f</c>), if any.</summary>
+    public static ILocalSymbol? PatternAlias(IPatternOperation pattern)
+        => pattern switch
+        {
+            IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol alias } => alias,
+            IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol alias } => alias,
+            _ => null,
+        };
+
+    /// <summary>Whether <paramref name="local"/> is a pattern's other name for a tracked variable (see <see cref="AddPatternAliases"/>).</summary>
+    public bool IsPatternAliasLocal(ILocalSymbol local) => _patternAliases.Contains(local);
+
+    /// <summary>Whether the pattern's declared local is another name for the tracked variable it tests (see <see cref="AddPatternAliases"/>).</summary>
+    public bool IsPatternAlias(IPatternOperation pattern) => PatternAlias(pattern) is { } alias && _patternAliases.Contains(alias);
+
+    /// <summary>
+    /// In <c>s is FileStream f</c>, <c>f</c> is another name for the value <c>s</c> owns: it resolves to <c>s</c>'s
+    /// slot, so releasing or giving away either acts on both. Only while the alias can't go stale: <c>f</c> is written
+    /// nowhere else, <c>s</c> is written at most once, neither is passed by reference, and no lambda or local function
+    /// reads <c>f</c>. Otherwise the pattern stays an escape, as Patina can't follow it.
+    /// </summary>
+    private void AddPatternAliases(List<(IOperation Target, IOperation Value)> assignments)
+    {
+        foreach (var (value, alias) in _patternCandidates)
+        {
+            _captureInfo.Clear();
+            var source = Resolve(value);
+            if (source < 0 || _variableIndex.ContainsKey(alias) || source == ThisIndex || IsMember(source) || IsView(source))
+            {
+                continue;
+            }
+
+            var symbol = _variables[source];
+            if (WriteCount(assignments, alias) != 0 || WriteCount(assignments, symbol) > 1
+                || IsPassedByReference(alias) || IsPassedByReference(symbol) || IsReadInNestedFunction(alias))
+            {
+                continue;
+            }
+
+            _variableIndex.Add(alias, source);
+            _patternAliases.Add(alias);
+        }
+
+        _captureInfo.Clear();
+    }
+
+    private static int WriteCount(List<(IOperation Target, IOperation Value)> assignments, ISymbol symbol)
+    {
+        var count = 0;
+        foreach (var (target, _) in assignments)
+        {
+            if (GetAssignableSymbol(OperationHelpers.Unwrap(target)!) is { } written && SymbolEqualityComparer.Default.Equals(written, symbol))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private bool IsPassedByReference(ISymbol symbol)
+    {
+        foreach (var operation in Graph.OriginalOperation.DescendantsAndSelf())
+        {
+            if (operation is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument
+                && GetAssignableSymbol(OperationHelpers.Unwrap(argument.Value) is IDeclarationExpressionOperation declaration ? declaration.Expression : OperationHelpers.Unwrap(argument.Value)!) is { } passed
+                && SymbolEqualityComparer.Default.Equals(passed, symbol))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsReadInNestedFunction(ILocalSymbol local)
+    {
+        foreach (var operation in Graph.OriginalOperation.DescendantsAndSelf())
+        {
+            if (operation is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local))
+            {
+                for (var parent = reference.Parent; parent is not null && parent != Graph.OriginalOperation; parent = parent.Parent)
+                {
+                    if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Whether the variable is a view: a <c>Span</c>, <c>Memory</c>, <c>ArraySegment</c>, or pointer into memory
@@ -773,6 +873,10 @@ internal sealed class FunctionContext
                 // var (a, b) = (File.OpenRead(p), File.OpenRead(q)): each target is assigned its element.
                 case IDeconstructionAssignmentOperation deconstruction:
                     assignments.AddRange(OperationHelpers.DeconstructionPairs(deconstruction));
+                    break;
+
+                case IIsPatternOperation pattern when PatternAlias(pattern.Pattern) is { } alias:
+                    _patternCandidates.Add((pattern.Value, alias));
                     break;
 
                 case IInvocationOperation call when Storage.HasOwnedOut(call, Model, Tracking):
