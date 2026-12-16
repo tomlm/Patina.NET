@@ -236,6 +236,7 @@ public partial class RecyclableTests
         }
     }
 
+#if NET9_0_OR_GREATER // before .NET 9, [UnsafeAccessor] can't reach a generic class's constructor (PAT036)
     [Fact]
     public void A_Generic_Class()
     {
@@ -262,6 +263,7 @@ public partial class RecyclableTests
             arena.Dispose();
         }
     }
+#endif
 
     [Fact]
     public void Generic_Code_Over_IArena_Uses_Construct()

@@ -6,7 +6,12 @@ dotnet test Patina.NET.slnx
 dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Annotations, Patina.Runtime,
                                                  #    Patina.Runtime.Native, Patina.Testing
 
-# Prove the packed packages work end to end:
+# The runtime ships for net8.0; its tests run there too (CI does both):
+dotnet test tests/Patina.Runtime.Tests -p:PatinaTestFramework=net8.0
+dotnet test tests/Patina.Runtime.Native.Tests -p:PatinaTestFramework=net8.0
+
+# Prove the packed packages work end to end. A repack keeps the version, and NuGet's cache keeps the first package
+# of a version it saw: point NUGET_PACKAGES at an empty folder (or clear ~/.nuget/packages/patina.*) to test this one.
 dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
 
 # Strict mode end to end: the sample must still build with no errors (the analyzer test harness doesn't apply

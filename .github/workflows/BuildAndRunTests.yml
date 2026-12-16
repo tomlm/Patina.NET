@@ -27,10 +27,57 @@ jobs:
       run: dotnet restore Patina.NET.slnx
 
     - name: Build
-      run: dotnet build --no-restore Patina.NET.slnx --property WarningLevel=0
-      
+      run: dotnet build --no-restore Patina.NET.slnx
+
     - name: Test
       run: dotnet test --no-build --verbosity normal Patina.NET.slnx
 
     - name: NativeAOT sample (no trim or AOT warnings)
       run: dotnet publish samples/Patina.Samples -c Release -r linux-x64 -p:PatinaAot=true -warnaserror -o artifacts/aot && artifacts/aot/Patina.Samples
+
+  # Release: the generated '#if DEBUG ... #else' paths and the runtime as it ships, then the packed packages
+  # installed into the sample (samples/nuget.config maps every Patina package to artifacts/packages).
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Patina.NET.slnx
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Test (Release)
+      run: dotnet test -c Release --verbosity normal Patina.NET.slnx
+
+    - name: Pack
+      run: dotnet pack -c Release --no-build Patina.NET.slnx
+
+    - name: Sample from the packages
+      run: dotnet build samples/Patina.Samples -p:PatinaFromPackage=true
+
+    - name: Sample from the packages (strict)
+      run: dotnet build samples/Patina.Samples -p:PatinaFromPackage=true -p:PatinaStrict=true
+
+  # The runtime libraries target net8.0: run their tests there too.
+  net8:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Patina.NET.slnx
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: |
+          8.0.x
+          10.0.x
+
+    - name: Runtime tests (net8.0)
+      run: dotnet test tests/Patina.Runtime.Tests -p:PatinaTestFramework=net8.0 --verbosity normal
+
+    - name: Native runtime tests (net8.0)
+      run: dotnet test tests/Patina.Runtime.Native.Tests -p:PatinaTestFramework=net8.0 --verbosity normal
