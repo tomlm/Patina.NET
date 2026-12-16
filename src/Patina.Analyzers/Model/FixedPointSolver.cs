@@ -21,6 +21,7 @@ internal sealed class FixedPointSolver<T>
     private readonly Func<IMethodSymbol, T> _initial;
     private readonly Func<IMethodSymbol, T> _compute;
     private readonly Func<T, T, bool> _same;
+    private readonly Action<IMethodSymbol>? _prepare;
 
     // Solve state, only touched under _gate.
     private readonly Dictionary<IMethodSymbol, T> _provisional = new(SymbolEqualityComparer.Default);
@@ -34,12 +35,17 @@ internal sealed class FixedPointSolver<T>
     /// <param name="initial">Where a method's facts start.</param>
     /// <param name="compute">A method's facts from its body, reading its callees' current facts.</param>
     /// <param name="same">Whether new facts are no change from the old: only a change replaces them.</param>
-    public FixedPointSolver(object gate, Func<IMethodSymbol, T> initial, Func<IMethodSymbol, T> compute, Func<T, T, bool> same)
+    /// <param name="prepare">
+    /// Work a solve needs that doesn't touch solve state, run before taking the lock (binding the bodies it will read):
+    /// the lock is shared by every engine of the compilation, so what runs inside it holds up every other thread.
+    /// </param>
+    public FixedPointSolver(object gate, Func<IMethodSymbol, T> initial, Func<IMethodSymbol, T> compute, Func<T, T, bool> same, Action<IMethodSymbol>? prepare = null)
     {
         _gate = gate;
         _initial = initial;
         _compute = compute;
         _same = same;
+        _prepare = prepare;
     }
 
     /// <summary>Whether this thread is in the middle of a solve: facts computed now are provisional.</summary>
@@ -54,6 +60,11 @@ internal sealed class FixedPointSolver<T>
         if (cache.TryGetValue(method, out var known))
         {
             return known;
+        }
+
+        if (t_solving != this)
+        {
+            _prepare?.Invoke(method);
         }
 
         lock (_gate)

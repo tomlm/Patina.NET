@@ -123,7 +123,7 @@ internal sealed class OwnershipInference
     {
         _model = model;
         _tracking = tracking;
-        _solver = new FixedPointSolver<InferredMethod>(model.InferenceGate, Initial, Compute, Equals);
+        _solver = new FixedPointSolver<InferredMethod>(model.InferenceGate, Initial, Compute, Equals, Prepare);
         foreach (var attribute in model.Compilation.Assembly.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "InternalsVisibleToAttribute" })
@@ -332,21 +332,63 @@ internal sealed class OwnershipInference
         return builder.MoveToImmutable();
     }
 
+    /// <summary>The bound body inference reads, bound once and kept (the analyzer seeds the ones it has already bound).</summary>
     private IOperation? GetBody(IMethodSymbol method)
     {
-        if (_bodies.TryGetValue(method, out var seeded))
+        if (_bodies.TryGetValue(method, out var known))
         {
-            return seeded;
+            return known;
         }
 
         var syntax = method.DeclaringSyntaxReferences[0].GetSyntax();
-        var semanticModel = _model.SemanticModelFor(syntax.SyntaxTree);
-        return semanticModel.GetOperation(syntax) switch
+        var bound = _model.SemanticModelFor(syntax.SyntaxTree).GetOperation(syntax);
+        var body = bound switch
         {
             ILocalFunctionOperation local => (IOperation?)local.Body ?? local.IgnoredBody,
-            IMethodBodyOperation or IConstructorBodyOperation => semanticModel.GetOperation(syntax),
+            IMethodBodyOperation or IConstructorBodyOperation => bound,
             _ => null,
         };
+
+        return body is null ? null : _bodies.GetOrAdd(method, body);
+    }
+
+    /// <summary>
+    /// Before the solver takes its lock: binds the body of <paramref name="root"/> and of the inferable methods it calls,
+    /// transitively, which are the bodies a solve of it reads. Binding is most of a solve's cost; done here, threads bind
+    /// in parallel instead of one at a time inside the lock.
+    /// </summary>
+    private void Prepare(IMethodSymbol root)
+    {
+        var pending = new Stack<IMethodSymbol>();
+        var seen = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            Cancellation.ThrowIfRequested();
+            var method = pending.Pop();
+            if (!seen.Add(method)
+                || !SymbolEqualityComparer.Default.Equals(method, root) && _final.ContainsKey(method)
+                || method.DeclaringSyntaxReferences.Length != 1
+                || GetBody(method) is not { } body)
+            {
+                continue;
+            }
+
+            foreach (var operation in body.DescendantsAndSelf())
+            {
+                var callee = operation switch
+                {
+                    IInvocationOperation invocation => invocation.TargetMethod,
+                    IObjectCreationOperation { Constructor: { } constructor } => constructor,
+                    _ => null,
+                };
+
+                if (callee is not null && OwnershipModel.Normalize(callee) is var normalized && IsInferable(normalized))
+                {
+                    pending.Push(normalized);
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
