@@ -310,6 +310,24 @@ public class PAT027_InvalidConsumingTests
         }
         """),
         Error("PAT027").WithLocation(0).WithArguments("Build", "'Plain' is not tracked by Patina, so its values have no owner to give them away; mark it [Owned] or make it disposable"));
+
+    [Fact]
+    public Task On_A_Local_Function() => VerifyAnalyzerAsync(Code.Members("""
+        [Owned]
+        sealed class Tracked : IDisposable
+        {
+            public void Run()
+            {
+                Local();
+
+                [{|#0:Consuming|}]
+                void Local() { }
+            }
+
+            public void Dispose() { }
+        }
+        """),
+        Error("PAT027").WithLocation(0).WithArguments("Local", "only an ordinary instance method can consume its receiver"));
 }
 
 public class PAT029_ReturnsReceiverTests
@@ -375,6 +393,30 @@ public class PAT029_ReturnsReceiverTests
         }
         """),
         Error("PAT029").WithLocation(0).WithArguments("Text", "returns 'string', which is not 'Fluent' or a base type or interface of it"));
+
+    [Fact]
+    public Task On_A_Local_Function() => VerifyAnalyzerAsync(Code.Members("""
+        sealed class Fluent
+        {
+            public Fluent Step()
+            {
+                return Local();
+
+                [return: This]
+                Fluent {|#0:Local|}() => this;
+            }
+
+            public Fluent Other()
+            {
+                return Make();
+
+                [return: This]
+                static Fluent {|#1:Make|}() => new Fluent();
+            }
+        }
+        """),
+        Error("PAT029").WithLocation(0).WithArguments("Local", "is not an ordinary method; only a method call carries its receiver through"),
+        Error("PAT029").WithLocation(1).WithArguments("Make", "is static, so there is no receiver to return"));
 }
 
 public class PAT030_ReturnsReceiverOverrideTests
