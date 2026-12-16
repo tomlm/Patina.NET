@@ -53,7 +53,7 @@ public class ArenaGuardTests
     [Fact]
     public void Reset_Poisons_The_Chunks_It_Gives_Back()
     {
-        Assert.Equal(ArenaGuardScenarios.SecondChunkFill, Run<int>(nameof(ArenaGuardScenarios.PoisonedInReturnedChunk)));
+        Assert.Equal(ArenaGuardScenarios.ReturnedChunkFill, Run<int>(nameof(ArenaGuardScenarios.PoisonedInReturnedChunk)));
     }
 
     /// <summary>A context holding the guarded Patina.Runtime, which this assembly's second copy binds to.</summary>
@@ -80,6 +80,9 @@ public static class ArenaGuardScenarios
 {
     public const int FirstChunkFill = 60_000;
     public const int SecondChunkFill = 10_000;
+
+    // An oversized chunk in a pool bucket (4 MiB) no other test rents from.
+    public const int ReturnedChunkFill = 3_000_000;
 
     public static bool GuardsEnabled() => DebugGuards.IsEnabled;
 
@@ -110,12 +113,12 @@ public static class ArenaGuardScenarios
     public static int PoisonedInReturnedChunk()
     {
         using var arena = new Arena();
-        arena.NewArray<byte>(FirstChunkFill);
-        var second = arena.NewArray<byte>(SecondChunkFill);
+        arena.New<int>();
+        var second = arena.NewArray<byte>(ReturnedChunkFill);   // a chunk of its own, after the first
         second.Fill(1);
 
-        // The span still points at the chunk (the GC keeps it alive); the reset only gave it back to the pool, and a
-        // returned array goes to this thread's slot of ArrayPool<byte>.Shared first, so no other test rents it meanwhile.
+        // The span still points at the chunk (the GC keeps it alive). The reset poisons it and gives it back to
+        // ArrayPool<byte>.Shared; it comes from a bucket no other test uses, so nothing rents it before it is counted.
         arena.Reset();
         return Count(second, DebugGuards.PoisonByte);
     }
