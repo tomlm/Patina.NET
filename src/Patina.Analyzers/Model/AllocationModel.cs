@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -191,6 +192,12 @@ internal sealed class AllocationModel
     /// </summary>
     public CallJudgement JudgeCall(IMethodSymbol callee, bool virtualDispatch)
     {
+        // Before normalizing, which replaces the collection's key type with its type parameter.
+        if (BoxesKeysInDefaultComparer(callee) is { } boxing)
+        {
+            return new(CallVerdict.Unknown, boxing);
+        }
+
         callee = Normalize(callee);
         if (callee.MethodKind == MethodKind.DelegateInvoke)
         {
@@ -251,6 +258,32 @@ internal sealed class AllocationModel
         }
 
         return new(CallVerdict.Unknown, null);
+    }
+
+    /// <summary>
+    /// A <c>Dictionary</c> or <c>HashSet</c> lookup whose key is a struct that doesn't implement <c>IEquatable&lt;T&gt;</c>:
+    /// the default comparer falls back to <c>object.Equals</c> and boxes the key on every call. Unknown rather than
+    /// allocating, since a comparer passed to the collection's constructor avoids it.
+    /// </summary>
+    private static string? BoxesKeysInDefaultComparer(IMethodSymbol callee)
+    {
+        if (callee.ContainingType is not { IsGenericType: true } collection
+            || collection.ContainingNamespace?.ToDisplayString() != "System.Collections.Generic"
+            || (collection.Name, callee.Name) is not (("Dictionary", "TryGetValue" or "ContainsKey") or ("HashSet", "Contains")))
+        {
+            return null;
+        }
+
+        var key = collection.TypeArguments[0];
+        if (!key.IsValueType || key.TypeKind == TypeKind.Enum || key.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            || key.AllInterfaces.Any(i => i is { Name: "IEquatable", Arity: 1 } && i.ContainingNamespace?.ToDisplayString() == "System"
+                                          && SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], key)))
+        {
+            return null;
+        }
+
+        var name = key.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        return $"the default comparer boxes a '{name}' key on every lookup; implement IEquatable<{name}>, or pass the collection a comparer";
     }
 
     private enum AccessorTarget
