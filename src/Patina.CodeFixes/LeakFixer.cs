@@ -20,8 +20,9 @@ namespace Patina.CodeFixes;
 
 /// <summary>
 /// PAT001 fixes for a leaking local: add <c>using</c>; wrap the rest of the scope in try/finally (when the value
-/// is given away on some path, those hand-offs become <c>Own.Take(ref x)</c> so the finally only releases what is still
-/// owned); or mark a deliberate leak with <c>Own.Forget</c>.
+/// is given away on some path, those hand-offs become <c>Own.Give(x)</c> so the finally only releases what is still
+/// owned); or mark a deliberate leak with <c>Own.Forget</c>. Neither of the first two is offered when the value may leave
+/// in a way the fix can't follow.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(LeakFixer)), Shared]
 public sealed class LeakFixer : PatinaFixer
@@ -49,13 +50,21 @@ public sealed class LeakFixer : PatinaFixer
         var given = diagnostic.Properties.ContainsKey(Descriptors.GivenProperty);
         var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
 
-        // A 'using' still fits a value given away only with Own.Give(x), which empties the variable it disposes.
-        if (given && (disposable || asyncOnly))
-        {
-            given = !GivenOnlyWithOwnGive(statement, local, semanticModel, await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false), cancellationToken);
-        }
+        // A 'using' fits only when every use leaves the value here: borrows and releases, or, for a value given away,
+        // only Own.Give(x), which empties the variable the 'using' disposes. A value that leaves any other way (through
+        // 'c ? x : y', a tuple, a pattern variable) would be disposed under its new owner.
+        var usingFits = (disposable || asyncOnly)
+            && statement.Parent is BlockSyntax or GlobalStatementSyntax
+            && UsesFit(
+                statement,
+                local,
+                semanticModel,
+                await FixHelpers.GetModelAsync(document, cancellationToken).ConfigureAwait(false),
+                given ? static use => use is Use.Borrow or Use.Given : static use => use is not Use.Unsupported,
+                checkCaptures: given,
+                cancellationToken);
 
-        if (!given && (disposable || asyncOnly) && statement.Parent is BlockSyntax or GlobalStatementSyntax && !IsWritten(statement, local, semanticModel, cancellationToken))
+        if (usingFits && !IsWritten(statement, local, semanticModel, cancellationToken))
         {
             fixes.Add(new PatinaFix(
                 asyncOnly ? $"Declare '{local.Name}' with 'await using'" : $"Declare '{local.Name}' with 'using'",
@@ -102,10 +111,20 @@ public sealed class LeakFixer : PatinaFixer
         return updated.WithLeadingTrivia(leading);
     }
 
-    /// <summary>Every hand-off of the local is an <c>Own.Give(x)</c>; the rest only borrow it (and no lambda captures it).</summary>
-    private static bool GivenOnlyWithOwnGive(LocalDeclarationStatementSyntax statement, ILocalSymbol local, SemanticModel semanticModel, OwnershipModel model, CancellationToken cancellationToken)
+    /// <summary>
+    /// Every use of the local is one <paramref name="allowed"/> accepts. With <paramref name="checkCaptures"/>, a use in
+    /// a lambda or local function rules it out too (a value given away may still be used there).
+    /// </summary>
+    private static bool UsesFit(
+        LocalDeclarationStatementSyntax statement,
+        ILocalSymbol local,
+        SemanticModel semanticModel,
+        OwnershipModel model,
+        System.Func<Use, bool> allowed,
+        bool checkCaptures,
+        CancellationToken cancellationToken)
     {
-        foreach (var identifier in statement.Parent!.DescendantNodes().OfType<IdentifierNameSyntax>())
+        foreach (var identifier in Scope(statement).DescendantNodes().OfType<IdentifierNameSyntax>())
         {
             if (identifier.Identifier.ValueText != local.Name
                 || !SymbolEqualityComparer.Default.Equals(semanticModel.GetSymbolInfo(identifier, cancellationToken).Symbol, local))
@@ -113,9 +132,18 @@ public sealed class LeakFixer : PatinaFixer
                 continue;
             }
 
-            if (identifier.Ancestors().Any(a => a is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
-                || semanticModel.GetOperation(identifier, cancellationToken) is not { } reference
-                || Classify(reference, model) is not (Use.Borrow or Use.Given))
+            if (identifier.Ancestors().Any(a => a is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+            {
+                if (checkCaptures)
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (semanticModel.GetOperation(identifier, cancellationToken) is not { } reference
+                || !allowed(Classify(reference, model)))
             {
                 return false;
             }
@@ -124,11 +152,17 @@ public sealed class LeakFixer : PatinaFixer
         return true;
     }
 
+    /// <summary>
+    /// Where the local can be used: its block, or for a top-level statement every top-level statement (each sits in a
+    /// <see cref="GlobalStatementSyntax"/> of its own).
+    /// </summary>
+    private static SyntaxNode Scope(LocalDeclarationStatementSyntax statement)
+        => statement.Parent is GlobalStatementSyntax { Parent: { } unit } ? unit : statement.Parent!;
+
     /// <summary>'using' locals are read-only, so any later write rules the fix out.</summary>
     private static bool IsWritten(LocalDeclarationStatementSyntax statement, ILocalSymbol local, SemanticModel model, CancellationToken cancellationToken)
     {
-        var scope = statement.Parent!;
-        foreach (var identifier in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+        foreach (var identifier in Scope(statement).DescendantNodes().OfType<IdentifierNameSyntax>())
         {
             if (identifier.Identifier.ValueText != local.Name
                 || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(identifier, cancellationToken).Symbol, local))
@@ -227,7 +261,11 @@ public sealed class LeakFixer : PatinaFixer
         Unsupported,
     }
 
-    /// <summary>How the rest of the scope uses the local, judged like the analyzer judges it.</summary>
+    /// <summary>
+    /// How the rest of the scope uses the local, judged like the analyzer judges it. Only uses known to leave the value
+    /// here are borrows; anything else (the value flowing on through '?:', '??', a tuple, a collection, a pattern
+    /// variable or a method group) is unsupported, so no fix disposes a value that has left.
+    /// </summary>
     private static Use Classify(IOperation reference, OwnershipModel model)
     {
         var consumer = OperationHelpers.GetConsumer(reference, out var child);
@@ -281,8 +319,30 @@ public sealed class LeakFixer : PatinaFixer
             case ICompoundAssignmentOperation or IIncrementOrDecrementOperation or IDeconstructionAssignmentOperation:
                 return Use.Unsupported;
 
-            default:
+            // A release: 'using (x) { ... }'.
+            case IUsingOperation @using when @using.Resources == child:
+                return Use.Transfer;
+
+            // Reads through the value, which stays here.
+            case IPropertyReferenceOperation property when property.Instance == child:
+            case IFieldReferenceOperation field when field.Instance == child:
+            case IEventReferenceOperation @event when @event.Instance == child:
+            case IBinaryOperation:
+            case IIsTypeOperation:
+            case IInterpolationOperation:
+            case INameOfOperation:
+            case ILockOperation:
+            case IForEachLoopOperation loop when loop.Collection == child:
                 return Use.Borrow;
+
+            // 'x is null', 'x is Stream { CanRead: true }': a borrow. 'x is FileStream f' makes an alias that may leave.
+            case IIsPatternOperation pattern:
+                return pattern.Pattern.Syntax.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()
+                    ? Use.Unsupported
+                    : Use.Borrow;
+
+            default:
+                return Use.Unsupported;
         }
     }
 }
