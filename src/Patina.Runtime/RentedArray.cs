@@ -265,21 +265,37 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     /// struct <typeparamref name="T"/> the JIT knows the exact type, so the interface call is devirtualized and the box
     /// removed, from the first call on.
     /// </summary>
+    /// <remarks>
+    /// Every element is disposed even when one throws: the first exception is rethrown (with its stack) once all have been.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void DisposeElements(Span<T> items)
     {
+        Exception? first = null;
         for (var i = 0; i < items.Length; i++)
         {
             var item = items[i];
             items[i] = default!;
-            if (typeof(T).IsValueType)
+            try
             {
-                ((IDisposable)item!).Dispose();
+                if (typeof(T).IsValueType)
+                {
+                    ((IDisposable)item!).Dispose();
+                }
+                else
+                {
+                    ((IDisposable?)(object?)item)?.Dispose();
+                }
             }
-            else
+            catch (Exception e)
             {
-                ((IDisposable?)(object?)item)?.Dispose();
+                first ??= e;
             }
+        }
+
+        if (first is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
         }
     }
 

@@ -293,9 +293,10 @@ internal unsafe struct NativeObjectPoolState
     [return: Owned]
     public static NativeObjectPoolState* Create(int capacity, int slotBytes)
     {
-        var headerBytes = (sizeof(NativeObjectPoolState) + 15) & ~15;
-        var stackBytes = (capacity * sizeof(byte*) + 15) & ~15;
-        var total = checked((nuint)headerBytes + (nuint)stackBytes + ((nuint)capacity * (nuint)slotBytes));
+        // In nuint and checked: 'capacity * sizeof(byte*)' in int wraps at 2^28 slots, and the stack would overlap the slots.
+        var headerBytes = (nuint)((sizeof(NativeObjectPoolState) + 15) & ~15);
+        var stackBytes = checked(((nuint)capacity * (nuint)sizeof(byte*) + 15) & ~(nuint)15);
+        var total = checked(headerBytes + stackBytes + ((nuint)capacity * (nuint)slotBytes));
         var state = (NativeObjectPoolState*)NativeMemory.AlignedAlloc(total, 16);
         *state = default;
         state->Capacity = capacity;
@@ -348,24 +349,44 @@ internal unsafe struct NativeObjectPoolState
 
 /// <summary>
 /// <see cref="NativeObjectPool{T}.Shared"/>'s slots: a few per thread in front of a bounded store behind a lock, each slot
-/// allocated on its own the first time it is needed. A slot returned to a full store is freed.
+/// allocated on its own the first time it is needed. A slot returned to a full store is freed, and so is a slot a thread
+/// still cached when it ended, if the store has no room for it.
 /// </summary>
 internal static unsafe class SharedSlots<T>
     where T : unmanaged
 {
     private const int ThreadCacheSize = 8;
 
-    [ThreadStatic]
-    private static nint[]? t_cache;
+    /// <summary>
+    /// A thread's cached slots. An object, not a bare array: when the thread ends nothing references it, and its finalizer
+    /// hands the slots on instead of leaking their native memory.
+    /// </summary>
+    private sealed class ThreadCache
+    {
+        public readonly nint[] Slots = new nint[ThreadCacheSize];
+        public int Count;
+
+        ~ThreadCache()
+        {
+            for (var i = 0; i < Count; i++)
+            {
+                Store((byte*)Slots[i]);
+            }
+        }
+    }
 
     [ThreadStatic]
-    private static int t_count;
+    private static ThreadCache? t_cache;
 
     private static readonly object s_lock = new();
     private static readonly nint[] s_store = new nint[Math.Max(64, Environment.ProcessorCount * 16)];
     private static int s_stored;
+    private static int s_live;
 
     public static readonly NativeObjectPoolState* State = CreateState();
+
+    /// <summary>The slots allocated and not yet freed: out, cached by a thread, or in the store. For tests and diagnostics.</summary>
+    internal static int Live => Volatile.Read(ref s_live);
 
     private static NativeObjectPoolState* CreateState()
     {
@@ -381,9 +402,9 @@ internal static unsafe class SharedSlots<T>
     {
         byte* slot;
         var cache = t_cache;
-        if (cache is not null && t_count > 0)
+        if (cache is not null && cache.Count > 0)
         {
-            slot = (byte*)cache[--t_count];
+            slot = (byte*)cache.Slots[--cache.Count];
         }
         else
         {
@@ -399,6 +420,7 @@ internal static unsafe class SharedSlots<T>
             if (slot == null)
             {
                 slot = (byte*)NativeMemory.AlignedAlloc((nuint)PoolSlot<T>.Bytes, 16);
+                Interlocked.Increment(ref s_live);
                 ((SlotHeader*)slot)->Home = State;
             }
         }
@@ -411,13 +433,19 @@ internal static unsafe class SharedSlots<T>
     private static void Return(byte* slot)
     {
         Interlocked.Decrement(ref State->Rented);
-        var cache = t_cache ??= new nint[ThreadCacheSize];
-        if (t_count < cache.Length)
+        var cache = t_cache ??= new ThreadCache();
+        if (cache.Count < cache.Slots.Length)
         {
-            cache[t_count++] = (nint)slot;
+            cache.Slots[cache.Count++] = (nint)slot;
             return;
         }
 
+        Store(slot);
+    }
+
+    /// <summary>Puts a slot in the shared store, or frees it when the store is full.</summary>
+    private static void Store(byte* slot)
+    {
         lock (s_lock)
         {
             if (s_stored < s_store.Length)
@@ -428,5 +456,6 @@ internal static unsafe class SharedSlots<T>
         }
 
         NativeMemory.AlignedFree(slot);
+        Interlocked.Decrement(ref s_live);
     }
 }
