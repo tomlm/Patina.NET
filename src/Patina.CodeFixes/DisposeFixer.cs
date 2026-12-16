@@ -106,10 +106,13 @@ public sealed class DisposeFixer : PatinaFixer
     {
         if (method.ExpressionBody is { } expressionBody)
         {
+            // What followed the ';' (a trailing comment) moves to the new body's '}'.
+            var block = Block(ExpressionStatement(expressionBody.Expression));
             method = method
                 .WithExpressionBody(null)
                 .WithSemicolonToken(default)
-                .WithBody(Block(ExpressionStatement(expressionBody.Expression)).WithAdditionalAnnotations(Formatter.Annotation));
+                .WithBody(block.WithCloseBraceToken(block.CloseBraceToken.WithTrailingTrivia(method.SemicolonToken.TrailingTrivia))
+                    .WithAdditionalAnnotations(Formatter.Annotation));
         }
 
         var body = method.Body!;
@@ -176,19 +179,27 @@ public sealed class DisposeFixer : PatinaFixer
             dispose = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), "Dispose")
                 .WithModifiers(TokenList(Token(SyntaxKind.PublicKeyword)))
                 .WithBody(Block(releases));
-            if (!FixHelpers.IsDisposable(type, compilation))
+
+            // A ref struct is disposed by pattern ('using' finds its Dispose), and can't list an interface before C# 13.
+            if (!FixHelpers.IsDisposable(type, compilation) && !type.IsRefLikeType)
             {
                 var disposable = SimpleBaseType(IdentifierName("IDisposable"));
                 updated = AddBaseType(updated, disposable);
             }
         }
 
+        var addedInterface = updated != declaration;
         updated = updated.AddMembers(dispose.WithAdditionalAnnotations(Formatter.Annotation));
+        var namespaces = addedInterface ? new[] { "System" } : System.Array.Empty<string>();
         return new PatinaFix(
             $"Implement Dispose releasing the [Owns] members of '{type.Name}'",
             EquivalenceKeys.ImplementDisposable,
-            c => FixHelpers.ReplaceAsync(document, declaration, updated, c, "System"));
+            c => FixHelpers.ReplaceAsync(document, declaration, updated, c, namespaces));
     }
+
+    /// <summary>Whether a ref struct may list an interface (C# 13 and later).</summary>
+    private static bool RefStructsImplementInterfaces(SyntaxTree tree)
+        => tree.Options is CSharpParseOptions { LanguageVersion: var version } && (int)version >= 1300;
 
     internal static TypeDeclarationSyntax AddBaseType(TypeDeclarationSyntax declaration, BaseTypeSyntax baseType)
     {
@@ -197,13 +208,26 @@ public sealed class DisposeFixer : PatinaFixer
             return declaration.WithBaseList(list.AddTypes(baseType));
         }
 
-        // 'class C' + ' : IDisposable', keeping the identifier's trailing newline after the base list.
-        var anchorTrailing = declaration.TypeParameterList is { } typeParameters
-            ? typeParameters.GetTrailingTrivia()
-            : declaration.Identifier.TrailingTrivia;
-        var withoutTrailing = declaration.TypeParameterList is { } tp
-            ? declaration.WithTypeParameterList(tp.WithoutTrailingTrivia())
-            : declaration.WithIdentifier(declaration.Identifier.WithTrailingTrivia());
+        // 'class C' + ' : IDisposable', keeping the trailing newline of what comes last before it (the primary
+        // constructor's parameters, the type parameters, or the name) after the base list.
+        TypeDeclarationSyntax withoutTrailing;
+        SyntaxTriviaList anchorTrailing;
+        if (declaration.ParameterList is { } parameters)
+        {
+            anchorTrailing = parameters.GetTrailingTrivia();
+            withoutTrailing = declaration.WithParameterList(parameters.WithoutTrailingTrivia());
+        }
+        else if (declaration.TypeParameterList is { } typeParameters)
+        {
+            anchorTrailing = typeParameters.GetTrailingTrivia();
+            withoutTrailing = declaration.WithTypeParameterList(typeParameters.WithoutTrailingTrivia());
+        }
+        else
+        {
+            anchorTrailing = declaration.Identifier.TrailingTrivia;
+            withoutTrailing = declaration.WithIdentifier(declaration.Identifier.WithTrailingTrivia());
+        }
+
         var baseList = BaseList(Token(SyntaxKind.ColonToken).WithLeadingTrivia(Space).WithTrailingTrivia(Space), SingletonSeparatedList(baseType))
             .WithTrailingTrivia(anchorTrailing);
         return withoutTrailing.WithBaseList(baseList);
@@ -219,6 +243,7 @@ public sealed class DisposeFixer : PatinaFixer
         // type that is disposable through its base needs only 'partial': Patina then overrides the base's Dispose(bool).
         var inherits = FixHelpers.IsDisposable(type, compilation);
         if (type.DeclaringSyntaxReferences.Length != 1
+            || type.IsRefLikeType && !RefStructsImplementInterfaces(declaration.SyntaxTree)
             || inherits && (type.BaseType is not { } baseType || !HasOverridableDisposeBool(baseType) || type.TypeKind != TypeKind.Class)
             || type.ContainingType is { } containing && containing.DeclaringSyntaxReferences.Length != 1)
         {
