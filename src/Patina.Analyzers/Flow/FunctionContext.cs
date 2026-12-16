@@ -113,7 +113,13 @@ internal sealed class FunctionContext
             return 0;
         }
 
-        var identity = PoolIdentity.Of(invocation);
+        // Asked again on every pass over the block: computed once per call (it may read other declarations).
+        if (!_poolIdentities.TryGetValue(invocation, out var identity))
+        {
+            identity = PoolIdentity.Of(invocation, Model.Compilation);
+            _poolIdentities.Add(invocation, identity);
+        }
+
         if (identity is null)
         {
             return FlowState.UnknownPool;
@@ -131,6 +137,8 @@ internal sealed class FunctionContext
     }
 
     public PoolIdentity GetPoolIdentity(int key) => _pools[key];
+
+    private readonly Dictionary<IInvocationOperation, PoolIdentity?> _poolIdentities = new();
 
     /// <summary>Whether any <c>[Owns]</c> members are tracked through this body.</summary>
     public bool HasMembers => _memberCount > 0;
