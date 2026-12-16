@@ -41,12 +41,21 @@ An explicit fact always wins: a manifest line `T:MyApp.Foo tracked=false` opts o
 
 Types where a leak is harmless are opted out: `MemoryStream`, `StringReader`, `StringWriter`, `HttpClient`, `HttpContent`, `HttpMessageHandler`, and `Task`.
 
+The built-in manifest also covers the library abstractions most apps use, on the base types and interfaces, which stay
+stable across versions and cover every implementation: ADO.NET (`DbConnection`, `DbCommand`, `DbDataReader`,
+`DbTransaction` and their `IDb*` interfaces), `Microsoft.Extensions` (`ILogger.BeginScope`, service scopes from
+`CreateScope`), and EF Core (`DbContext` from `CreateDbContext`, and transactions). A `DbContext` injected into a
+constructor is a borrowed parameter, as any is. `IObservable<T>.Subscribe` is deliberately not owned: subscribing for
+an object's lifetime and dropping the subscription is the normal pattern in Avalonia and ReactiveUI code.
+
 ## Default conventions
 
 These keep most code annotation-free:
 
 - `new` of a tracked type, or a collection expression of one (`MyList<int> xs = [1, 2];` for a `[CollectionBuilder]` type), creates an owned value.
-- Methods named `Create*`, `Open*`, `Rent*`, `Build*`, or `Clone*`, and static (non-extension) methods returning a tracked type, return owned values. For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
+- Methods named `Create*`, `Open*`, `Rent*`, `Build*`, `Clone*`, `Execute*` (`DbCommand.ExecuteReader`), or `Begin*`
+  (`DbConnection.BeginTransaction`), and static (non-extension) methods returning a tracked type, return owned values.
+  For `Task<T>`/`ValueTask<T>`, this applies to the awaited result.
 - Properties and other instance methods return borrows.
 - Parameters are borrows unless `[Owns]`.
 - `return x` gives `x` to the caller.

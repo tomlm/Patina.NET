@@ -31,6 +31,8 @@ using Patina.Analyzers;
 var runs = 5;
 var serial = false;
 var paths = new List<string>();
+var referenceDirectories = new List<string>();
+var listIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -41,11 +43,17 @@ for (var i = 0; i < args.Length; i++)
         case "--serial":
             serial = true;
             break;
+        case "--references" when i + 1 < args.Length:
+            referenceDirectories.Add(Path.GetFullPath(args[++i]));
+            break;
+        case "--list" when i + 1 < args.Length:
+            listIds.Add(args[++i]);
+            break;
         case "--path" when i + 1 < args.Length:
             paths.Add(Path.GetFullPath(args[++i]));
             break;
         default:
-            Console.Error.WriteLine($"Unknown argument '{args[i]}'. Usage: [--runs N] [--serial] [--path <dir>]...");
+            Console.Error.WriteLine($"Unknown argument '{args[i]}'. Usage: [--runs N] [--serial] [--path <dir>]... [--references <dir>]... [--list <ID>]...");
             return 2;
     }
 }
@@ -66,7 +74,7 @@ var files = paths
     .ToList();
 var trees = files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f), parse, f)).ToImmutableArray();
 var lines = trees.Sum(t => t.GetText().Lines.Count);
-var references = References();
+var references = References(referenceDirectories);
 Console.WriteLine($"{files.Count} files, {lines:N0} lines, {references.Length} references");
 
 var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable);
@@ -77,7 +85,7 @@ for (var run = 0; run <= runs; run++)
 {
     var (baseline, _, _) = await AnalyzeAsync(new BaselineAnalyzer(), $"Base{run}");
     var patina = new OwnershipAnalyzer();
-    var (wall, telemetry, diagnostics) = await AnalyzeAsync(patina, $"Perf{run}");
+    var (wall, telemetry, diagnostics) = await AnalyzeAsync(patina, $"Perf{run}", report: run == 0);
 
     var label = run == 0 ? "warm-up" : $"run {run}";
     Console.WriteLine(
@@ -102,7 +110,7 @@ if (runs > 0)
 
 return 0;
 
-async Task<(double Wall, AnalyzerTelemetryInfo Telemetry, int Diagnostics)> AnalyzeAsync(DiagnosticAnalyzer analyzer, string name)
+async Task<(double Wall, AnalyzerTelemetryInfo Telemetry, int Diagnostics)> AnalyzeAsync(DiagnosticAnalyzer analyzer, string name, bool report = false)
 {
     var compilation = CSharpCompilation.Create(name, trees, references, options);
     var withAnalyzers = compilation.WithAnalyzers(
@@ -112,6 +120,17 @@ async Task<(double Wall, AnalyzerTelemetryInfo Telemetry, int Diagnostics)> Anal
     var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None);
     watch.Stop();
     var telemetry = await withAnalyzers.GetAnalyzerTelemetryInfoAsync(analyzer, CancellationToken.None);
+    if (report)
+    {
+        // What Patina reports, by rule: the first run's diagnostics (every run reports the same).
+        Console.WriteLine("         diagnostics: " + string.Join(", ", diagnostics.GroupBy(d => d.Id).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
+        foreach (var diagnostic in diagnostics.Where(d => listIds.Contains(d.Id)).OrderBy(d => d.Location.SourceTree?.FilePath).ThenBy(d => d.Location.SourceSpan.Start))
+        {
+            var position = diagnostic.Location.GetLineSpan();
+            Console.WriteLine($"         {diagnostic.Id} {Path.GetFileName(position.Path)}({position.StartLinePosition.Line + 1}): {diagnostic.GetMessage()}");
+        }
+    }
+
     return (watch.Elapsed.TotalMilliseconds, telemetry, diagnostics.Length);
 }
 
@@ -121,7 +140,7 @@ static double Median(List<double> values)
     return sorted.Count % 2 == 1 ? sorted[sorted.Count / 2] : (sorted[sorted.Count / 2 - 1] + sorted[sorted.Count / 2]) / 2;
 }
 
-static ImmutableArray<MetadataReference> References()
+static ImmutableArray<MetadataReference> References(List<string> directories)
 {
     var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     foreach (var path in ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty).Split(Path.PathSeparator))
@@ -135,6 +154,15 @@ static ImmutableArray<MetadataReference> References()
     foreach (var path in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll"))
     {
         paths.Add(path);
+    }
+
+    // A codebase's own build output (--references), for the library types it uses: read, never written.
+    foreach (var directory in directories)
+    {
+        foreach (var path in Directory.EnumerateFiles(directory, "*.dll"))
+        {
+            paths.Add(path);
+        }
     }
 
     // One assembly per name: the runtime's copy wins over a duplicate next to the program.

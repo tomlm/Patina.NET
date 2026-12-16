@@ -60,6 +60,17 @@ T:System.Data.Common.DbConnection tracked=true
 T:System.Data.Common.DbCommand tracked=true
 T:System.Data.Common.DbDataReader tracked=true
 T:System.Data.Common.DbTransaction tracked=true
+T:System.Data.IDbConnection tracked=true
+T:System.Data.IDbCommand tracked=true
+T:System.Data.IDataReader tracked=true
+T:System.Data.IDbTransaction tracked=true
+# Library abstractions most apps use: stable across versions, and one entry covers every implementation (an override
+# inherits the fact). DbContext and transactions are new per call (CreateDbContext, BeginTransaction: factories by name);
+# a DbContext injected into a constructor is a borrowed parameter, as any is.
+T:Microsoft.Extensions.DependencyInjection.IServiceScope tracked=true
+T:Microsoft.Extensions.DependencyInjection.AsyncServiceScope tracked=true
+T:Microsoft.EntityFrameworkCore.DbContext tracked=true
+T:Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tracked=true
 
 # ---------------------------------------------------------------------------
 # Move-safe generics: each value of the type parameter is borrowed or handed on once, never duplicated, so
@@ -225,6 +236,9 @@ M:System.Threading.WaitHandle.Close this=releases
 M:System.Runtime.InteropServices.SafeHandle.Close this=releases
 M:System.Timers.Timer.Close this=releases
 M:System.Data.Common.DbDataReader.Close this=releases
+# ILogger.BeginScope returns a new scope to end: `using (logger.BeginScope(...))`. Its type is IDisposable, untracked,
+# so the naming rule doesn't cover it.
+M:Microsoft.Extensions.Logging.ILogger.BeginScope``1 returns=owned
 
 # ---------------------------------------------------------------------------
 # Pools
