@@ -12,8 +12,24 @@ partial class Derived
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         if (disposing) OnDisposing();
-        if (disposing) this._derivedStream?.Dispose();
-        base.Dispose(disposing);
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (disposing) this._derivedStream?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            base.Dispose(disposing);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

@@ -45,11 +45,12 @@ The signal is the type's own declaration:
 | `: IDisposable` and no `Dispose()` member | Patina generates `Dispose()` |
 | `: IAsyncDisposable` and no `DisposeAsync()` | Patina generates `DisposeAsync()` (both, if both are declared). Async-disposable fields are awaited and the rest disposed, then `GC.SuppressFinalize(this)`. |
 | `public partial void Dispose();` / `public partial ValueTask DisposeAsync();` | Generated, and the interface added |
+| `partial void Dispose();` (no access modifier) | Generated as a private method; no interface (a private `Dispose` can't implement one) |
 | Your own `Dispose` body | Yours; nothing generated; PAT006 checks it |
 | `[Owns]` members and no `IDisposable` at all | PAT006 |
 
-Patina never adds `IDisposable` to a type by itself: a type says it's disposable in its own declaration, and Patina only
-writes the body. An *empty* `Dispose() { }` you write is your body, not a request: PAT006 reports the `[Owns]` members it
+Patina never adds `IDisposable` to a type by itself: a type says it's disposable in its own declaration (`: IDisposable`,
+or a `public partial void Dispose();`, which is a request for the interface too), and Patina only writes the body. An *empty* `Dispose() { }` you write is your body, not a request: PAT006 reports the `[Owns]` members it
 doesn't release. The declaration counts on a type with `[Owns]` members, an `[Owned]` type, or a `[Recyclable]` one; an
 `[Owned]` type that declares `IDisposable` with nothing to release is PAT014. The type and every containing type must be
 `partial` (PAT014 otherwise). A `[Recyclable]` class's generated `Dispose` releases its `[Owns]` members and then returns
@@ -60,11 +61,18 @@ and its fix lists `IAsyncDisposable` too.
 
 - **Order:** `[Owns]` fields are released in reverse declaration order, after `OnDisposing()`. Across partial files, order is by file path, then position.
 - **Idempotent:** an `Interlocked` flag makes the second call a no-op for classes; a struct clears each member as it releases it (see the note below).
+  On a record class the flag is an object that always compares equal, so a disposed record still equals a live one with
+  the same data; a `with` copy shares it, as it shares the owned members, so only one of the two releases them.
+- **When a release throws:** every other release still runs: the remaining members, `base.Dispose(disposing)`, the
+  return to the pool. The first exception is rethrown (with its original stack) once all of them have. The type is
+  disposed either way: calling `Dispose` again does nothing.
 - **Release by field type:**
   - `IDisposable` or `IMemoryOwner<T>`: `Dispose()`.
   - A collection of disposables (`List<T>`, `Dictionary<K, V>`, arrays, ...): every element, `foreach (var item in field) item?.Dispose();` (awaited in `DisposeAsync` when the elements are async-disposable).
   - Pooled array: `pool.Return(field)`, using `[Owns(Pool = nameof(_pool))]`, or `ArrayPool<T>.Shared` by default.
-  - `void*` or `nint`: `NativeMemory.Free`, plus a finalizer. This is the only case that gets one.
+  - `void*` or `nint`: `NativeMemory.Free`, plus a finalizer. This is the only case that gets one. On a `[Recyclable]`
+    class, `Dispose` suppresses the finalizer before the object goes back to its pool, and the pool's next user gets it
+    back (`GC.ReRegisterForFinalize`).
   - Anything else: `[Owns(Release = nameof(Close))]`, naming a method on the field's type or a method of the owner that takes the field.
 - **Inheritance:**
   - Sealed types get a plain `Dispose()`.

@@ -12,9 +12,32 @@ partial class Registry
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        if (this._slots is not null) foreach (var item in this._slots) item?.Dispose();
-        if (this._byName is not null) foreach (var item in this._byName.Values) item?.Dispose();
-        if (this._streams is not null) foreach (var item in this._streams) item?.Dispose();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (this._slots is not null) foreach (var item in this._slots) item?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._byName is not null) foreach (var item in this._byName.Values) item?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._streams is not null) foreach (var item in this._streams) item?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
@@ -22,10 +45,33 @@ partial class Registry
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        if (this._slots is not null) foreach (var item in this._slots) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
-        if (this._byName is not null) foreach (var item in this._byName.Values) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
-        if (this._streams is not null) foreach (var item in this._streams) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (this._slots is not null) foreach (var item in this._slots) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._byName is not null) foreach (var item in this._byName.Values) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._streams is not null) foreach (var item in this._streams) if (item is not null) await item.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
         global::System.GC.SuppressFinalize(this);
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

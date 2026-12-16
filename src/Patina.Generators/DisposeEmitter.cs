@@ -9,6 +9,8 @@ namespace Patina.Generators;
 internal static class DisposeEmitter
 {
     private const string Flag = "_patinaDisposed";
+    private const string Error = "__patina_error";
+    private const string Caught = "__patina_exception";
     private const string Interlocked = "global::System.Threading.Interlocked";
     private const string GC = "global::System.GC";
 
@@ -58,7 +60,25 @@ internal static class DisposeEmitter
         if (model.HasFlag)
         {
             Member();
-            w.Line($"private int {Flag};");
+            if (model.IsRecordClass)
+            {
+                // A record compares its fields: an int flag would make a disposed record unequal to a live one with the same
+                // data. This object always compares equal. A 'with' copy shares it, as it shares the owned members, so only
+                // one of them releases them.
+                var flagType = FlagType(model);
+                w.Open($"private sealed class {flagType}");
+                w.Line("public int Value;");
+                w.Line($"public override bool Equals(object? obj) => obj is {flagType};");
+                w.Line("public override int GetHashCode() => 0;");
+                w.Close();
+                w.Line();
+                w.Line(generated);
+                w.Line($"private {flagType} {Flag} = new();");
+            }
+            else
+            {
+                w.Line($"private int {Flag};");
+            }
         }
 
         if (model.GenerateDispose)
@@ -114,14 +134,18 @@ internal static class DisposeEmitter
             {
                 // No Dispose(bool) to call (sealed, or only DisposeAsync is generated): free the native memory here.
                 w.Open($"~{BareName(model.Name)}()");
-                w.Line($"if ({Interlocked}.Exchange(ref {Flag}, 1) != 0) return;");
+                w.Line($"if ({Interlocked}.Exchange(ref {FlagValue(model)}, 1) != 0) return;");
+                var frees = new List<string>();
                 foreach (var member in Reversed(model))
                 {
                     if (member.Kind == ReleaseKind.NativeFree)
                     {
-                        w.Line($"PatinaFree_{member.Name}();");
+                        frees.Add($"PatinaFree_{member.Name}();");
                     }
                 }
+
+                EmitSteps(w, frees);
+                EmitRethrow(w, frees);
 
                 w.Close();
             }
@@ -170,14 +194,14 @@ internal static class DisposeEmitter
         if (model.EmitIsDisposed)
         {
             Member();
-            w.Line($"private bool IsDisposed => global::System.Threading.Volatile.Read(ref {Flag}) != 0;");
+            w.Line($"private bool IsDisposed => global::System.Threading.Volatile.Read(ref {FlagValue(model)}) != 0;");
         }
 
         if (model.EmitThrowIfDisposed)
         {
             Member();
             w.Open("private void ThrowIfDisposed()");
-            w.Line("if (" + (model.EmitIsDisposed ? "IsDisposed" : $"global::System.Threading.Volatile.Read(ref {Flag}) != 0") + ") throw new global::System.ObjectDisposedException(GetType().FullName);");
+            w.Line("if (" + (model.EmitIsDisposed ? "IsDisposed" : $"global::System.Threading.Volatile.Read(ref {FlagValue(model)}) != 0") + ") throw new global::System.ObjectDisposedException(GetType().FullName);");
             w.Close();
         }
 
@@ -189,7 +213,8 @@ internal static class DisposeEmitter
     {
         w.Open(Signature(model.DisposePartialAccessibility, "void", "Dispose"));
         EmitFlagCheck(w, model, "return;");
-        w.Line("OnDisposing();");
+        var steps = new List<string>();
+        OnDisposing(w, model, steps, "OnDisposing();");
         var temporaries = new HashSet<string>();
         foreach (var member in Reversed(model))
         {
@@ -203,22 +228,23 @@ internal static class DisposeEmitter
                     taken = "__patina_" + member.Name.TrimStart('_') + i;
                 }
 
-                w.Line($"var {taken} = this.{Id(member)};");
-                w.Line($"this.{Id(member)} = default!;");
-                w.Line(Release(member, async: false, taken));
+                steps.Add($"var {taken} = this.{Id(member)};\nthis.{Id(member)} = default!;\n{Release(member, async: false, taken)}");
             }
             else
             {
-                w.Line(Release(member, async: false));
+                steps.Add(Release(member, async: false));
             }
         }
 
-        EmitReturnToPool(w, model, disposing: false);
+        EmitSteps(w, steps);
         if (model.HasFinalizer)
         {
+            // Before the object goes back to its pool: once there, another thread may take it and register it again.
             w.Line($"{GC}.SuppressFinalize(this);");
         }
 
+        EmitReturnToPool(w, model, disposing: false);
+        EmitRethrow(w, steps);
         w.Close();
     }
 
@@ -227,18 +253,21 @@ internal static class DisposeEmitter
         var awaits = AwaitsAnything(model, core: false);
         w.Open(Signature(model.DisposeAsyncPartialAccessibility, "global::System.Threading.Tasks.ValueTask", "DisposeAsync", isAsync: awaits));
         EmitFlagCheck(w, model, awaits ? "return;" : "return default;");
-        w.Line("OnDisposing();");
+        var steps = new List<string>();
+        OnDisposing(w, model, steps, "OnDisposing();");
         foreach (var member in Reversed(model))
         {
-            w.Line(Release(member, async: true));
+            steps.Add(Release(member, async: true));
         }
 
-        EmitReturnToPool(w, model, disposing: false);
+        EmitSteps(w, steps);
         if (!model.IsStruct)
         {
             w.Line($"{GC}.SuppressFinalize(this);");
         }
 
+        EmitReturnToPool(w, model, disposing: false);
+        EmitRethrow(w, steps);
         if (!awaits)
         {
             w.Line("return default;");
@@ -251,19 +280,22 @@ internal static class DisposeEmitter
     {
         w.Open($"{model.DisposeBoolAccessibility ?? "protected"} {(model.HasDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} void Dispose(bool disposing)".Replace("  ", " "));
         EmitFlagCheck(w, model, "return;");
-        w.Line("if (disposing) OnDisposing();");
+        var steps = new List<string>();
+        OnDisposing(w, model, steps, "if (disposing) OnDisposing();");
         foreach (var member in Reversed(model))
         {
             var release = Release(member, async: false);
-            w.Line(member.Kind == ReleaseKind.NativeFree ? release : $"if (disposing) {release}");
+            steps.Add(member.Kind == ReleaseKind.NativeFree ? release : $"if (disposing) {release}");
         }
 
         if (model.HasDisposableBase)
         {
-            w.Line("base.Dispose(disposing);");
+            steps.Add("base.Dispose(disposing);");
         }
 
+        EmitSteps(w, steps);
         EmitReturnToPool(w, model, disposing: true);
+        EmitRethrow(w, steps);
         w.Close();
     }
 
@@ -272,18 +304,21 @@ internal static class DisposeEmitter
         var awaits = AwaitsAnything(model, core: true);
         w.Open($"protected {(model.HasAsyncDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} {(awaits ? "async " : "")}global::System.Threading.Tasks.ValueTask DisposeAsyncCore()".Replace("  ", " "));
         EmitFlagCheck(w, model, awaits ? "return;" : "return default;");
-        w.Line("OnDisposing();");
+        var steps = new List<string>();
+        OnDisposing(w, model, steps, "OnDisposing();");
         foreach (var member in Reversed(model))
         {
-            w.Line(Release(member, async: true));
+            steps.Add(Release(member, async: true));
         }
 
         if (model.HasAsyncDisposableBase)
         {
-            w.Line("await base.DisposeAsyncCore().ConfigureAwait(false);");
+            steps.Add("await base.DisposeAsyncCore().ConfigureAwait(false);");
         }
 
+        EmitSteps(w, steps);
         EmitReturnToPool(w, model, disposing: false);
+        EmitRethrow(w, steps);
         if (!awaits)
         {
             w.Line("return default;");
@@ -291,6 +326,71 @@ internal static class DisposeEmitter
 
         w.Close();
     }
+
+    /// <summary>
+    /// The call to the user's <c>OnDisposing</c> hook: a step of its own when the user wrote one (it may throw), otherwise a
+    /// plain line the compiler removes along with the empty partial declaration.
+    /// </summary>
+    private static void OnDisposing(Writer w, DisposeTypeModel model, List<string> steps, string call)
+    {
+        if (model.DeclareOnDisposing)
+        {
+            w.Line(call);
+        }
+        else
+        {
+            steps.Add(call);
+        }
+    }
+
+    /// <summary>
+    /// The release steps. With two or more, each runs even when an earlier one throws: the first exception is kept and
+    /// rethrown (with its stack) by <see cref="EmitRethrow"/> once everything has run. A single step needs no guard.
+    /// </summary>
+    private static void EmitSteps(Writer w, List<string> steps)
+    {
+        if (steps.Count < 2)
+        {
+            foreach (var step in steps)
+            {
+                foreach (var line in step.Split('\n'))
+                {
+                    w.Line(line);
+                }
+            }
+
+            return;
+        }
+
+        w.Line($"global::System.Exception? {Error} = null;");
+        foreach (var step in steps)
+        {
+            w.Open("try");
+            foreach (var line in step.Split('\n'))
+            {
+                w.Line(line);
+            }
+
+            w.Close();
+            w.Open($"catch (global::System.Exception {Caught})");
+            w.Line($"{Error} ??= {Caught};");
+            w.Close();
+        }
+    }
+
+    private static void EmitRethrow(Writer w, List<string> steps)
+    {
+        if (steps.Count >= 2)
+        {
+            w.Line($"if ({Error} is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture({Error}).Throw();");
+        }
+    }
+
+    /// <summary>The disposed flag as an int location: the field, or a record class's flag object's value.</summary>
+    private static string FlagValue(DisposeTypeModel model) => model.IsRecordClass ? Flag + ".Value" : Flag;
+
+    /// <summary>A record class's flag type, named for the class so a derived record's doesn't hide its base's.</summary>
+    private static string FlagType(DisposeTypeModel model) => "PatinaDisposedFlag_" + BareName(model.Name);
 
     /// <summary>Whether async disposal awaits anything: an async member's DisposeAsync, or the base's DisposeAsyncCore.</summary>
     private static bool AwaitsAnything(DisposeTypeModel model, bool core)
@@ -331,7 +431,7 @@ internal static class DisposeEmitter
     {
         if (model.HasFlag)
         {
-            w.Line($"if ({Interlocked}.Exchange(ref {Flag}, 1) != 0) {exit}");
+            w.Line($"if ({Interlocked}.Exchange(ref {FlagValue(model)}, 1) != 0) {exit}");
         }
     }
 

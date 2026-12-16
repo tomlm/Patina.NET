@@ -12,18 +12,57 @@ partial class Native
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        this._stream?.Dispose();
-        PatinaFree__handle();
-        PatinaFree__block();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            this._stream?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            PatinaFree__handle();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            PatinaFree__block();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
         global::System.GC.SuppressFinalize(this);
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     ~Native()
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
-        PatinaFree__handle();
-        PatinaFree__block();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            PatinaFree__handle();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            PatinaFree__block();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]

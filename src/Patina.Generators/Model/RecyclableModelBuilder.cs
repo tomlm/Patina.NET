@@ -228,6 +228,8 @@ internal static class RecyclableModelBuilder
             BaseRecyclingClass: recyclableBase is null ? null : recyclableBase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + RecyclingClassName(recyclableBase),
             Fields: new EquatableArray<RecyclableFieldModel>(fields.ToArray()),
             ResetDisposedFlag: dispose is { HasFlag: true },
+            DisposedFlagIsObject: dispose is { HasFlag: true, IsRecordClass: true },
+            ReregisterFinalizer: dispose is { HasFlag: true, HasFinalizer: true },
             EmitThrowIfStale: recyclableBase is null && !type.GetMembers("ThrowIfStale").Any(m => !DisposeModelBuilder.IsPatinaGenerated(m)),
             Constructors: new EquatableArray<RecyclableConstructorModel>(constructorModels.ToArray()),
             IsUnsafe: isUnsafe,

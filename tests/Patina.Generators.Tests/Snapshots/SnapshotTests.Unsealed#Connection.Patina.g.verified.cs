@@ -19,8 +19,24 @@ partial class Connection
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         if (disposing) OnDisposing();
-        if (disposing) this._handle?.Dispose();
-        if (disposing) this._stream?.Dispose();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (disposing) this._handle?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (disposing) this._stream?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

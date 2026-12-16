@@ -12,8 +12,24 @@ partial class Both
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        this._handle?.Dispose();
-        this._stream?.Dispose();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            this._handle?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            this._stream?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
@@ -21,9 +37,25 @@ partial class Both
     {
         if (global::System.Threading.Interlocked.Exchange(ref _patinaDisposed, 1) != 0) return;
         OnDisposing();
-        this._handle?.Dispose();
-        if (this._stream is not null) await this._stream.DisposeAsync().ConfigureAwait(false);
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            this._handle?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._stream is not null) await this._stream.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
         global::System.GC.SuppressFinalize(this);
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();

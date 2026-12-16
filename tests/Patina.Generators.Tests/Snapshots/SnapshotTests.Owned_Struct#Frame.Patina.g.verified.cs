@@ -8,18 +8,50 @@ partial struct Frame
     public void Dispose()
     {
         OnDisposing();
-        this._header?.Dispose();
-        var __patina_body = this._body;
-        this._body = default!;
-        __patina_body?.Dispose();
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            this._header?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            var __patina_body = this._body;
+            this._body = default!;
+            __patina_body?.Dispose();
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("Patina", "{version}")]
     public async global::System.Threading.Tasks.ValueTask DisposeAsync()
     {
         OnDisposing();
-        if (this._header is not null) await this._header.DisposeAsync().ConfigureAwait(false);
-        if (this._body is not null) await this._body.DisposeAsync().ConfigureAwait(false);
+        global::System.Exception? __patina_error = null;
+        try
+        {
+            if (this._header is not null) await this._header.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        try
+        {
+            if (this._body is not null) await this._body.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (global::System.Exception __patina_exception)
+        {
+            __patina_error ??= __patina_exception;
+        }
+        if (__patina_error is not null) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(__patina_error).Throw();
     }
 
     partial void OnDisposing();
