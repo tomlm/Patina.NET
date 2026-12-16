@@ -26,7 +26,10 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore Patina.NET.slnx
 
-      - name: Build
+      # A first build at the version checked in, only so the probe pack below can say which packages ship.
+      # The release itself is built again at the release version: dotnet pack doesn't rebuild a project with
+      # GeneratePackageOnBuild, so packing after this build would ship its DLLs at the checked-in version.
+      - name: Build (probe)
         run: dotnet build Patina.NET.slnx -c Release --no-restore
 
       - name: Determine version
@@ -57,7 +60,15 @@ jobs:
               exit 1
             fi
             PKG_LOWER=$(echo "$PKG_ID" | tr '[:upper:]' '[:lower:]')
-            VERSIONS=$(curl -sS "https://api.nuget.org/v3-flatcontainer/${PKG_LOWER}/index.json" | jq -r '.versions[]?' || echo "")
+            # 404 means never published. Anything else that isn't 200 must stop the release: guessing "nothing
+            # published" would fall back to the version checked in, which nuget.org already has.
+            STATUS=$(curl -sS --retry 3 -o versions.json -w '%{http_code}' "https://api.nuget.org/v3-flatcontainer/${PKG_LOWER}/index.json")
+            case "$STATUS" in
+              200) VERSIONS=$(jq -r '.versions[]?' versions.json) ;;
+              404) VERSIONS="" ;;
+              *) echo "::error::nuget.org answered $STATUS for $PKG_ID; can't tell which versions are published."; exit 1 ;;
+            esac
+            rm -f versions.json
             PUBLISHED+="$VERSIONS"$'\n'
           done
           rm -rf probe-packages
@@ -87,8 +98,43 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Publishing version: $VERSION"
 
+      - name: Build
+        run: dotnet build Patina.NET.slnx -c Release --no-restore /p:Version=${{ steps.versioning.outputs.version }}
+
+      - name: Test
+        run: dotnet test Patina.NET.slnx -c Release --no-build
+
       - name: dotnet pack
-        run: dotnet pack Patina.NET.slnx -c Release -o packages --include-symbols --property WarningLevel=0 /p:Version=${{ steps.versioning.outputs.version }}
+        run: dotnet pack Patina.NET.slnx -c Release --no-build -o packages --include-symbols --property WarningLevel=0 /p:Version=${{ steps.versioning.outputs.version }}
+
+      - name: Check package versions
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.versioning.outputs.version }}
+        run: |
+          # Every DLL in a package must carry the version being published: a stale one fails to load where a
+          # package built at the new version references it.
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $expected = [version]"$(($env:VERSION -split '-')[0]).0"
+          $bad = 0
+          $nupkgs = @(Get-ChildItem packages -Filter *.nupkg | Where-Object Name -notlike '*.symbols.nupkg')
+          if ($nupkgs.Count -eq 0) { "::error::dotnet pack produced no packages."; exit 1 }
+          foreach ($nupkg in $nupkgs) {
+            $dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+            [IO.Compression.ZipFile]::ExtractToDirectory($nupkg.FullName, $dir)
+            foreach ($dll in Get-ChildItem $dir -Recurse -Filter *.dll) {
+              $actual = [Reflection.AssemblyName]::GetAssemblyName($dll.FullName).Version
+              $path = [IO.Path]::GetRelativePath($dir, $dll.FullName)
+              "$($nupkg.Name): $path $actual"
+              if ($actual -ne $expected) {
+                "::error::$($nupkg.Name) ships $path at $actual, expected $expected."
+                $bad = 1
+              }
+            }
+            Remove-Item $dir -Recurse -Force
+          }
+          exit $bad
 
       - name: NuGet login (trusted publishing)
         id: nuget-login
