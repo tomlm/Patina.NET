@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Patina.Runtime.CompilerServices;
 
@@ -42,14 +43,39 @@ public static unsafe class NativeAllocator
     /// </summary>
     /// <remarks>
     /// Only a <see cref="NativeArena"/> really serves native objects: a managed <see cref="Arena"/>'s chunks can move, and
-    /// a pointer into one would go stale (Patina reports it, PAT046).
+    /// a pointer into one would go stale. Patina reports it at compile time (PAT046), and this throws
+    /// <see cref="NotSupportedException"/> for it at run time.
     /// </remarks>
+    /// <exception cref="NotSupportedException"><typeparamref name="TArena"/> is a managed <see cref="Arena"/>.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [return: Patina.RegionOf(nameof(arena))]
     public static T* NewObject<T, TArena>(ref TArena arena)
         where T : unmanaged
         where TArena : struct, IArena
-        => (T*)Unsafe.AsPointer(ref arena.New<T>());
+    {
+        ThrowIfMovable<TArena>();
+        return (T*)Unsafe.AsPointer(ref arena.New<T>());
+    }
+
+    /// <summary>
+    /// Refuses a managed <see cref="Arena"/> as the home of a native object. <typeparamref name="TArena"/> is a struct type
+    /// argument, so each instantiation is compiled on its own and the test is a constant: free for a <see cref="NativeArena"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void ThrowIfMovable<TArena>()
+        where TArena : struct, IArena
+    {
+        if (typeof(TArena) == typeof(Arena))
+        {
+            ThrowMovableArena();
+        }
+    }
+
+    [DoesNotReturn]
+    private static void ThrowMovableArena()
+        => throw new NotSupportedException(
+            "A native object can't live in a managed Arena: its chunks are GC arrays the collector may move, so a pointer into one "
+            + "would go stale (Patina reports this as PAT046). Allocate it from a NativeArena.");
 
     /// <summary>
     /// <see cref="NewObject{T, TArena}"/> for the debug-build arena check: the struct is followed by the arena's
@@ -61,6 +87,7 @@ public static unsafe class NativeAllocator
         where T : unmanaged
         where TArena : struct, IArena
     {
+        ThrowIfMovable<TArena>();
         ref var block = ref arena.New<WithGeneration<T>>();
         block.Generation = arena.Generation;
         block.Magic = SlotHeader.Allocated;
