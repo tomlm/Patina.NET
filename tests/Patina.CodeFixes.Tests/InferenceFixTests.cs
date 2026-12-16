@@ -7,6 +7,35 @@ namespace Patina.CodeFixes.Tests;
 public class InferenceFixTests
 {
     [Fact]
+    public Task Adds_Owned_To_An_Out_Parameter() => VerifyFix<InferenceFixer>.RunAsync(
+        """
+        using System.IO;
+
+        public static class Files
+        {
+            public static bool {|PAT042:TryOpen|}(string p, out Stream? s)
+            {
+                s = File.OpenRead(p);
+                return true;
+            }
+        }
+        """,
+        """
+        using System.IO;
+        using Patina;
+
+        public static class Files
+        {
+            public static bool TryOpen(string p, [Owned] out Stream? s)
+            {
+                s = File.OpenRead(p);
+                return true;
+            }
+        }
+        """,
+        EquivalenceKeys.AddInferredOwnership);
+
+    [Fact]
     public Task Adds_The_Inferred_Attributes() => VerifyFix<InferenceFixer>.RunAsync(
         """
         using System.IO;

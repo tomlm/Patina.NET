@@ -727,10 +727,18 @@ internal sealed class OwnershipModel
             }
         }
 
-        // Inferred from the body ([Owns]: it releases, stores or hands on the argument).
-        if (inferred is not null && parameter.Ordinal < inferred.Parameters.Length && inferred.Parameters[parameter.Ordinal].Owns)
+        // Inferred from the body ([Owns]: it releases, stores or hands on the argument; [Owned] out: it writes only owned values).
+        if (inferred is not null && parameter.Ordinal < inferred.Parameters.Length)
         {
-            return new ParameterOwnership(ParameterOwnershipKind.Owns);
+            if (inferred.Parameters[parameter.Ordinal].Owns)
+            {
+                return new ParameterOwnership(ParameterOwnershipKind.Owns);
+            }
+
+            if (inferred.Parameters[parameter.Ordinal].OwnedOut)
+            {
+                return new ParameterOwnership(ParameterOwnershipKind.OwnedOut);
+            }
         }
 
         return ParameterOwnership.Borrows;

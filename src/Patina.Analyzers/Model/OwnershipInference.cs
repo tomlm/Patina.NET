@@ -26,8 +26,11 @@ internal enum InferredRegion : byte
     Escapes,
 }
 
-/// <summary>The facts inferred for one parameter.</summary>
-internal readonly record struct InferredParameter(bool Owns, InferredRegion Region, string? StoredInTarget);
+/// <summary>
+/// The facts inferred for one parameter. <see cref="OwnedOut"/>: an out parameter the body only ever writes owned values
+/// (or null) to, so the caller owns what comes out, as if declared <c>[Owned] out</c>.
+/// </summary>
+internal readonly record struct InferredParameter(bool Owns, InferredRegion Region, string? StoredInTarget, bool OwnedOut = false);
 
 /// <summary>
 /// The ownership facts Patina infers for a method from its body: what it does with each parameter, and what its result
@@ -232,7 +235,8 @@ internal sealed class OwnershipInference
     {
         foreach (var parameter in method.Parameters)
         {
-            if (parameter.RefKind == RefKind.None && (IsOwnable(parameter.Type) || IsRegionCandidate(parameter.Type)))
+            if (parameter.RefKind == RefKind.None && (IsOwnable(parameter.Type) || IsRegionCandidate(parameter.Type))
+                || parameter.RefKind == RefKind.Out && IsOwnable(parameter.Type))
             {
                 return true;
             }
@@ -300,7 +304,8 @@ internal sealed class OwnershipInference
                 (region, target) = ClassifyRegion(method, body, parameter);
             }
 
-            parameters.Add(new InferredParameter(owns, region, target));
+            var ownedOut = OwnedOutInferable(parameter) && IsOwnedOutByBody(method, body, parameter);
+            parameters.Add(new InferredParameter(owns, region, target, ownedOut));
         }
 
         var returns = ReturnInferable(method) ? InferReturns(method, body) : null;
@@ -373,6 +378,20 @@ internal sealed class OwnershipInference
         }
 
         return true;
+    }
+
+    /// <summary>An out parameter of an ownable type whose ownership isn't declared ([Owned], [Borrowed], or a misplaced [OwnsWhen]).</summary>
+    private bool OwnedOutInferable(IParameterSymbol parameter)
+    {
+        if (parameter.RefKind != RefKind.Out || !IsOwnable(parameter.Type))
+        {
+            return false;
+        }
+
+        var attributes = parameter.GetAttributes();
+        return !OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.Owned)
+               && !OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.Borrowed)
+               && !OwnershipModel.HasPatinaAttribute(attributes, PatinaNames.OwnsWhen);
     }
 
     private bool RegionInferable(IParameterSymbol parameter)
@@ -867,6 +886,54 @@ internal sealed class OwnershipInference
                     ? ReturnOwnership.Owned
                     : value is IInvocationOperation ? ReturnOwnership.Borrowed : null;
         }
+    }
+
+    /// <summary>
+    /// <c>[Owned] out</c>: every value the body writes to <paramref name="parameter"/> is owned (judged as a returned
+    /// value is) or null, and at least one is owned. Passing it on as another method's out argument counts as owned
+    /// only when that out parameter is itself owned. Anything else (a borrow, a deconstruction, an unknown value) infers
+    /// nothing, so the value stays untracked as before.
+    /// </summary>
+    private bool IsOwnedOutByBody(IMethodSymbol method, IOperation body, IParameterSymbol parameter)
+    {
+        var owned = false;
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            switch (operation)
+            {
+                case ISimpleAssignmentOperation assignment when IsParameter(assignment.Target, parameter):
+                    switch (ClassifyReturned(method, body, assignment.Value, 0))
+                    {
+                        case ReturnOwnership.Owned:
+                            owned = true;
+                            break;
+                        case null when OperationHelpers.IsNullOrDefault(assignment.Value):
+                            break;
+                        default:
+                            return false;
+                    }
+
+                    break;
+
+                case IArgumentOperation { Parameter.RefKind: RefKind.Out } argument when IsParameter(argument.Value, parameter):
+                    if (!Storage.IsOwnedOut(argument, _model, _tracking))
+                    {
+                        return false;
+                    }
+
+                    owned = true;
+                    break;
+
+                case IDeconstructionAssignmentOperation deconstruction when deconstruction.Target.DescendantsAndSelf().Any(t => IsParameter(t, parameter)):
+                    return false;
+            }
+        }
+
+        return owned;
+
+        static bool IsParameter(IOperation operation, IParameterSymbol parameter)
+            => OperationHelpers.Unwrap(operation) is IParameterReferenceOperation reference
+               && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter);
     }
 
     private static ReturnOwnership? Join(ReturnOwnership? a, ReturnOwnership? b)

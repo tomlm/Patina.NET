@@ -109,6 +109,63 @@ public class OwnedOutTests
             "OwnsWhen", "s", "TryOpen", "it says when the method takes an argument, and an out parameter takes nothing; for a value the caller receives, write [Owned] out"));
 
     [Fact]
+    public Task A_Private_Methods_Owned_Out_Is_Inferred() => VerifyAnalyzerAsync(Code.Members("""
+        private static bool TryOpen(string p, out Stream? s)
+        {
+            s = File.Exists(p) ? File.OpenRead(p) : null;
+            return s is not null;
+        }
+
+        private static void Borrowing(Stream source, out Stream s) => s = source;
+
+        private static void Forwarding(string p, out Stream? s) => TryOpen(p, out s);
+
+        void Kept(string p)
+        {
+            if (TryOpen(p, out var {|PAT001:s|}))
+            {
+                s.ReadByte();
+            }
+        }
+
+        void Released(string p)
+        {
+            if (TryOpen(p, out var s))
+            {
+                s.Dispose();
+            }
+        }
+
+        void NotOwned(string p)
+        {
+            using var a = File.OpenRead(p);
+            Borrowing(a, out var b);
+            b.ReadByte();
+        }
+
+        void Forwarded(string p)
+        {
+            Forwarding(p, out var {|PAT001:s|});
+            s?.ReadByte();
+        }
+        """));
+
+    [Fact]
+    public Task A_Public_Methods_Owned_Out_Is_Suggested() => VerifyAnalyzerAsync("""
+        using System.IO;
+
+        public static class Files
+        {
+            public static bool {|#0:TryOpen|}(string p, out Stream? s)
+            {
+                s = File.OpenRead(p);
+                return true;
+            }
+        }
+        """,
+        new DiagnosticResult("PAT042", DiagnosticSeverity.Info).WithLocation(0).WithArguments("TryOpen", "[Owned] on 's'"));
+
+    [Fact]
     public Task A_Manifest_Says_It_With_ArgN_Owned() => VerifyAnalyzerAsync("""
         using System.IO;
 
