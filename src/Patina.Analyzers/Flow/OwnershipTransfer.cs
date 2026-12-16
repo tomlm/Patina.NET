@@ -628,7 +628,11 @@ internal sealed class OwnershipTransfer
         // Compiler-generated disposal (using, await using) is never reported: a 'using' local that was
         // given away or released explicitly is handled by the dedicated rules, not as a double release.
         var report = _events is not null && !(reference.IsImplicit && (consumer?.IsImplicit ?? true));
-        var symbol = _context.GetVariable(variable);
+
+        // Through a pattern alias ('f' in 's is FileStream f'), a diagnostic at 'f' names 'f'.
+        var symbol = reference is ILocalReferenceOperation { Local: var local } && _context.IsPatternAliasLocal(local)
+            ? local
+            : _context.GetVariable(variable);
 
         // Compiler-generated references from 'using' point at the whole declarator: report at its name.
         var location = reference.Syntax is VariableDeclaratorSyntax declarator ? declarator.Identifier.GetLocation() : reference.Syntax.GetLocation();
@@ -1561,8 +1565,9 @@ internal sealed class OwnershipTransfer
                 return Action.Use; // Span<byte> s = buffer;
 
             case IIsPatternOperation pattern:
-                // 'x is FileStream fs' creates an alias Patina does not follow.
-                return DeclaresSymbols(pattern.Pattern) ? Action.Escape : Action.None;
+                // 'x is FileStream fs': fs is another name for x's value where it can't go stale (FunctionContext.AddPatternAliases),
+                // so the test is only a test. Any other declaration is an alias Patina does not follow.
+                return DeclaresSymbols(pattern.Pattern) && !_context.IsPatternAlias(pattern.Pattern) ? Action.Escape : Action.None;
 
             case IFlowCaptureOperation capture:
                 // A capture of exactly this variable is transparent: its uses are judged where it is read. In a mixed
@@ -1751,6 +1756,18 @@ internal sealed class OwnershipTransfer
         return false;
     }
 
+    /// <summary>Whether matching <paramref name="matched"/> can fail only for null: no type, or one every non-null input already is.</summary>
+    private static bool IsOnlyNullTest(FunctionContext context, ITypeSymbol input, ITypeSymbol? matched)
+    {
+        if (matched is null || SymbolEqualityComparer.Default.Equals(matched, input))
+        {
+            return true;
+        }
+
+        var conversion = context.Model.Compilation.ClassifyCommonConversion(input, matched);
+        return input.IsReferenceType && conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference);
+    }
+
     private static bool TryGetNullTest(FunctionContext context, IOperation condition, out int variable, out bool nullWhenTrue)
     {
         variable = -1;
@@ -1786,10 +1803,12 @@ internal sealed class OwnershipTransfer
                     case INegatedPatternOperation { Pattern: IConstantPatternOperation negated } when OperationHelpers.IsNullConstant(negated.Value):
                         nullWhenTrue = false;
                         break;
-                    // 'x is {}', or 'x is T {}' with T x's own type. 'x is FileStream {}' on a Stream is a type test: failing it
-                    // doesn't make x null.
-                    case IRecursivePatternOperation { DeclaredSymbol: null, DeconstructionSubpatterns.Length: 0, PropertySubpatterns.Length: 0 } recursive
-                        when recursive.MatchedType is null || SymbolEqualityComparer.Default.Equals(recursive.MatchedType, recursive.InputType):
+                    // 'x is {}', 'x is {} y', or 'x is T y' with T a type x already is (its own, a base, an interface):
+                    // only a null test. 'x is FileStream {}' on a Stream is a type test: failing it doesn't make x null.
+                    case IRecursivePatternOperation { DeconstructionSubpatterns.Length: 0, PropertySubpatterns.Length: 0 } recursive
+                        when IsOnlyNullTest(context, recursive.InputType, recursive.MatchedType):
+                    case IDeclarationPatternOperation declaration
+                        when IsOnlyNullTest(context, declaration.InputType, declaration.MatchedType):
                         nullWhenTrue = false;
                         break;
                     default:
