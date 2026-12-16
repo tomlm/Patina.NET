@@ -319,6 +319,23 @@ public class OwnershipRulesTests
             return arena.NewArray<int>(4);
         }
         """)]
+    // A span from NativeArray<T>.AsSpan or a range is a view of the array: it dies when the slot goes back.
+    [InlineData("PAT002", """
+        static void ViewAfterReturn(NativeArrayPool<int> pool)
+        {
+            var lease = pool.New();
+            var tail = lease.AsSpan(1);
+            lease.Dispose();
+            tail[0] = 1;
+        }
+        """)]
+    [InlineData("PAT021", """
+        static Span<int> RangeEscapes(NativeArrayPool<int> pool)
+        {
+            using var lease = pool.New();
+            return lease[1..];
+        }
+        """)]
     public async Task Native_Misuse_Is_Reported(string id, string members)
     {
         var diagnostics = await AnalyzeAsync(members);
