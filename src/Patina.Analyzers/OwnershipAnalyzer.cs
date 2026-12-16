@@ -90,75 +90,75 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
 
         if (!model.ManifestErrors.IsEmpty)
         {
-            context.RegisterAdditionalFileAction(fileContext => ReportManifestErrors(fileContext, model));
+            context.RegisterAdditionalFileAction(Scoped(fileContext => ReportManifestErrors(fileContext, model)));
         }
 
-        context.RegisterSymbolStartAction(typeContext => OnTypeStart(typeContext, model), SymbolKind.NamedType);
+        context.RegisterSymbolStartAction(Scoped(typeContext => OnTypeStart(typeContext, model)), SymbolKind.NamedType);
 
         // [NoGC] (PAT051-PAT054): only where the attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName("Patina.NoGCAttribute") is not null)
         {
-            context.RegisterOperationBlockAction(blockContext => NoGCRules.AnalyzeBlock(blockContext, model.Allocations));
-            context.RegisterSymbolAction(symbolContext => NoGCRules.AnalyzeMethod(symbolContext, model.Allocations), SymbolKind.Method);
-            context.RegisterOperationAction(operationContext => NoGCRules.AnalyzeLocalFunction(operationContext, model.Allocations), OperationKind.LocalFunction);
+            context.RegisterOperationBlockAction(Scoped(blockContext => NoGCRules.AnalyzeBlock(blockContext, model.Allocations)));
+            context.RegisterSymbolAction(Scoped(symbolContext => NoGCRules.AnalyzeMethod(symbolContext, model.Allocations)), SymbolKind.Method);
+            context.RegisterOperationAction(Scoped(operationContext => NoGCRules.AnalyzeLocalFunction(operationContext, model.Allocations)), OperationKind.LocalFunction);
         }
 
         // Arena regions (PAT032-PAT035): only where [ArenaObject] exists at all.
         var regions = new RegionFacts(model);
         if (regions.Enabled)
         {
-            context.RegisterOperationBlockAction(blockContext => RegionRules.Analyze(blockContext, regions, model));
-            context.RegisterOperationAction(operationContext => RegionRules.AnalyzeLocalFunction(operationContext, regions), OperationKind.LocalFunction);
+            context.RegisterOperationBlockAction(Scoped(blockContext => RegionRules.Analyze(blockContext, regions, model)));
+            context.RegisterOperationAction(Scoped(operationContext => RegionRules.AnalyzeLocalFunction(operationContext, regions)), OperationKind.LocalFunction);
         }
 
         context.RegisterOperationAction(
-            operationContext => ProducerRules.AnalyzeProducer(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => ProducerRules.AnalyzeProducer(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.ObjectCreation,
             OperationKind.Invocation,
             OperationKind.Await);
         context.RegisterSyntaxNodeAction(
-            syntaxContext => ProducerRules.AnalyzeCollectionExpression(syntaxContext, model, GetTracking(syntaxContext.Options, syntaxContext.Node.SyntaxTree)),
+            Scoped(syntaxContext => ProducerRules.AnalyzeCollectionExpression(syntaxContext, model, GetTracking(syntaxContext.Options, syntaxContext.Node.SyntaxTree))),
             Microsoft.CodeAnalysis.CSharp.SyntaxKind.CollectionExpression);
         context.RegisterOperationAction(
-            operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => BorrowRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.Invocation);
         context.RegisterOperationAction(
-            operationContext => StructCopyRules.AnalyzeArgument(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => StructCopyRules.AnalyzeArgument(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.Argument);
         context.RegisterOperationAction(
-            operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => ClaimRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.Invocation);
         context.RegisterSyntaxNodeAction(
-            syntaxContext => NoCopyRules.AnalyzeGenericName(syntaxContext, model),
+            Scoped(syntaxContext => NoCopyRules.AnalyzeGenericName(syntaxContext, model)),
             Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
         context.RegisterOperationAction(
-            operationContext => NoCopyRules.AnalyzeInvocation(operationContext, model),
+            Scoped(operationContext => NoCopyRules.AnalyzeInvocation(operationContext, model)),
             OperationKind.Invocation);
         context.RegisterSymbolAction(
-            symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations)),
+            Scoped(symbolContext => ReceiverContractRules.AnalyzeMethod(symbolContext, model, GetTracking(symbolContext.Options, symbolContext.Symbol.Locations))),
             SymbolKind.Method);
         context.RegisterOperationAction(
-            operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => ReceiverContractRules.AnalyzeLocalFunction(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.LocalFunction);
-        context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
-        context.RegisterSymbolAction(OwnedParameterRules.AnalyzeMethod, SymbolKind.Method);
-        context.RegisterOperationAction(OwnedParameterRules.AnalyzeLocalFunction, OperationKind.LocalFunction);
+        context.RegisterOperationAction(Scoped(ReceiverContractRules.AnalyzeReturn), OperationKind.Return);
+        context.RegisterSymbolAction(Scoped(OwnedParameterRules.AnalyzeMethod), SymbolKind.Method);
+        context.RegisterOperationAction(Scoped(OwnedParameterRules.AnalyzeLocalFunction), OperationKind.LocalFunction);
 
         // [Recyclable] and [ArenaObject] classes (PAT039, PAT040, PAT049, PAT050): only where Patina.Runtime's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
         {
-            context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);
-            context.RegisterSyntaxNodeAction(ArenaObjectRules.AnalyzeGenericName, Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
-            context.RegisterSymbolAction(ArenaObjectRules.AnalyzeType, SymbolKind.NamedType);
+            context.RegisterOperationAction(Scoped(RecyclableRules.AnalyzeInvocation), OperationKind.Invocation);
+            context.RegisterSyntaxNodeAction(Scoped(ArenaObjectRules.AnalyzeGenericName), Microsoft.CodeAnalysis.CSharp.SyntaxKind.GenericName);
+            context.RegisterSymbolAction(Scoped(ArenaObjectRules.AnalyzeType), SymbolKind.NamedType);
         }
         // [NativeObject] (PAT046): only where Patina.Runtime.Native's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(NativeObjectModelBuilder.AttributeMetadataName) is not null)
         {
-            context.RegisterOperationAction(NativeObjectRules.AnalyzeInvocation, OperationKind.Invocation);
+            context.RegisterOperationAction(Scoped(NativeObjectRules.AnalyzeInvocation), OperationKind.Invocation);
         }
 
         context.RegisterOperationAction(
-            operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree)),
+            Scoped(operationContext => ReceiverContractRules.AnalyzeInvocation(operationContext, model, GetTracking(operationContext.Options, operationContext.Operation.Syntax.SyntaxTree))),
             OperationKind.Invocation);
     }
 
@@ -176,12 +176,31 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
         var tracker = DisposeModelBuilder.IsGenerationTarget(type) || DisposeRules.ReportArenaOnlyOwner(context, type)
             ? null
             : DisposeTracker.Create(model, type);
-        context.RegisterOperationBlockAction(blockContext => AnalyzeBody(blockContext, model, type, tracker));
+        context.RegisterOperationBlockAction(Scoped(blockContext => AnalyzeBody(blockContext, model, type, tracker)));
         if (tracker is not null)
         {
-            context.RegisterSymbolEndAction(tracker.Report);
+            context.RegisterSymbolEndAction(Scoped(tracker.Report));
         }
     }
+
+    // Each callback runs in a cancellation scope: the shared model's solvers and the allocation scanner check its token.
+    private static Action<OperationAnalysisContext> Scoped(Action<OperationAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
+
+    private static Action<OperationBlockAnalysisContext> Scoped(Action<OperationBlockAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
+
+    private static Action<SymbolAnalysisContext> Scoped(Action<SymbolAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
+
+    private static Action<SymbolStartAnalysisContext> Scoped(Action<SymbolStartAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
+
+    private static Action<SyntaxNodeAnalysisContext> Scoped(Action<SyntaxNodeAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
+
+    private static Action<AdditionalFileAnalysisContext> Scoped(Action<AdditionalFileAnalysisContext> action)
+        => context => { using (Cancellation.Enter(context.CancellationToken)) action(context); };
 
     private static void AnalyzeBody(OperationBlockAnalysisContext context, OwnershipModel model, INamedTypeSymbol type, DisposeTracker? tracker)
     {
