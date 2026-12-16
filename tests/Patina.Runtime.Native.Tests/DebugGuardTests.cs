@@ -15,7 +15,7 @@ public class DebugGuardTests
     private static readonly Lazy<Assembly> s_guarded = new(() =>
     {
         AppContext.SetSwitch(DebugGuards.SwitchName, true);
-        return new GuardedContext().LoadFromAssemblyPath(typeof(NativeArrayPool<>).Assembly.Location);
+        return new GuardedContext().Native;
     });
 
     [Fact]
@@ -32,22 +32,28 @@ public class DebugGuardTests
         Assert.Contains("1 lease(s) still out", inner.Message);
     }
 
-    /// <summary>Loads Patina.Runtime.* assemblies afresh from the test directory; everything else from the default context.</summary>
-    private sealed class GuardedContext() : AssemblyLoadContext("guarded", isCollectible: true)
+    /// <summary>
+    /// Fresh copies of Patina.Runtime and Patina.Runtime.Native, loaded up front; everything else from the default context.
+    /// Loading them on demand from Load raced with the rest of the test run: the first use of Patina.Runtime came in the
+    /// middle of a pool's Dispose, and now and then failed with a FileLoadException (#38's Release leg).
+    /// </summary>
+    private sealed class GuardedContext : AssemblyLoadContext
     {
-        protected override Assembly? Load(AssemblyName name)
-        {
-            if (name.Name is not null && name.Name.StartsWith("Patina.Runtime", StringComparison.Ordinal))
-            {
-                var path = Path.Combine(AppContext.BaseDirectory, name.Name + ".dll");
-                if (File.Exists(path))
-                {
-                    return LoadFromAssemblyPath(path);
-                }
-            }
+        private readonly Assembly _runtime;
 
-            return null;
+        public GuardedContext()
+            : base("guarded", isCollectible: true)
+        {
+            _runtime = LoadFromAssemblyPath(typeof(DebugGuards).Assembly.Location);
+            Native = LoadFromAssemblyPath(typeof(NativeArrayPool<>).Assembly.Location);
         }
+
+        public Assembly Native { get; }
+
+        protected override Assembly? Load(AssemblyName name)
+            => name.Name == _runtime.GetName().Name ? _runtime
+                : name.Name == Native.GetName().Name ? Native
+                : null;
     }
 }
 
