@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Patina.Generation;
@@ -40,7 +41,10 @@ internal static class GenerationRules
                     _ => Descriptors.PAT016_NoReleaseMethod,
                 };
 
-                endContext.ReportDiagnostic(Diagnostic.Create(descriptor, problem.Location, problem.Arguments));
+                var properties = problem.Reason is { } reason
+                    ? ImmutableDictionary<string, string?>.Empty.Add(GenerationProblem.ReasonProperty, reason)
+                    : null;
+                endContext.ReportDiagnostic(Diagnostic.Create(descriptor, problem.Location, properties, problem.Arguments));
             }
         });
     }
