@@ -405,6 +405,64 @@ public class ContractFixTests
         EquivalenceKeys.DeclareDisposeAsync);
 
     [Fact]
+    public Task Declares_DisposeAsync_Once_For_Several_Async_Fields() => VerifyFix<GenerationFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable
+        {
+            [Owns] private readonly Stream {|PAT013:_a|} = Stream.Null;
+            [Owns] private readonly Stream {|PAT013:_b|} = Stream.Null;
+
+            public partial void Dispose();
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using System.Threading.Tasks;
+        using Patina;
+
+        public sealed partial class Session : IDisposable
+        {
+            [Owns] private readonly Stream _a = Stream.Null;
+            [Owns] private readonly Stream _b = Stream.Null;
+
+            public partial void Dispose();
+            public partial ValueTask DisposeAsync();
+        }
+        """,
+        EquivalenceKeys.DeclareDisposeAsync);
+
+    [Fact]
+    public Task Declares_IAsyncDisposable_Once_For_Several_Async_Fields() => VerifyFix<GenerationFixer>.RunAsync(
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable
+        {
+            [Owns] private readonly Stream {|PAT013:_a|} = Stream.Null;
+            [Owns] private readonly Stream {|PAT013:_b|} = Stream.Null;
+        }
+        """,
+        """
+        using System;
+        using System.IO;
+        using Patina;
+
+        public sealed partial class Session : IDisposable, IAsyncDisposable
+        {
+            [Owns] private readonly Stream _a = Stream.Null;
+            [Owns] private readonly Stream _b = Stream.Null;
+        }
+        """,
+        EquivalenceKeys.DeclareDisposeAsync);
+
+    [Fact]
     public Task Makes_The_Type_Partial() => VerifyFix<GenerationFixer>.RunAsync(
         """
         using System;
