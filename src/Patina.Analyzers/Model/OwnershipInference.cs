@@ -833,7 +833,7 @@ internal sealed class OwnershipInference
         {
             foreach (var entry in _model.GetManifestEntries((callee.ReducedFrom ?? callee).OriginalDefinition))
             {
-                if (entry.BorrowedNames.Contains(definition.Name) || entry.BorrowedOrdinals.Contains(definition.Ordinal))
+                if (entry.IsBorrowed(definition.Ordinal, definition.Name))
                 {
                     return (InferredRegion.Borrowed, null);
                 }

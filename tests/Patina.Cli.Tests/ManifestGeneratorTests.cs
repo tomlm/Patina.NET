@@ -122,10 +122,10 @@ public class ManifestGeneratorTests
 
         Assert.Equal("returns=owned", facts["M:Lib.Store.Fetch(System.String)"]);
         Assert.Equal("returns=owned", facts["M:Lib.Store.FetchViaFile(System.String)"]);
-        Assert.Equal("returns=borrowed", facts["M:Lib.Store.Current"]);
+        Assert.Equal("returns=borrowed", facts["M:Lib.Store.Current()"]);
         Assert.Equal("returns=owned", facts["M:Lib.Store.Make(System.String)"]);
         Assert.Equal("returns=borrowed", facts["M:Lib.Store.Cached(System.String)"]);
-        Assert.False(facts.ContainsKey("M:Lib.Store.Work"));
+        Assert.False(facts.ContainsKey("M:Lib.Store.Work()"));
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public class ManifestGeneratorTests
             }
             """);
 
-        Assert.Equal("this=releases", facts["M:Lib.Connection.Close"]);
+        Assert.Equal("this=releases", facts["M:Lib.Connection.Close()"]);   // "()": the parameterless overload alone
         Assert.False(facts.ContainsKey("M:Lib.Connection.Open"));
         Assert.Equal("arg0=releases", facts["M:Lib.Connection.Discard(System.IO.Stream)"]);
     }

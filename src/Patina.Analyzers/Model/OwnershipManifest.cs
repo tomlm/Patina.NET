@@ -28,7 +28,24 @@ internal sealed class ManifestEntry
 
     public ReturnOwnership? Returns { get; set; }
 
-    public bool ReleasesReceiver { get; set; }
+    /// <summary><c>this=releases</c> (true) or <c>this=borrows</c> (false, which takes back an entry below it); null when unsaid.</summary>
+    public bool? ReleasesReceiver { get; set; }
+
+    /// <summary>Where a user manifest's line is, for PAT900 on what it names; null for the built-in manifest.</summary>
+    public string? Path { get; set; }
+
+    public TextSpan Span { get; set; }
+
+    public int Line { get; set; }
+
+    /// <summary>
+    /// Whether the method only borrows this parameter: an explicit <c>argN=</c> says so either way, otherwise
+    /// <c>borrowed=name</c>. So a user's <c>arg0=owns</c> takes back a built-in <c>borrowed=stream</c>.
+    /// </summary>
+    public bool IsBorrowed(int ordinal, string name)
+        => Arguments.TryGetValue(ordinal, out var stated)
+            ? stated.Kind == ParameterOwnershipKind.Borrows
+            : BorrowedNames.Contains(name) || BorrowedOrdinals.Contains(ordinal);
 
     /// <summary>
     /// <c>nocopy=true</c> on a generic type or method: it never duplicates a value of any of its type parameters,
@@ -81,12 +98,31 @@ internal sealed class ManifestEntry
             NoGC = noGC;
         }
 
-        ReleasesReceiver |= other.ReleasesReceiver;
+        // What the overriding line states replaces what was there, including a 'no' (this=borrows, argN=owns).
+        if (other.ReleasesReceiver is { } releases)
+        {
+            ReleasesReceiver = releases;
+        }
+
         BorrowedNames.UnionWith(other.BorrowedNames);
-        BorrowedOrdinals.UnionWith(other.BorrowedOrdinals);
         foreach (var pair in other.Arguments)
         {
             Arguments[pair.Key] = pair.Value;
+            if (pair.Value.Kind == ParameterOwnershipKind.Borrows)
+            {
+                BorrowedOrdinals.Add(pair.Key);
+            }
+            else
+            {
+                BorrowedOrdinals.Remove(pair.Key);
+            }
+        }
+
+        if (other.Path is not null)
+        {
+            Path = other.Path;
+            Span = other.Span;
+            Line = other.Line;
         }
     }
 }
@@ -173,9 +209,18 @@ internal sealed class OwnershipManifest
     public bool TryGet(string id, out ManifestEntry entry)
         => _entries.TryGetValue(id, out entry!);
 
-    /// <summary>Finds the entry for a method: an exact ID match first, then an overload-agnostic (name-only) entry.</summary>
+    /// <summary>
+    /// Finds the entry for a method: an exact ID match first, then an overload-agnostic (name-only) entry. A parameterless
+    /// method's documentation ID has no parameter list, so it reads like the name-only form; <c>M:T.Close()</c> names that
+    /// one overload alone, and is tried first.
+    /// </summary>
     public bool TryGetMethod(string id, out ManifestEntry entry)
     {
+        if (id.IndexOf('(') < 0 && _entries.TryGetValue(id + "()", out entry!))
+        {
+            return true;
+        }
+
         if (_entries.TryGetValue(id, out entry!))
         {
             return true;
@@ -222,7 +267,7 @@ internal sealed class OwnershipManifest
                 continue;
             }
 
-            var entry = new ManifestEntry(id);
+            var entry = new ManifestEntry(id) { Path = path, Span = new TextSpan(line.Start + tokens[0].Start, id.Length), Line = line.LineNumber };
             var valid = true;
             for (var i = 1; i < tokens.Count && valid; i++)
             {
@@ -379,13 +424,17 @@ internal sealed class OwnershipManifest
 
         if (key == "this")
         {
-            if (value != "releases")
+            switch (value)
             {
-                return $"Unknown value '{value}' for 'this'; expected 'releases'";
+                case "releases":
+                    entry.ReleasesReceiver = true;
+                    return null;
+                case "borrows":
+                    entry.ReleasesReceiver = false; // takes back a this=releases the line overrides
+                    return null;
+                default:
+                    return $"Unknown value '{value}' for 'this'; expected 'releases' or 'borrows'";
             }
-
-            entry.ReleasesReceiver = true;
-            return null;
         }
 
         if (key.StartsWith("arg", StringComparison.Ordinal)

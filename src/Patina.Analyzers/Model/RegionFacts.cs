@@ -80,7 +80,7 @@ internal sealed class RegionFacts
 
         foreach (var entry in _model.GetManifestEntries(method))
         {
-            if (entry.BorrowedNames.Contains(parameter.Name) || entry.BorrowedOrdinals.Contains(ordinal))
+            if (entry.IsBorrowed(ordinal, parameter.Name))
             {
                 return true;
             }

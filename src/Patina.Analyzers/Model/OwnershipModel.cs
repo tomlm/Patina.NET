@@ -103,6 +103,13 @@ internal sealed class OwnershipModel
         if (userEntries is not null)
         {
             manifest = manifest.With(userEntries);
+            foreach (var entry in userEntries)
+            {
+                if (ManifestValidation.UnresolvedMember(entry.Id, compilation) is { } problem)
+                {
+                    errors.Add(new ManifestError(entry.Path!, entry.Line, entry.Span, problem));
+                }
+            }
         }
 
         return new OwnershipModel(compilation, manifest, errors.ToImmutableArray());
@@ -571,11 +578,12 @@ internal sealed class OwnershipModel
             }
         }
 
+        // Nearest first: the first entry that says (this=releases or this=borrows) decides.
         foreach (var entry in manifestEntries)
         {
-            if (entry.ReleasesReceiver)
+            if (entry.ReleasesReceiver is { } releases)
             {
-                return true;
+                return releases;
             }
         }
 
