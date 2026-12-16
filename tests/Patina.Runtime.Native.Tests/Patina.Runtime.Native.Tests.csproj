@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The runtime ships for net8.0: CI also runs these tests there (-p:PatinaTestFramework=net8.0). -->
+    <TargetFramework Condition="'$(PatinaTestFramework)' != ''">$(PatinaTestFramework)</TargetFramework>
     <IsTestProject>true</IsTestProject>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- the allocators hand out pointers; tests check alignment through them -->
   </PropertyGroup>
