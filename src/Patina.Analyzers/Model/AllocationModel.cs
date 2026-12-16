@@ -291,7 +291,6 @@ internal sealed class AllocationModel
         None,
         Field,
         Constructor,
-        Other,
     }
 
     /// <summary>What an <c>[UnsafeAccessor]</c> extern reaches, if <paramref name="method"/> is one.</summary>
@@ -325,7 +324,7 @@ internal sealed class AllocationModel
                 0 => AccessorTarget.Constructor,
                 1 when name == ".ctor" => AccessorTarget.Constructor,
                 3 or 4 => AccessorTarget.Field,
-                _ => AccessorTarget.Other,
+                _ => AccessorTarget.None, // a method: judged like any other extern
             };
         }
 

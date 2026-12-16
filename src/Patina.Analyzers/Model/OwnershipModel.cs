@@ -107,7 +107,7 @@ internal sealed class OwnershipModel
             {
                 if (ManifestValidation.UnresolvedMember(entry.Id, compilation) is { } problem)
                 {
-                    errors.Add(new ManifestError(entry.Path!, entry.Line, entry.Span, problem));
+                    errors.Add(new ManifestError(entry.Path!, entry.Span, problem));
                 }
             }
         }

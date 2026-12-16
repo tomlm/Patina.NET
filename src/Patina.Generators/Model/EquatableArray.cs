@@ -15,8 +15,6 @@ internal readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnu
         _items = items;
     }
 
-    public static EquatableArray<T> Empty => new(Array.Empty<T>());
-
     public int Length => _items?.Length ?? 0;
 
     public T this[int index] => _items![index];

@@ -36,8 +36,6 @@ internal sealed class ManifestEntry
 
     public TextSpan Span { get; set; }
 
-    public int Line { get; set; }
-
     /// <summary>
     /// Whether the method only borrows this parameter: an explicit <c>argN=</c> says so either way, otherwise
     /// <c>borrowed=name</c>. So a user's <c>arg0=owns</c> takes back a built-in <c>borrowed=stream</c>.
@@ -122,7 +120,6 @@ internal sealed class ManifestEntry
         {
             Path = other.Path;
             Span = other.Span;
-            Line = other.Line;
         }
     }
 }
@@ -130,18 +127,14 @@ internal sealed class ManifestEntry
 /// <summary>A problem found while parsing a manifest file.</summary>
 internal readonly struct ManifestError
 {
-    public ManifestError(string path, int line, TextSpan span, string message)
+    public ManifestError(string path, TextSpan span, string message)
     {
         Path = path;
-        Line = line;
         Span = span;
         Message = message;
     }
 
     public string Path { get; }
-
-    /// <summary>Zero-based line number.</summary>
-    public int Line { get; }
 
     /// <summary>Span within the whole file text.</summary>
     public TextSpan Span { get; }
@@ -248,7 +241,7 @@ internal sealed class OwnershipManifest
             void Error(int tokenIndex, string message)
             {
                 var (start, length) = tokenIndex < 0 ? (0, lineText.TrimEnd().Length) : (tokens[tokenIndex].Start, tokens[tokenIndex].Text.Length);
-                errors?.Add(new ManifestError(path, line.LineNumber, new TextSpan(line.Start + start, length), message));
+                errors?.Add(new ManifestError(path, new TextSpan(line.Start + start, length), message));
             }
 
             var id = tokens[0].Text;
@@ -267,7 +260,7 @@ internal sealed class OwnershipManifest
                 continue;
             }
 
-            var entry = new ManifestEntry(id) { Path = path, Span = new TextSpan(line.Start + tokens[0].Start, id.Length), Line = line.LineNumber };
+            var entry = new ManifestEntry(id) { Path = path, Span = new TextSpan(line.Start + tokens[0].Start, id.Length) };
             var valid = true;
             for (var i = 1; i < tokens.Count && valid; i++)
             {

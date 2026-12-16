@@ -80,7 +80,7 @@ internal sealed class ManifestGenerator
     private List<Fact> TypeFacts(TypeDefinition type)
     {
         var facts = new List<Fact>();
-        if (!IsReleasable(type) || type.FullName is "System.Threading.Tasks.Task" or "System.Threading.Tasks.Task`1")
+        if (!IsReleasable(type)) // false for tasks too
         {
             return facts;
         }

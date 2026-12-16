@@ -56,9 +56,6 @@ internal readonly struct ParameterOwnership
 
     /// <summary>For <see cref="ParameterOwnershipKind.OwnsWhen"/>, the return value that means ownership passed.</summary>
     public bool WhenReturns { get; }
-
-    public override string ToString()
-        => Kind == ParameterOwnershipKind.OwnsWhen ? $"{Kind}:{WhenReturns}" : ConditionParameter is null ? Kind.ToString() : $"{Kind}:{ConditionParameter}";
 }
 
 /// <summary>The resolved ownership behavior of a method, from attributes, the manifest, and default conventions.</summary>

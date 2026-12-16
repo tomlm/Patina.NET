@@ -111,15 +111,15 @@ internal sealed class OwnershipInference
     private readonly OwnershipModel _model;
     private readonly DisposableTracking _tracking;
     private readonly bool _hasInternalsVisibleTo;
-    private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod?> _final = new(SymbolEqualityComparer.Default);
-    private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod?> _publicFinal = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod> _final = new(SymbolEqualityComparer.Default);
+    private readonly ConcurrentDictionary<IMethodSymbol, InferredMethod> _publicFinal = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _semanticModels = new();
     private readonly ConcurrentDictionary<IMethodSymbol, bool> _inferable = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<IMethodSymbol, IOperation> _bodies = new(SymbolEqualityComparer.Default);
     private readonly object _gate;
 
     // Solve state, only touched under _gate.
-    private readonly Dictionary<IMethodSymbol, InferredMethod?> _provisional = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<IMethodSymbol, InferredMethod> _provisional = new(SymbolEqualityComparer.Default);
     private readonly List<IMethodSymbol> _solving = new();
 
     /// <summary>The engine solving on this thread, if any.</summary>
@@ -299,7 +299,7 @@ internal sealed class OwnershipInference
     // Solving
     // ---------------------------------------------------------------------------------------------
 
-    private InferredMethod? Solve(IMethodSymbol method, ConcurrentDictionary<IMethodSymbol, InferredMethod?> cache)
+    private InferredMethod Solve(IMethodSymbol method, ConcurrentDictionary<IMethodSymbol, InferredMethod> cache)
     {
         if (cache.TryGetValue(method, out var known))
         {
@@ -373,7 +373,7 @@ internal sealed class OwnershipInference
     }
 
     /// <summary>The starting point: every parameter borrowed and not owned, nothing known about the result.</summary>
-    private InferredMethod? Initial(IMethodSymbol method)
+    private InferredMethod Initial(IMethodSymbol method)
     {
         var parameters = ImmutableArray.CreateBuilder<InferredParameter>(method.Parameters.Length);
         foreach (var parameter in method.Parameters)
@@ -384,14 +384,12 @@ internal sealed class OwnershipInference
         return new InferredMethod(parameters.MoveToImmutable(), null, false, false, null);
     }
 
-    private InferredMethod? Compute(IMethodSymbol method)
+    private InferredMethod Compute(IMethodSymbol method)
     {
         var body = GetBody(method);
         if (body is null)
         {
-            return Initial(method) is { } initial
-                ? new InferredMethod(Escaping(initial.Parameters), null, false, false, null)
-                : null;
+            return new InferredMethod(Escaping(Initial(method).Parameters), null, false, false, null);
         }
 
         var parameters = ImmutableArray.CreateBuilder<InferredParameter>(method.Parameters.Length);
