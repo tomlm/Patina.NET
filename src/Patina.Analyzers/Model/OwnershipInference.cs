@@ -277,7 +277,11 @@ internal sealed class OwnershipInference
                || (method.ContainingType is { TypeKind: TypeKind.Class } && !method.IsStatic && IsReceiverType(method.ContainingType, method.ReturnType));
     }
 
-    private bool IsOwnable(ITypeSymbol type) => _model.IsTracked(type, _tracking);
+    /// <summary>
+    /// A type whose values a body may own: a tracked type, or a one-dimensional array, which is owned when it is a
+    /// rental (<c>ArrayPool.Rent</c>). An array is tracked by where it came from, not by its type, so the body decides.
+    /// </summary>
+    private bool IsOwnable(ITypeSymbol type) => _model.IsTracked(type, _tracking) || type is IArrayTypeSymbol { Rank: 1 };
 
     private static bool IsRegionCandidate(ITypeSymbol type) => type.TypeKind == TypeKind.Delegate || IsArenaObject(type);
 
@@ -572,6 +576,16 @@ internal sealed class OwnershipInference
                     var receiverOwnership = _model.GetMethodOwnership(invocation.TargetMethod, _tracking);
                     return receiverOwnership.ReleasesReceiver || receiverOwnership.Consuming;
 
+                // p?.Dispose(): the non-flow tree puts the conditional access, not the call, above p.
+                case IConditionalAccessOperation access when access.Operation == child:
+                    if (access.WhenNotNull is IInvocationOperation { Instance: IConditionalAccessInstanceOperation } conditionalCall)
+                    {
+                        var conditionalOwnership = _model.GetMethodOwnership(conditionalCall.TargetMethod, _tracking);
+                        return conditionalOwnership.ReleasesReceiver || conditionalOwnership.Consuming;
+                    }
+
+                    return false;
+
                 case IArgumentOperation { Parameter: { } callee } argument:
                     if (argument.Parent is IInvocationOperation helper)
                     {
@@ -593,7 +607,7 @@ internal sealed class OwnershipInference
                     }
 
                     var kind = _model.GetMethodOwnership(calleeMethod, _tracking).GetParameter(callee.Ordinal).Kind;
-                    return kind is ParameterOwnershipKind.Owns or ParameterOwnershipKind.Releases;
+                    return kind is ParameterOwnershipKind.Owns or ParameterOwnershipKind.Releases or ParameterOwnershipKind.ReleasesRental;
 
                 case ISimpleAssignmentOperation assignment when assignment.Value == child:
                     return Storage.Classify(assignment.Target, _model, out _) is StoreKind.OwnsMember or StoreKind.OwnedHere;
