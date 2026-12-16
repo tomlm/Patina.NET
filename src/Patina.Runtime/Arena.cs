@@ -175,7 +175,10 @@ public struct Arena : IArena, IDisposable
     /// <exception cref="ObjectDisposedException">The arena is disposed.</exception>
     public readonly ArenaGeneration Generation => State.Generation;
 
-    /// <summary>Returns every chunk to the pool. Nothing from the arena may be used afterwards. Safe to call twice.</summary>
+    /// <summary>
+    /// Returns every chunk to the pool. Nothing from the arena may be used afterwards. With debug guards on, every chunk
+    /// is poisoned first. Safe to call twice.
+    /// </summary>
     public void Dispose()
     {
         var state = _state;
