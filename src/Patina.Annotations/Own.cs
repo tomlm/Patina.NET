@@ -20,7 +20,8 @@ public static class Own
     /// </summary>
     /// <remarks>
     /// The parameter is <c>in</c>, so C# passes a reference to the caller's variable itself, with or without <c>in</c> at
-    /// the call site, and also for a <c>using</c> variable (which C# won't pass by <c>ref</c>). The method clears that
+    /// the call site, and also for a <c>using</c> variable (which C# won't pass by <c>ref</c>, CS1657). It is <c>in</c> for
+    /// the call site's sake, not a promise: Give writes through it. The method clears that
     /// variable, so a <c>using</c> later disposes an empty value, which does nothing. Patina marks the variable given away:
     /// using it again is reported (PAT002/PAT003), but disposing what is left (its <c>using</c>, <c>x?.Dispose()</c>) and
     /// assigning it a new value are quiet. Given a property or a method's result, there is no variable to clear: the
