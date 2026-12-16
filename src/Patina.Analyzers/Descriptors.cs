@@ -28,6 +28,17 @@ internal static class Descriptors
     /// <summary>On PAT011: the expression of the pool the value was rented from.</summary>
     public const string PoolProperty = "Patina.Pool";
 
+    /// <summary>
+    /// On PAT028: why the receiver is a borrow, when a fix can say what to do. <see cref="BorrowKindChain"/>: the root of a
+    /// <c>[return: This]</c> chain is a local, at the diagnostic's additional location. <see cref="BorrowKindParameter"/>: a
+    /// parameter that isn't <c>[Owns]</c>.
+    /// </summary>
+    public const string BorrowKindProperty = "Patina.Borrow";
+
+    public const string BorrowKindChain = "chain";
+
+    public const string BorrowKindParameter = "parameter";
+
     private const string HelpRoot = "https://github.com/tomlm/Patina.NET/blob/main/docs/rules/";
 
     public static readonly DiagnosticDescriptor PAT001_MayLeak = Create(

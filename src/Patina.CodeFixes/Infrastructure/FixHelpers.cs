@@ -293,6 +293,8 @@ internal static class FixHelpers
             FieldDeclarationSyntax field => (TNode)(SyntaxNode)field.WithAttributeLists(field.AttributeLists.Insert(0, list)),
             PropertyDeclarationSyntax property => (TNode)(SyntaxNode)property.WithAttributeLists(property.AttributeLists.Insert(0, list)),
             ParameterSyntax parameter => (TNode)(SyntaxNode)parameter.WithAttributeLists(parameter.AttributeLists.Insert(0, list)),
+            MethodDeclarationSyntax method => (TNode)(SyntaxNode)method.WithAttributeLists(method.AttributeLists.Insert(0, list)),
+            LocalFunctionStatementSyntax local => (TNode)(SyntaxNode)local.WithAttributeLists(local.AttributeLists.Insert(0, list)),
             _ => declaration,
         };
     }

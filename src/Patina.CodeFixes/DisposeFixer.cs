@@ -301,14 +301,17 @@ public sealed class DisposeFixer : PatinaFixer
 
 /// <summary>
 /// PAT013: declare <c>public partial ValueTask DisposeAsync();</c> next to the partial Dispose, or list
-/// <c>IAsyncDisposable</c> next to a declared <c>IDisposable</c>, so async-disposable fields are awaited. PAT014: when the type (or a containing type) is not partial, make it partial.
+/// <c>IAsyncDisposable</c> next to a declared <c>IDisposable</c>, so async-disposable fields are awaited. PAT014, PAT036
+/// and PAT043: when the type (or a containing type) is not partial, make it partial.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(GenerationFixer)), Shared]
 public sealed class GenerationFixer : PatinaFixer
 {
     public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(
         Descriptors.PAT013_AsyncReleasedSynchronously.Id,
-        Descriptors.PAT014_CannotGenerateDispose.Id);
+        Descriptors.PAT014_CannotGenerateDispose.Id,
+        Descriptors.PAT036_InvalidRecyclable.Id,
+        Descriptors.PAT043_InvalidNativeObject.Id);
 
     internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
