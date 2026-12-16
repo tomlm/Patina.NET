@@ -189,6 +189,85 @@ public class LeakFixerTests
         """ + Footer,
         EquivalenceKeys.TryFinally);
 
+    // A value that leaves through an expression ('c ? s : other', 'other ?? s', '(s, 1)') is not borrowed: disposing it
+    // in a finally, or declaring it 'using', would hand the caller a disposed value.
+    [Theory]
+    [InlineData("flag ? s : other", EquivalenceKeys.TryFinally)]
+    [InlineData("flag ? s : other", EquivalenceKeys.AddUsing)]
+    [InlineData("other ?? s", EquivalenceKeys.TryFinally)]
+    [InlineData("other ?? s", EquivalenceKeys.AddUsing)]
+    [InlineData("(s, 1)", EquivalenceKeys.TryFinally)]
+    [InlineData("(s, 1)", EquivalenceKeys.AddUsing)]
+    public Task Not_Offered_When_The_Value_Is_Returned_Through_An_Expression(string returned, string equivalenceKey)
+        => VerifyFix<LeakFixer>.NotOfferedAsync(
+            Header + $$"""
+                object? M(string path, Stream? other, bool flag)
+                {
+                    var {|PAT001:s|} = File.OpenRead(path);
+                    if (path.Length == 0) return null;
+                    return {{returned}};
+                }
+            """ + Footer,
+            equivalenceKey);
+
+    private const string TopLevelFooter = """
+
+        static class K
+        {
+            public static void Sink([Owns] Stream s) => s.Dispose();
+        }
+        """;
+
+    [Fact]
+    public Task Add_Using_To_A_Top_Level_Local() => VerifyFix<LeakFixer>.RunAsync(
+        """
+        using System.IO;
+        using Patina;
+
+        var {|PAT001:s|} = File.OpenRead("a");
+        if (args.Length > 1) return;
+        s.ReadByte();
+        s.Dispose();
+        """ + TopLevelFooter,
+        """
+        using System.IO;
+        using Patina;
+
+        using var s = File.OpenRead("a");
+        if (args.Length > 1) return;
+        s.ReadByte();
+        s.Dispose();
+        """ + TopLevelFooter,
+        EquivalenceKeys.AddUsing,
+        test => test.TestState.OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication);
+
+    [Fact]
+    public Task Add_Using_Is_Not_Offered_For_A_Top_Level_Local_Written_Later() => VerifyFix<LeakFixer>.NotOfferedAsync(
+        """
+        using System.IO;
+        using Patina;
+
+        var {|PAT001:s|} = File.OpenRead("a");
+        if (args.Length > 1) return;
+        s.Dispose();
+        s = File.OpenRead("b");
+        s.Dispose();
+        """ + TopLevelFooter,
+        EquivalenceKeys.AddUsing,
+        test => test.TestState.OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication);
+
+    [Fact]
+    public Task Add_Using_Is_Not_Offered_For_A_Top_Level_Local_Handed_Off_Later() => VerifyFix<LeakFixer>.NotOfferedAsync(
+        """
+        using System.IO;
+        using Patina;
+
+        var {|PAT001:s|} = File.OpenRead("a");
+        if (args.Length > 0) K.Sink(s);
+        """ + TopLevelFooter,
+        EquivalenceKeys.AddUsing,
+        test => test.TestState.OutputKind = Microsoft.CodeAnalysis.OutputKind.ConsoleApplication);
+
     [Fact]
     public Task Forget_Marks_A_Deliberate_Leak() => VerifyFix<LeakFixer>.RunAsync(
         Header + """

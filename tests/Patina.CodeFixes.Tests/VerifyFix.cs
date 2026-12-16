@@ -42,7 +42,11 @@ internal static class VerifyFix<TFixer>
     }
 
     /// <summary>Asserts the fix with <paramref name="equivalenceKey"/> is not offered.</summary>
-    public static async Task NotOfferedAsync(string source, string equivalenceKey)
+    public static Task NotOfferedAsync(string source, string equivalenceKey)
+        => NotOfferedAsync(source, equivalenceKey, _ => { });
+
+    /// <summary>Like <see cref="NotOfferedAsync(string, string)"/>, with additional setup (output kind, references).</summary>
+    public static async Task NotOfferedAsync(string source, string equivalenceKey, System.Action<CSharpCodeFixTest<OwnershipAnalyzer, TFixer, DefaultVerifier>> configure)
     {
         var test = new Test
         {
@@ -50,6 +54,7 @@ internal static class VerifyFix<TFixer>
             FixedCode = source,
             CodeActionEquivalenceKey = equivalenceKey,
         };
+        configure(test);
         await test.RunAsync(CancellationToken.None);
     }
 
