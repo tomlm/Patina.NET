@@ -57,7 +57,7 @@ internal sealed class ManifestGenerator
 
             foreach (var method in type.Methods)
             {
-                if (!IsVisible(method))
+                if (!IsVisible(method) || !DocIds.IsExpressible(method))
                 {
                     continue;
                 }
@@ -163,12 +163,14 @@ internal sealed class ManifestGenerator
         info.NativeField = type.Fields.FirstOrDefault(f => !f.IsStatic && IsNativeHandle(f.FieldType));
         info.HasFinalizer = type.Methods.Any(m => m.Name == "Finalize" && m.IsVirtual && !m.HasParameters && m.HasBody);
 
-        // Dispose, DisposeAsync, Close, and what they call on this object, transitively.
-        var pending = new Queue<MethodDefinition>(type.Methods.Where(m => m.HasBody && IsDisposeName(m.Name)));
+        // Dispose, DisposeAsync, Close, and what they call on this object, transitively. A helper runs under the guards of the
+        // call that reaches it: 'if (!_leaveOpen) DisposeInner();' makes DisposeInner's releases conditional too.
+        var pending = new Queue<(MethodDefinition Method, List<Guard> Guards)>(
+            type.Methods.Where(m => m.HasBody && IsDisposeName(m.Name)).Select(m => (m, new List<Guard>())));
         var seen = new HashSet<MethodDefinition>();
         while (pending.Count > 0)
         {
-            var method = pending.Dequeue();
+            var (method, inherited) = pending.Dequeue();
             if (!seen.Add(method) || Flow(method) is not { } flow)
             {
                 continue;
@@ -179,7 +181,7 @@ internal sealed class ManifestGenerator
             {
                 if (call.Receiver is { Kind: OriginKind.This } && Resolve(call.Method) is { } callee && callee.DeclaringType == type && callee.HasBody)
                 {
-                    pending.Enqueue(callee);
+                    pending.Enqueue((callee, Combine(inherited, Guards(flow, call.Index, type))));
                     continue;
                 }
 
@@ -187,7 +189,7 @@ internal sealed class ManifestGenerator
                 {
                     if (!info.Released.ContainsKey(released.Field))
                     {
-                        info.Released[released.Field] = new Release(Guards(flow, call.Index, type), released.Via);
+                        info.Released[released.Field] = new Release(Combine(inherited, Guards(flow, call.Index, type)), released.Via);
                     }
 
                     continue;
@@ -247,6 +249,14 @@ internal sealed class ManifestGenerator
     /// A release that every path reaches only through one side of a branch on a boolean field (<c>if (!_leaveOpen)</c>,
     /// <c>if (_leaveOpen) ... else ...</c>, <c>if (!LeaveOpen)</c> through a property) depends on that flag.
     /// </summary>
+    /// <summary>The guards of a call site and those it runs under, the outer ones first; one guard per flag.</summary>
+    private static List<Guard> Combine(List<Guard> outer, List<Guard> inner)
+    {
+        var combined = new List<Guard>(outer);
+        combined.AddRange(inner.Where(g => combined.All(o => o.Flag != g.Flag)));
+        return combined;
+    }
+
     private List<Guard> Guards(MethodFlow flow, int index, TypeDefinition type)
     {
         var guards = new List<Guard>();
@@ -344,7 +354,7 @@ internal sealed class ManifestGenerator
     /// </summary>
     private string? ReleasesSelf(MethodDefinition method, MethodFlow flow)
     {
-        if (flow.Calls.FirstOrDefault(c => c.Receiver is { Kind: OriginKind.This } && c.Method.Name is "Dispose" or "DisposeAsync") is { } dispose)
+        if (flow.Calls.FirstOrDefault(c => c.Receiver is { Kind: OriginKind.This } && c.Method.Name is "Dispose" or "DisposeAsync" && !flow.OnException(c.Index)) is { } dispose)
         {
             return $"calls {dispose.Method.Name} on itself";
         }
@@ -354,7 +364,7 @@ internal sealed class ManifestGenerator
             return null;
         }
 
-        if (flow.Calls.FirstOrDefault(c => c.Receiver is { Kind: OriginKind.This } && c.Method.Name == "Close") is { } close)
+        if (flow.Calls.FirstOrDefault(c => c.Receiver is { Kind: OriginKind.This } && c.Method.Name == "Close" && !flow.OnException(c.Index)) is { } close)
         {
             return $"calls {close.Method.Name} on itself";
         }
@@ -621,6 +631,12 @@ internal sealed class ManifestGenerator
 
         foreach (var call in flow.Calls)
         {
+            // Cleanup after a failure (a catch that disposes and rethrows) isn't what the method does with the argument.
+            if (flow.OnException(call.Index))
+            {
+                continue;
+            }
+
             if (IsReleaseCall(call.Method) && call.Receiver is { Kind: OriginKind.Argument } receiver && receiver.Index == p)
             {
                 return $"calls {call.Method.Name}() on '{method.Parameters[p].Name}'";
@@ -944,8 +960,9 @@ internal sealed class ManifestGenerator
         return true;
     }
 
+    /// <summary>A method code outside the assembly can call: public or protected (a derived type's), static or not, but not a static constructor.</summary>
     private static bool IsVisible(MethodDefinition method)
-        => (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly) && !method.IsStatic || (method.IsPublic && method.IsStatic && !method.IsConstructor);
+        => (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly) && !(method.IsStatic && method.IsConstructor);
 
     private sealed class TypeInfo
     {

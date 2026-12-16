@@ -54,6 +54,15 @@ internal sealed class MethodFlow
     /// <summary>Control-flow successors of each instruction (by index), with edges into exception handlers.</summary>
     private List<int>[] _successors = System.Array.Empty<List<int>>();
 
+    /// <summary>The instructions inside a catch or filter: what runs only when something threw.</summary>
+    private readonly HashSet<int> _onException = new();
+
+    /// <summary>
+    /// Whether the instruction runs only on an exception (inside a catch or a filter). A release there is cleanup after a
+    /// failure, not what the method does: <c>try { return new Reader(s); } catch { s.Dispose(); throw; }</c> doesn't release.
+    /// </summary>
+    public bool OnException(int index) => _onException.Contains(index);
+
     /// <summary>Whether <paramref name="target"/> is reachable from the method entry without the edge <paramref name="from"/>→<paramref name="to"/>.</summary>
     public bool Reaches(int target, int from, int to)
     {
@@ -151,6 +160,24 @@ internal sealed class MethodFlow
                 if (handler.FilterStart is { } filterStart && indexOf.TryGetValue(filterStart, out var filterTo))
                 {
                     flow._successors[from].Add(filterTo);
+                }
+            }
+        }
+
+        foreach (var handler in method.Body.ExceptionHandlers)
+        {
+            if (handler.HandlerType is not (ExceptionHandlerType.Catch or ExceptionHandlerType.Filter))
+            {
+                continue;
+            }
+
+            var first = handler.FilterStart ?? handler.HandlerStart;
+            if (first is not null && indexOf.TryGetValue(first, out var begin))
+            {
+                var end = handler.HandlerEnd is { } after && indexOf.TryGetValue(after, out var stop) ? stop : instructions.Count;
+                for (var i = begin; i < end; i++)
+                {
+                    flow._onException.Add(i);
                 }
             }
         }

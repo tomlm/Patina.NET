@@ -51,14 +51,36 @@ internal static class Program
 
         var references = (command.Option("reference") ?? string.Empty)
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var missing = assemblies.Concat(references).FirstOrDefault(path => !File.Exists(path) && !Directory.Exists(path));
+        // An assembly is a file; a reference may also be a directory to search. The comparison manifest is read last, so
+        // check it first: a missing one shouldn't come after the output is already written.
+        var compare = command.Option("compare");
+        var missing = assemblies.FirstOrDefault(path => !File.Exists(path))
+                      ?? references.FirstOrDefault(path => !File.Exists(path) && !Directory.Exists(path))
+                      ?? (compare is not null && !File.Exists(compare) ? compare : null);
         if (missing is not null)
         {
-            Console.Error.WriteLine($"patina manifest: '{missing}' does not exist.");
+            Console.Error.WriteLine(Directory.Exists(missing)
+                ? $"patina manifest: '{missing}' is a directory; name the assembly file (a directory can be given with -reference)."
+                : $"patina manifest: '{missing}' does not exist.");
             return 1;
         }
 
-        var text = Generate(assemblies, references, out var analyzedTypes);
+        string text;
+        HashSet<string> analyzedTypes;
+        try
+        {
+            text = Generate(assemblies, references, out analyzedTypes);
+        }
+        catch (BadImageFormatException e)
+        {
+            Console.Error.WriteLine($"patina manifest: an input isn't a .NET assembly: {e.Message}");
+            return 1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"patina manifest: {e.Message}");
+            return 1;
+        }
         if (command.Option("output") is { } output)
         {
             File.WriteAllText(output, text);
@@ -69,7 +91,7 @@ internal static class Program
             Console.Out.Write(text);
         }
 
-        if (command.Option("compare") is { } compare)
+        if (compare is not null)
         {
             Console.Error.WriteLine(ManifestComparer.Compare(ManifestFacts.Parse(text), ManifestFacts.Parse(File.ReadAllText(compare)), analyzedTypes));
         }
