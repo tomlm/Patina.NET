@@ -196,6 +196,12 @@ count. Warm-up matters: the first run compiles code and loads types, and pools g
 `ArrayPool<T>.Shared` return on a thread allocates its per-thread storage (584 bytes), and the first time two arrays
 of one size come back, its per-core stacks (5,200 bytes on a 16-core machine).
 
+Two overloads help with the rest. `warmUpRuns` runs the warm-up more than once, for code that reaches its steady state
+gradually (a cache filling over several calls). Passing the code's input as state lets both delegates be `static`
+lambdas, which allocate no closure: `AllocationAssert.None(values, static v => Sum(v), static v => Sum(v))`. A box only
+the optimizing JIT removes can still show after a few runs, because tiered compilation recompiles in the background: run
+such a test with `DOTNET_TieredCompilation=0`.
+
 The analyzer proves what the code *can* do; the test confirms what it *does*, including inside library code the
 manifest vouches for. Use both on the paths that matter.
 
