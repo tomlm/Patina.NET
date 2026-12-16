@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using Patina.Generation;
 
@@ -119,6 +120,11 @@ internal static class NativeObjectEmitter
 
                 default:
                     Line($"    {Inline}");
+                    if (member.Attributes.Length > 0)
+                    {
+                        Line($"    {member.Attributes}");
+                    }
+
                     Line($"    {member.Accessibility} {ro}{member.Type} {member.Name}({member.Parameters})");
                     Line("    {");
                     Line("        ThrowIfStale();");
@@ -131,6 +137,11 @@ internal static class NativeObjectEmitter
         for (var i = 0; i < model.Constructors.Length; i++)
         {
             var constructor = model.Constructors[i];
+            if (constructor.IsImplicit)
+            {
+                continue;   // no .ctor in metadata to call: its factories write default instead
+            }
+
             Line();
             Line("    /// <summary>Runs a constructor on memory that is already there, without a copy (as the arena's factories need).</summary>");
             Line($"    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \".ctor\")]");
@@ -162,7 +173,7 @@ internal static class NativeObjectEmitter
                 sb.AppendLine("#endif");
             }
 
-            Line($"        Constructor{i}(ref *created{Comma(constructor.Arguments)});");
+            Line($"        {Run(constructor, i, "", "created")}");
             Line($"        return new {handle}(created);");
             Line("    }");
         }
@@ -206,11 +217,12 @@ internal static class NativeObjectEmitter
         Line();
         Line(poolable
             ? $"        {Native}.NativeObjectPool.ThrowIfStale(_p, \"{model.Name}\");"
-            : $"        {Native}.NativeAllocator.GenerationOf(_p).ThrowIfStale(\"{model.Name}\");");
+            : $"        {Native}.NativeAllocator.ThrowIfStale(_p, \"{model.Name}\");");
         Line("    }");
         Line("}");
 
-        if (model.Constructors.Length > 0)
+        // The extensions: arena.New<T>(...) for constructors with parameters, and a pool's New and TryNew.
+        if (model.Constructors.Any(c => c.Arguments.Length > 0) || (poolable && model.Constructors.Length > 0))
         {
             Line();
             Line($"/// <summary><c>arena.New&lt;{model.Name}&gt;(...)</c>: a new <see cref=\"{model.Name}\"/> in a native arena, built by its constructor.</summary>");
@@ -221,6 +233,11 @@ internal static class NativeObjectEmitter
             for (var i = 0; i < model.Constructors.Length; i++)
             {
                 var constructor = model.Constructors[i];
+                if (constructor.Arguments.Length == 0)
+                {
+                    continue;   // arena.New<T>() is the arena's own method: Handle.Construct(ref arena) instead
+                }
+
                 if (!first)
                 {
                     Line();
@@ -252,7 +269,7 @@ internal static class NativeObjectEmitter
                     sb.AppendLine("#endif");
                 }
 
-                Line($"            {handle}.Constructor{i}(ref *created{Comma(constructor.Arguments)});   // in place, no copy");
+                Line($"            {Run(constructor, i, handle + ".", "created")}   // in place, no copy");
                 Line($"            return new {handle}(created);");
                 Line("        }");
                 Line("    }");
@@ -305,7 +322,7 @@ internal static class NativeObjectEmitter
                     Line("    {");
                     Line("        try");
                     Line("        {");
-                    Line($"            {handle}.Constructor{i}(ref *slot{Comma(constructor.Arguments)});   // in place, no copy");
+                    Line($"            {Run(constructor, i, handle + ".", "slot")}   // in place, no copy");
                     Line("        }");
                     Line("        catch");
                     Line("        {");
@@ -333,4 +350,13 @@ internal static class NativeObjectEmitter
     private const string Inline = "[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
 
     private static string Comma(string list) => list.Length == 0 ? "" : ", " + list;
+
+    /// <summary>
+    /// The statement that builds the object in place at <paramref name="target"/>: its constructor through the accessor, or,
+    /// for the implicit parameterless one (no <c>.ctor</c> to call), <c>default</c>; a pool's slot may hold an old object.
+    /// </summary>
+    private static string Run(NativeConstructorModel constructor, int index, string owner, string target)
+        => constructor.IsImplicit
+            ? $"*{target} = default;"
+            : $"{owner}Constructor{index}(ref *{target}{Comma(constructor.Arguments)});";
 }

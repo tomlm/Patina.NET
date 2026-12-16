@@ -45,9 +45,15 @@ For `[NativeObject] partial struct TreeNode`:
 | `Self` (on `TreeNode`) | `this` as a handle, inside the struct's own methods. Valid because native memory never moves; only for an object reached through a handle, not for a copy on the stack |
 
 Public and internal members are forwarded. A member named like one of the handle's own (`IsNull`, `Value`, ...) isn't,
-and neither are generic methods, `ref` returns or indexers. A constructor with no parameters has no factory:
-`arena.New<T>()` with no arguments is the arena's own method, which returns zeroed memory without running a
-constructor.
+and neither are generic methods, `ref` returns or indexers. A forwarder carries the method's Patina attributes
+(`[NoGC]`, `[Consuming]`, `[return: Owned]`, and its parameters'), so code in another assembly sees them too.
+
+A constructor with no parameters has no `arena.New<T>()` extension, because `arena.New<T>()` with no arguments is the
+arena's own method (zeroed memory, no constructor). It gets `TreeNodeRef.Construct(ref arena)` and, for a poolable
+struct, `pool.New()`. A struct with only fields gets them too, for its implicit constructor; those write `default`.
+
+Make handles with these factories. A handle made from any other pointer (its pointer constructor is `internal`) has
+no header: its Debug checks, and a poolable handle's `Dispose`, throw instead of reading memory that isn't there.
 
 ## What Patina checks
 
