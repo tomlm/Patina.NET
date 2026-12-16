@@ -102,7 +102,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             context.RegisterOperationAction(operationContext => NoGCRules.AnalyzeLocalFunction(operationContext, model.Allocations), OperationKind.LocalFunction);
         }
 
-        // Arena regions (PAT032-PAT034): only where [ArenaObject] exists at all.
+        // Arena regions (PAT032-PAT035): only where [ArenaObject] exists at all.
         var regions = new RegionFacts(model);
         if (regions.Enabled)
         {
@@ -138,7 +138,7 @@ public sealed class OwnershipAnalyzer : DiagnosticAnalyzer
             SymbolKind.Method);
         context.RegisterOperationAction(ReceiverContractRules.AnalyzeReturn, OperationKind.Return);
 
-        // [Recyclable] (PAT039, PAT040): only where Patina.Runtime's attribute exists at all.
+        // [Recyclable] and [ArenaObject] classes (PAT039, PAT040, PAT049, PAT050): only where Patina.Runtime's attribute exists at all.
         if (context.Compilation.GetTypeByMetadataName(RecyclableModelBuilder.AttributeMetadataName) is not null)
         {
             context.RegisterOperationAction(RecyclableRules.AnalyzeInvocation, OperationKind.Invocation);

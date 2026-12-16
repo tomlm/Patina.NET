@@ -7,7 +7,7 @@ using Patina.Analyzers.Flow;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT001-PAT005, PAT009, PAT010, PAT012, PAT021, PAT023, PAT025: thin reporters over the shared <see cref="FlowEvents"/> of one
+/// PAT001-PAT005, PAT009-PAT012, PAT017, PAT021, PAT023, PAT025: thin reporters over the shared <see cref="FlowEvents"/> of one
 /// method body. Each event's state is the union over every path that reaches its location.
 /// </summary>
 internal static class FlowRules

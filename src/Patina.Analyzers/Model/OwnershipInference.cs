@@ -130,7 +130,7 @@ internal sealed class OwnershipInference
     {
         _model = model;
         _tracking = tracking;
-        _gate = model.InferenceGate; // one lock for every tracking mode: a solve may ask another mode's engine
+        _gate = model.InferenceGate; // one lock shared by every inference engine: each tracking mode's, and the allocation engine
         foreach (var attribute in model.Compilation.Assembly.GetAttributes())
         {
             if (attribute.AttributeClass is { Name: "InternalsVisibleToAttribute" })
@@ -607,7 +607,7 @@ internal sealed class OwnershipInference
                     }
 
                     var kind = _model.GetMethodOwnership(calleeMethod, _tracking).GetParameter(callee.Ordinal).Kind;
-                    return kind is ParameterOwnershipKind.Owns or ParameterOwnershipKind.Releases or ParameterOwnershipKind.ReleasesRental;
+                    return kind is ParameterOwnershipKind.Owns or ParameterOwnershipKind.Releases;
 
                 case ISimpleAssignmentOperation assignment when assignment.Value == child:
                     return Storage.Classify(assignment.Target, _model, out _) is StoreKind.OwnsMember or StoreKind.OwnedHere;

@@ -1594,7 +1594,6 @@ internal sealed class OwnershipTransfer
                 return Action.Give; // the [Owns] or manifest declaration already makes the transfer explicit
 
             case ParameterOwnershipKind.Releases:
-            case ParameterOwnershipKind.ReleasesRental:
                 return Action.Release;
 
             case ParameterOwnershipKind.OwnsUnless:

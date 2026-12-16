@@ -7,7 +7,7 @@ using Patina.Generation;
 namespace Patina.Analyzers.Rules;
 
 /// <summary>
-/// PAT013-PAT016 for generated destruction and PAT036-PAT038 for [Recyclable]. Runs the generators' own model builders
+/// PAT013-PAT016 for generated destruction, PAT036-PAT038 for [Recyclable] and PAT043-PAT045 for [NativeObject]. Runs the generators' own model builders
 /// over each type that asks for generated code, so the diagnostics describe exactly what the generators do.
 /// </summary>
 internal static class GenerationRules

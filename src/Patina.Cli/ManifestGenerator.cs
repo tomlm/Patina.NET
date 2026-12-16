@@ -12,7 +12,7 @@ internal sealed record Fact(string Key, string Value, string Evidence);
 /// Drafts ownership manifest facts for a compiled assembly from its IL:
 /// <list type="bullet">
 /// <item>Types: <c>tracked=true</c> when Dispose releases fields or the type holds native handles or has a finalizer;
-/// <c>tracked=false</c> for a sealed type whose Dispose releases nothing; <c>wrapper=true</c> when all it releases
+/// <c>tracked=false</c> for a type whose Dispose releases nothing; <c>wrapper=true</c> when all it releases
 /// is what its constructors take ownership of.</item>
 /// <item>Parameters: <c>owns</c> when stored in a field Dispose releases (<c>owns-unless:leaveOpen</c> when a flag set
 /// from a parameter guards the release), following constructor chaining; <c>releases</c> when the method releases it.</item>

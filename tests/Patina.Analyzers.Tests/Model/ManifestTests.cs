@@ -103,8 +103,8 @@ public class ManifestTests
         Assert.Equal(ParameterOwnershipKind.OwnsWhen, ownsWhen.Kind);
         Assert.True(ownsWhen.WhenReturns);
         Assert.True(entries["T:My.Handle"].Tracked);
-        Assert.Equal(ReturnOwnership.Rental, entries["M:My.Pool.Get(System.Int32)"].Returns);
-        Assert.Equal(ParameterOwnershipKind.ReleasesRental, entries["M:My.Pool.Put(System.Byte[])"].Arguments[0].Kind);
+        Assert.Equal(ReturnOwnership.Owned, entries["M:My.Pool.Get(System.Int32)"].Returns);
+        Assert.Equal(ParameterOwnershipKind.Releases, entries["M:My.Pool.Put(System.Byte[])"].Arguments[0].Kind);
         var ownsUnless = entries["M:My.Wrapper.#ctor(System.IO.Stream,System.Boolean)"].Arguments[0];
         Assert.Equal(ParameterOwnershipKind.OwnsUnless, ownsUnless.Kind);
         Assert.Equal("leaveOpen", ownsUnless.ConditionParameter);

@@ -378,7 +378,7 @@ internal sealed class OwnershipManifest
                     entry.Returns = ReturnOwnership.Borrowed;
                     return null;
                 case "rental":
-                    entry.Returns = ReturnOwnership.Rental;
+                    entry.Returns = ReturnOwnership.Owned;   // a rental is owned; the pool it goes back to is tracked apart
                     return null;
                 default:
                     return $"Unknown value '{value}' for 'returns'; expected 'owned', 'borrowed', or 'rental'";
@@ -445,7 +445,7 @@ internal sealed class OwnershipManifest
                 "owns" => new ParameterOwnership(ParameterOwnershipKind.Owns),
                 "borrows" => ParameterOwnership.Borrows,
                 "releases" => new ParameterOwnership(ParameterOwnershipKind.Releases),
-                "releases-rental" => new ParameterOwnership(ParameterOwnershipKind.ReleasesRental),
+                "releases-rental" => new ParameterOwnership(ParameterOwnershipKind.Releases),   // returning a rental is releasing it
                 _ when value.StartsWith("owns-unless:", StringComparison.Ordinal) && value.Length > 12
                     => new ParameterOwnership(ParameterOwnershipKind.OwnsUnless, value.Substring(12)),
                 _ when value.StartsWith("owns-if:", StringComparison.Ordinal) && value.Length > 8

@@ -30,7 +30,7 @@ internal static class BorrowRules
         foreach (var argument in invocation.Arguments)
         {
             if (argument.Parameter is { } parameter
-                && ownership.GetParameter(parameter.Ordinal).Kind is ParameterOwnershipKind.Releases or ParameterOwnershipKind.ReleasesRental)
+                && ownership.GetParameter(parameter.Ordinal).Kind is ParameterOwnershipKind.Releases)
             {
                 Check(context, model, tracking, argument.Value);
             }

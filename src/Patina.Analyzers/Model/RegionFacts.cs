@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis;
 namespace Patina.Analyzers.Model;
 
 /// <summary>
-/// Per-compilation facts for arena regions (PAT032-PAT034): which types are <c>[ArenaObject]</c>, which parameters only
+/// Per-compilation facts for arena regions (PAT032-PAT035): which types are <c>[ArenaObject]</c>, which parameters only
 /// borrow (<c>[Borrowed]</c>, or a manifest <c>borrowed=</c>/<c>argN=borrows</c> entry), which may be kept
 /// (<c>[StoredIn]</c>), and whose region a method's result lives in (<c>[return: RegionOf]</c>).
 /// </summary>
