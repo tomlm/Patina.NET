@@ -80,6 +80,7 @@ internal sealed record DisposeTypeModel(
     string? DisposePartialAccessibility,
     bool GenerateDisposeAsync,
     string? DisposeAsyncPartialAccessibility,
+    string? DisposeBoolAccessibility,
     bool AddDisposableInterface,
     bool AddAsyncDisposableInterface,
     bool DeclareOnDisposing,

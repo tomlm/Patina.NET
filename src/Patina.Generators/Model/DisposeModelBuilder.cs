@@ -222,10 +222,16 @@ internal static class DisposeModelBuilder
             HasDisposableBase: hasDisposableBase,
             HasAsyncDisposableBase: hasAsyncDisposableBase,
             GenerateDispose: generateDispose,
-            DisposePartialAccessibility: request.PartialDispose is { } d ? Accessibility(d) : null,
+            DisposePartialAccessibility: request.PartialDispose is { } d ? PartialAccessibility(d) : null,
             GenerateDisposeAsync: generateDisposeAsync,
-            DisposeAsyncPartialAccessibility: request.PartialDisposeAsync is { } da ? Accessibility(da) : null,
-            AddDisposableInterface: generateDispose && !Implements(type, disposable),
+            DisposeAsyncPartialAccessibility: request.PartialDisposeAsync is { } da ? PartialAccessibility(da) : null,
+            DisposeBoolAccessibility: hasDisposableBase && type.BaseType is { } overridden
+                && FindOverridable(overridden, "Dispose", isBoolParameter: true) is { } baseDispose
+                ? OverrideAccessibility(baseDispose, type)
+                : null,
+            // A private partial Dispose ('partial void Dispose();') can't implement the interface.
+            AddDisposableInterface: generateDispose && !Implements(type, disposable)
+                && request.PartialDispose is not { DeclaredAccessibility: not Microsoft.CodeAnalysis.Accessibility.Public },
             AddAsyncDisposableInterface: generateDisposeAsync && asyncDisposable is not null && !Implements(type, asyncDisposable),
             DeclareOnDisposing: NeedsOnDisposingDeclaration(type),
             EmitIsDisposed: hasFlag && !DeclaresUserMember(type, "IsDisposed"),
@@ -623,6 +629,14 @@ internal static class DisposeModelBuilder
     }
 
     private static bool HasOverridable(INamedTypeSymbol type, string name, bool isBoolParameter)
+        => FindOverridable(type, name, isBoolParameter) is not null;
+
+    /// <summary>
+    /// The method of that shape a derived type would override: the nearest one up the base chain, if it is virtual,
+    /// abstract or an override, not sealed, and visible to a derived type. A nearer sealed override (or a non-virtual
+    /// method hiding it) ends the search: nothing above it can be overridden.
+    /// </summary>
+    private static IMethodSymbol? FindOverridable(INamedTypeSymbol type, string name, bool isBoolParameter)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
@@ -631,15 +645,43 @@ internal static class DisposeModelBuilder
                 var shape = isBoolParameter
                     ? method.Parameters.Length == 1 && method.Parameters[0].Type.SpecialType == SpecialType.System_Boolean
                     : method.Parameters.IsEmpty;
-                if (shape && (method.IsVirtual || method.IsOverride || method.IsAbstract) && !method.IsSealed
-                    && method.DeclaredAccessibility is Microsoft.CodeAnalysis.Accessibility.Protected or Microsoft.CodeAnalysis.Accessibility.Public or Microsoft.CodeAnalysis.Accessibility.ProtectedOrInternal)
+                if (!shape || method.IsStatic)
                 {
-                    return true;
+                    continue;
                 }
+
+                return (method.IsVirtual || method.IsOverride || method.IsAbstract) && !method.IsSealed
+                       && method.DeclaredAccessibility is Microsoft.CodeAnalysis.Accessibility.Protected or Microsoft.CodeAnalysis.Accessibility.Public or Microsoft.CodeAnalysis.Accessibility.ProtectedOrInternal
+                    ? method
+                    : null;
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /// <summary>
+    /// The accessibility an override of <paramref name="overridden"/> must declare: the same, except that a
+    /// <c>protected internal</c> member from another assembly is overridden as <c>protected</c>.
+    /// </summary>
+    private static string OverrideAccessibility(IMethodSymbol overridden, INamedTypeSymbol type)
+        => overridden.DeclaredAccessibility switch
+        {
+            Microsoft.CodeAnalysis.Accessibility.Public => "public",
+            Microsoft.CodeAnalysis.Accessibility.ProtectedOrInternal
+                when SymbolEqualityComparer.Default.Equals(overridden.ContainingAssembly, type.ContainingAssembly) => "protected internal",
+            _ => "protected",
+        };
+
+    /// <summary>
+    /// The accessibility a partial method's implementation repeats: its declaration's, or nothing when the declaration
+    /// has no access modifier ('partial void Dispose();').
+    /// </summary>
+    private static string PartialAccessibility(IMethodSymbol declaration)
+    {
+        var declared = declaration.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).OfType<MethodDeclarationSyntax>().FirstOrDefault();
+        var hasModifier = declared?.Modifiers.Any(m => m.ValueText is "public" or "private" or "protected" or "internal") ?? true;
+        return hasModifier ? Accessibility(declaration) : "";
     }
 
     /// <summary>

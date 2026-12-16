@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Patina.Generation;
 
@@ -109,8 +110,9 @@ internal static class DisposeEmitter
         if (model.HasFinalizer)
         {
             Member();
-            if (!model.UsesDisposePattern)
+            if (!model.UsesDisposePattern || !model.GenerateDispose)
             {
+                // No Dispose(bool) to call (sealed, or only DisposeAsync is generated): free the native memory here.
                 w.Open($"~{BareName(model.Name)}()");
                 w.Line($"if ({Interlocked}.Exchange(ref {Flag}, 1) != 0) return;");
                 foreach (var member in Reversed(model))
@@ -142,16 +144,16 @@ internal static class DisposeEmitter
             w.Open("unsafe");
             if (member.IsNativeInteger)
             {
-                w.Line($"if (this.{member.Name} != 0) global::System.Runtime.InteropServices.NativeMemory.Free((void*)this.{member.Name});");
+                w.Line($"if (this.{Id(member)} != 0) global::System.Runtime.InteropServices.NativeMemory.Free((void*)this.{Id(member)});");
             }
             else
             {
-                w.Line($"if (this.{member.Name} != null) global::System.Runtime.InteropServices.NativeMemory.Free(this.{member.Name});");
+                w.Line($"if (this.{Id(member)} != null) global::System.Runtime.InteropServices.NativeMemory.Free(this.{Id(member)});");
             }
 
             if (model.IsStruct && !model.IsReadOnlyStruct && member.IsWritable)
             {
-                w.Line($"this.{member.Name} = default;");
+                w.Line($"this.{Id(member)} = default;");
             }
 
             w.Close();
@@ -188,14 +190,21 @@ internal static class DisposeEmitter
         w.Open(Signature(model.DisposePartialAccessibility, "void", "Dispose"));
         EmitFlagCheck(w, model, "return;");
         w.Line("OnDisposing();");
+        var temporaries = new HashSet<string>();
         foreach (var member in Reversed(model))
         {
             if (ClearsOnRelease(model, member))
             {
-                // A struct has no flag: take the value out of the member first, so a second Dispose finds it empty.
-                var taken = "__patina_" + member.Name.TrimStart('@', '_');
-                w.Line($"var {taken} = this.{member.Name};");
-                w.Line($"this.{member.Name} = default!;");
+                // A struct has no flag: take the value out of the member first, so a second Dispose finds it empty. Members
+                // '_a' and 'a' would share a name; the second gets a number.
+                var taken = "__patina_" + member.Name.TrimStart('_');
+                for (var i = 2; !temporaries.Add(taken); i++)
+                {
+                    taken = "__patina_" + member.Name.TrimStart('_') + i;
+                }
+
+                w.Line($"var {taken} = this.{Id(member)};");
+                w.Line($"this.{Id(member)} = default!;");
                 w.Line(Release(member, async: false, taken));
             }
             else
@@ -215,8 +224,9 @@ internal static class DisposeEmitter
 
     private static void EmitSealedDisposeAsync(Writer w, DisposeTypeModel model)
     {
-        w.Open(Signature(model.DisposeAsyncPartialAccessibility, "global::System.Threading.Tasks.ValueTask", "DisposeAsync", isAsync: true));
-        EmitFlagCheck(w, model, "return;");
+        var awaits = AwaitsAnything(model, core: false);
+        w.Open(Signature(model.DisposeAsyncPartialAccessibility, "global::System.Threading.Tasks.ValueTask", "DisposeAsync", isAsync: awaits));
+        EmitFlagCheck(w, model, awaits ? "return;" : "return default;");
         w.Line("OnDisposing();");
         foreach (var member in Reversed(model))
         {
@@ -229,12 +239,17 @@ internal static class DisposeEmitter
             w.Line($"{GC}.SuppressFinalize(this);");
         }
 
+        if (!awaits)
+        {
+            w.Line("return default;");
+        }
+
         w.Close();
     }
 
     private static void EmitDisposeBool(Writer w, DisposeTypeModel model)
     {
-        w.Open($"protected {(model.HasDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} void Dispose(bool disposing)".Replace("  ", " "));
+        w.Open($"{model.DisposeBoolAccessibility ?? "protected"} {(model.HasDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} void Dispose(bool disposing)".Replace("  ", " "));
         EmitFlagCheck(w, model, "return;");
         w.Line("if (disposing) OnDisposing();");
         foreach (var member in Reversed(model))
@@ -254,8 +269,9 @@ internal static class DisposeEmitter
 
     private static void EmitDisposeAsyncCore(Writer w, DisposeTypeModel model)
     {
-        w.Open($"protected {(model.HasAsyncDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} async global::System.Threading.Tasks.ValueTask DisposeAsyncCore()".Replace("  ", " "));
-        EmitFlagCheck(w, model, "return;");
+        var awaits = AwaitsAnything(model, core: true);
+        w.Open($"protected {(model.HasAsyncDisposableBase ? "override" : model.IsSealed ? "" : "virtual")} {(awaits ? "async " : "")}global::System.Threading.Tasks.ValueTask DisposeAsyncCore()".Replace("  ", " "));
+        EmitFlagCheck(w, model, awaits ? "return;" : "return default;");
         w.Line("OnDisposing();");
         foreach (var member in Reversed(model))
         {
@@ -268,8 +284,35 @@ internal static class DisposeEmitter
         }
 
         EmitReturnToPool(w, model, disposing: false);
+        if (!awaits)
+        {
+            w.Line("return default;");
+        }
+
         w.Close();
     }
+
+    /// <summary>Whether async disposal awaits anything: an async member's DisposeAsync, or the base's DisposeAsyncCore.</summary>
+    private static bool AwaitsAnything(DisposeTypeModel model, bool core)
+    {
+        if (core && model.HasAsyncDisposableBase)
+        {
+            return true;
+        }
+
+        foreach (var member in model.Members)
+        {
+            if (Release(member, async: true).Contains("await "))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A member's name as an identifier: '@class' for a field named after a keyword.</summary>
+    private static string Id(OwnedMemberModel member) => RecyclableModelBuilder.Escape(member.Name);
 
     /// <summary>
     /// A [Recyclable] class: the last step of disposal gives the object back to the pool it came from (nothing for an
@@ -303,7 +346,7 @@ internal static class DisposeEmitter
 
     private static string Release(OwnedMemberModel member, bool async, string? value = null)
     {
-        var self = value ?? "this." + member.Name;
+        var self = value ?? "this." + Id(member);
         if (member.Kind == ReleaseKind.Elements)
         {
             var item = async && member.IsAsyncDisposable
@@ -357,7 +400,9 @@ internal static class DisposeEmitter
 
     private static string Signature(string? partialAccessibility, string returnType, string name, bool isAsync = false)
     {
-        var modifiers = (partialAccessibility ?? "public") + (isAsync ? " async" : "") + (partialAccessibility is not null ? " partial" : "");
+        // A partial declaration without an access modifier ("") must be implemented without one too.
+        var modifiers = string.Join(" ", new[] { partialAccessibility ?? "public", isAsync ? "async" : "", partialAccessibility is not null ? "partial" : "" }
+            .Where(m => m.Length > 0));
         return $"{modifiers} {returnType} {name}()";
     }
 
