@@ -741,7 +741,13 @@ internal sealed class OwnershipTransfer
                     MarkOwnedTemporary(consumer, reference, variable);
                 }
 
-                _state[variable] = IsClearingGive(consumer) ? OwnState.Vacated : OwnState.Given;
+                // A variable holding only a borrow (or null) gives nothing away: it stays as it was. On a path where it
+                // may hold either, it is given away when it owned the value and unchanged when it didn't.
+                if ((before & ~OwnState.Unassigned) != 0)
+                {
+                    _state[variable] = (IsClearingGive(consumer) ? OwnState.Vacated : OwnState.Given) | (before & OwnState.Unassigned);
+                }
+
                 break;
 
             case Action.Take:
@@ -1506,8 +1512,12 @@ internal sealed class OwnershipTransfer
                 return DeclaresSymbols(pattern.Pattern) ? Action.Escape : Action.None;
 
             case IFlowCaptureOperation capture:
-                // A capture of exactly this variable is transparent: its uses are judged where it is read.
-                return _context.IsMixedCapture(capture.Id) ? Action.Escape : Action.None;
+                // A capture of exactly this variable is transparent: its uses are judged where it is read. In a mixed
+                // capture that is returned ('return c ? x : y;'), the arm that picks x gives it to the caller: a 'using'
+                // x is then disposed under the caller (PAT009). Any other mixed capture goes where Patina can't follow.
+                return !_context.IsMixedCapture(capture.Id) ? Action.None
+                    : _context.IsReturnedCapture(capture.Id) ? Action.Give
+                    : Action.Escape;
 
             case IReturnOperation:
                 return Action.Give; // yield return
@@ -1719,8 +1729,11 @@ internal sealed class OwnershipTransfer
                     case INegatedPatternOperation { Pattern: IConstantPatternOperation negated } when OperationHelpers.IsNullConstant(negated.Value):
                         nullWhenTrue = false;
                         break;
-                    case IRecursivePatternOperation { DeclaredSymbol: null, DeconstructionSubpatterns.Length: 0, PropertySubpatterns.Length: 0 }:
-                        nullWhenTrue = false; // 'x is {}' / 'x is T'
+                    // 'x is {}', or 'x is T {}' with T x's own type. 'x is FileStream {}' on a Stream is a type test: failing it
+                    // doesn't make x null.
+                    case IRecursivePatternOperation { DeclaredSymbol: null, DeconstructionSubpatterns.Length: 0, PropertySubpatterns.Length: 0 } recursive
+                        when recursive.MatchedType is null || SymbolEqualityComparer.Default.Equals(recursive.MatchedType, recursive.InputType):
+                        nullWhenTrue = false;
                         break;
                     default:
                         variable = -1;

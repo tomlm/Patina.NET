@@ -172,6 +172,7 @@ internal static class OwnershipDataflow
             foreach (var operation in block.Operations)
             {
                 _transfer.Apply(operation, state, events);
+                _context.UpdateFlags(operation, state);
             }
 
             var fallThrough = block.FallThroughSuccessor;
@@ -186,6 +187,7 @@ internal static class OwnershipDataflow
                     }
                     : RootRole.Condition;
                 _transfer.Apply(branchValue, state, events, role);
+                _context.UpdateFlags(branchValue, state);
             }
 
             if (reporting)
@@ -197,8 +199,9 @@ internal static class OwnershipDataflow
             {
                 var takenWhen = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
 
-                // A constant condition ('while (true)', or 'disposing' in Dispose(bool)) has one real successor.
-                if (TryGetConstantCondition(condition, out var constant))
+                // A constant condition ('while (true)', or 'disposing' in Dispose(bool)) has one real successor, and so does
+                // a flag known on this path ('ok = true; return s;' then 'finally { if (!ok) s.Dispose(); }').
+                if (TryGetConstantCondition(condition, out var constant) || _context.TryGetFlagValue(condition, state, out constant))
                 {
                     Follow(block, constant == takenWhen ? conditional : fallThrough, key.Continuation, state);
                     return;
