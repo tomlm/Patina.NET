@@ -473,7 +473,7 @@ internal sealed class FunctionContext
 
     private void Initialize()
     {
-        var assignments = new List<ISimpleAssignmentOperation>();
+        var assignments = new List<(IOperation Target, IOperation Value)>();
         foreach (var block in Graph.Blocks)
         {
             if (block is { ConditionalSuccessor: null, BranchValue: { } value, FallThroughSuccessor.Semantics: ControlFlowBranchSemantics.Return })
@@ -726,7 +726,7 @@ internal sealed class FunctionContext
 
     private readonly HashSet<CaptureId> _viewCapturesInProgress = new();
 
-    private void Collect(IOperation root, List<ISimpleAssignmentOperation> assignments)
+    private void Collect(IOperation root, List<(IOperation Target, IOperation Value)> assignments)
     {
         foreach (var operation in root.DescendantsAndSelf())
         {
@@ -767,7 +767,12 @@ internal sealed class FunctionContext
                     break;
 
                 case ISimpleAssignmentOperation assignment:
-                    assignments.Add(assignment);
+                    assignments.Add((assignment.Target, assignment.Value));
+                    break;
+
+                // var (a, b) = (File.OpenRead(p), File.OpenRead(q)): each target is assigned its element.
+                case IDeconstructionAssignmentOperation deconstruction:
+                    assignments.AddRange(OperationHelpers.DeconstructionPairs(deconstruction));
                     break;
 
                 case IInvocationOperation call when Storage.HasOwnedOut(call, Model, Tracking):

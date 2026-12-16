@@ -396,7 +396,7 @@ internal sealed class RegionRules
 
                 // 'var (a, b) = (n, 1)': each target its own value.
                 case IDeconstructionAssignmentOperation deconstruction:
-                    foreach (var (target, value) in DeconstructionPairs(deconstruction.Target, deconstruction.Value))
+                    foreach (var (target, value) in OperationHelpers.DeconstructionPairs(deconstruction))
                     {
                         if (LocalContainer(target) is { } container)
                         {
@@ -459,38 +459,6 @@ internal sealed class RegionRules
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// Each target of a deconstruction with the value it receives, when the value is a tuple written out
-    /// (<c>(a, b) = (n, 1)</c>, nested ones too). A <c>Deconstruct</c> call's outputs aren't known.
-    /// </summary>
-    private static IEnumerable<(IOperation Target, IOperation Value)> DeconstructionPairs(IOperation target, IOperation value)
-    {
-        if (target is IDeclarationExpressionOperation declaration)
-        {
-            target = declaration.Expression;
-        }
-
-        target = OperationHelpers.Unwrap(target)!;
-        value = OperationHelpers.Unwrap(value)!;
-        if (target is ITupleOperation targets)
-        {
-            if (value is ITupleOperation values && values.Elements.Length == targets.Elements.Length)
-            {
-                for (var i = 0; i < targets.Elements.Length; i++)
-                {
-                    foreach (var pair in DeconstructionPairs(targets.Elements[i], values.Elements[i]))
-                    {
-                        yield return pair;
-                    }
-                }
-            }
-
-            yield break;
-        }
-
-        yield return (target, value);
     }
 
     private static ISymbol? LocalContainer(IOperation target)
@@ -921,7 +889,7 @@ internal sealed class RegionRules
 
             // '(s_node, i) = (n, 1)': each target its own value.
             case IDeconstructionAssignmentOperation deconstruction:
-                foreach (var (target, value) in DeconstructionPairs(deconstruction.Target, deconstruction.Value))
+                foreach (var (target, value) in OperationHelpers.DeconstructionPairs(deconstruction))
                 {
                     CheckStore(target, value);
                 }

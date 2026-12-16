@@ -79,6 +79,54 @@ internal static class OperationHelpers
         return operation is { ConstantValue: { HasValue: true, Value: null } } || operation is IDefaultValueOperation { Type.IsReferenceType: true };
     }
 
+    /// <summary>Whether <paramref name="operation"/> is (inside) the target of a deconstruction: the <c>a</c> in <c>(a, b) = ...</c>.</summary>
+    public static bool IsDeconstructionTarget(IOperation operation)
+    {
+        var current = operation;
+        while (current.Parent is ITupleOperation or IDeclarationExpressionOperation)
+        {
+            current = current.Parent;
+        }
+
+        return current.Parent is IDeconstructionAssignmentOperation deconstruction && deconstruction.Target == current;
+    }
+
+    /// <inheritdoc cref="DeconstructionPairs(IOperation, IOperation)"/>
+    public static IEnumerable<(IOperation Target, IOperation Value)> DeconstructionPairs(IDeconstructionAssignmentOperation deconstruction)
+        => DeconstructionPairs(deconstruction.Target, deconstruction.Value);
+
+    /// <summary>
+    /// Each target of a deconstruction with the value it receives, when the value is a tuple written out
+    /// (<c>(a, b) = (n, 1)</c>, nested ones too). A <c>Deconstruct</c> call's outputs aren't known.
+    /// </summary>
+    public static IEnumerable<(IOperation Target, IOperation Value)> DeconstructionPairs(IOperation target, IOperation value)
+    {
+        if (target is IDeclarationExpressionOperation declaration)
+        {
+            target = declaration.Expression;
+        }
+
+        target = Unwrap(target)!;
+        value = Unwrap(value)!;
+        if (target is ITupleOperation targets)
+        {
+            if (value is ITupleOperation values && values.Elements.Length == targets.Elements.Length)
+            {
+                for (var i = 0; i < targets.Elements.Length; i++)
+                {
+                    foreach (var pair in DeconstructionPairs(targets.Elements[i], values.Elements[i]))
+                    {
+                        yield return pair;
+                    }
+                }
+            }
+
+            yield break;
+        }
+
+        yield return (target, value);
+    }
+
     /// <summary>Source text for a message: on one line, whitespace collapsed, cut to <paramref name="maxLength"/> characters.</summary>
     public static string Abbreviate(string text, int maxLength = 48)
     {
