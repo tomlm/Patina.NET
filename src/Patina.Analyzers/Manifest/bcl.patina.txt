@@ -67,6 +67,11 @@ T:System.Data.Common.DbTransaction tracked=true
 # ---------------------------------------------------------------------------
 T:System.Span`1 nocopy=true
 T:System.ReadOnlySpan`1 nocopy=true
+# Memory<T> lends its elements as a span, as Span<T> does, and never duplicates one: a copy out goes through .Span[i],
+# which is PAT010. ArraySegment<T> isn't listed: its indexer returns an element by value, a copy.
+T:System.Memory`1 nocopy=true
+T:System.ReadOnlyMemory`1 nocopy=true
+T:System.Buffers.IMemoryOwner`1 nocopy=true
 T:System.Threading.Tasks.Task`1 nocopy=true
 T:System.Threading.Tasks.ValueTask`1 nocopy=true
 M:System.Threading.Tasks.Task.FromResult``1 nocopy=true

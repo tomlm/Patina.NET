@@ -145,9 +145,10 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
     /// <summary>The elements, borrowed for as long as the array is held.</summary>
     public readonly Span<T> Span => new(_array, 0, _length);
 
-    // Memory<T> and ArraySegment<T> may copy their T (PAT026). They are only handed out for a T the buffer doesn't
-    // own: for a disposable T both throw (ThrowIfOwnsElements), so an owned element is never lent beyond a Span.
-#pragma warning disable PAT026
+    // Memory and Segment are only handed out for a T the buffer doesn't own: for a disposable T both throw
+    // (ThrowIfOwnsElements, and PAT056 at build time), so an owned element is never lent beyond a Span. Memory<T> never
+    // copies an element (the built-in manifest marks it nocopy); ArraySegment<T>'s indexer returns one by value, a copy,
+    // so Segment needs the PAT026 suppression.
 
     /// <summary>
     /// The elements as <see cref="Memory{T}"/>, for <see cref="Memory{T}"/>-based APIs (<c>Stream.ReadAsync</c>, sockets,
@@ -163,6 +164,7 @@ public struct RentedArray<[NoCopy] T> : IMemoryOwner<T>
         }
     }
 
+#pragma warning disable PAT026
     /// <summary>The elements, for APIs that take an array, offset and count. Valid until <see cref="Dispose"/>.</summary>
     /// <exception cref="NotSupportedException"><typeparamref name="T"/> is disposable, so the array owns its elements: use <see cref="Span"/> (Patina reports it at build time, PAT056).</exception>
     public readonly ArraySegment<T> Segment

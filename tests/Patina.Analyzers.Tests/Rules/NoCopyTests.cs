@@ -65,6 +65,40 @@ public class PAT026_OwnedTypeInCopyingGenericTests
         """));
 
     [Fact]
+    public Task A_Container_That_Lends_Memory_Holds_T_Without_Copying_It() => VerifyAnalyzerAsync("""
+        using System;
+        using System.Buffers;
+        using Patina;
+
+        // Memory<T>, ReadOnlyMemory<T> and IMemoryOwner<T> are borrows, like Span<T>: they never duplicate an element. A
+        // copy out of one goes through .Span[i], which is PAT010. So a [NoCopy] container may lend them (#6).
+        [Owned]
+        public struct Inner<[NoCopy] T> : IDisposable
+        {
+            private T[] _items;
+
+            public Inner(int n) => _items = new T[n];
+
+            public Memory<T> Memory => _items;
+
+            public ReadOnlyMemory<T> ReadOnly => _items;
+
+            public void Dispose() { }
+        }
+
+        [Owned]
+        public struct Outer<[NoCopy] T> : IDisposable
+            where T : IDisposable?
+        {
+            [Owns] private Inner<T> _items;
+
+            public Outer(int n) { _items = new Inner<T>(n); }
+
+            public void Dispose() { _items.Dispose(); }
+        }
+        """);
+
+    [Fact]
     public Task Declarations_Of_A_Copying_Generic() => VerifyAnalyzerAsync(Types("""
         private readonly {|PAT026:List<Handle<int>>|} _leases = new();
 
