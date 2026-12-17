@@ -31,6 +31,12 @@ internal static class Producers
                     return ReturnOwnership.Borrowed;
                 }
 
+                // new SafeFileHandle(raw, ownsHandle: false): a handle wrapper that doesn't own its handle releases nothing.
+                if (OwnsNoHandle(creation))
+                {
+                    return ReturnOwnership.Borrowed;
+                }
+
                 // new StreamReader(borrowed): a wrapper over something it does not get to own owns nothing.
                 return model.IsWrapper(creation.Type) && !WrapsOwned(model, tracking, creation, captures)
                     ? ReturnOwnership.Borrowed
@@ -105,6 +111,24 @@ internal static class Producers
     /// which has no <c>ICollectionExpressionOperation</c>; the type comes from the expression or the conversion to
     /// its target.
     /// </summary>
+    /// <summary>
+    /// A handle object constructed not to own its handle: an <c>ownsHandle</c> argument that is the constant
+    /// <see langword="false"/>, the parameter every <c>SafeHandle</c> constructor that takes a handle uses.
+    /// </summary>
+    private static bool OwnsNoHandle(IObjectCreationOperation creation)
+    {
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.Parameter is { Name: "ownsHandle", Type.SpecialType: SpecialType.System_Boolean }
+                && argument.Value.ConstantValue is { HasValue: true, Value: false })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool IsTrackedCollectionExpression(OwnershipModel model, DisposableTracking tracking, IOperation? operation)
     {
         while (operation is IParenthesizedOperation or IConversionOperation { Conversion.IsUserDefined: false })

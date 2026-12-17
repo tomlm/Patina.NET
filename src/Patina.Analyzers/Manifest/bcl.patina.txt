@@ -163,6 +163,10 @@ M:System.Net.Sockets.TcpClient.GetStream returns=borrowed
 M:System.Console.OpenStandardInput returns=borrowed
 M:System.Console.OpenStandardOutput returns=borrowed
 M:System.Console.OpenStandardError returns=borrowed
+# Console keeps the writer or reader it is given, for the life of the process.
+M:System.Console.SetOut arg0=owns
+M:System.Console.SetError arg0=owns
+M:System.Console.SetIn arg0=owns
 M:System.IO.Stream.Synchronized(System.IO.Stream) returns=borrowed
 M:System.IO.TextReader.Synchronized(System.IO.TextReader) returns=borrowed
 M:System.IO.TextWriter.Synchronized(System.IO.TextWriter) returns=borrowed

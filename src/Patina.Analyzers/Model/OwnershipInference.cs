@@ -895,6 +895,12 @@ internal sealed class OwnershipInference
                     return null;
                 }
 
+                // _cache[name] = typeface; return typeface;: the cache keeps it, so the caller only borrows it.
+                if (IsStoredInMemberOrElement(body, local))
+                {
+                    return ReturnOwnership.Borrowed;
+                }
+
                 ReturnOwnership? result = null;
                 var any = false;
                 foreach (var assigned in Assignments(body, local))
@@ -976,6 +982,25 @@ internal sealed class OwnershipInference
         static bool IsParameter(IOperation operation, IParameterSymbol parameter)
             => OperationHelpers.Unwrap(operation) is IParameterReferenceOperation reference
                && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter);
+    }
+
+    /// <summary>Whether the body assigns <paramref name="local"/> to a field, a property, an indexer or an array element.</summary>
+    private static bool IsStoredInMemberOrElement(IOperation body, ILocalSymbol local)
+    {
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            if (operation is ISimpleAssignmentOperation
+                {
+                    Target: IFieldReferenceOperation or IPropertyReferenceOperation or IArrayElementReferenceOperation,
+                } assignment
+                && OperationHelpers.Unwrap(assignment.Value) is ILocalReferenceOperation stored
+                && SymbolEqualityComparer.Default.Equals(stored.Local, local))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static ReturnOwnership? Join(ReturnOwnership? a, ReturnOwnership? b)
