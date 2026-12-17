@@ -36,7 +36,7 @@ src/
   Patina.Generators/      incremental generators: Dispose/DisposeAsync, recycled-object factories, [NativeObject] handles
   Patina.CodeFixes/       IDE code fixes (separate: they need Roslyn Workspaces)
   Patina.Package/         packs analyzers, generator, and code fixes into Patina.NET.nupkg
-  Patina.Runtime/         net8.0: buffers, pools, arenas and owned arrays (the Patina.Runtime package)
+  Patina.Runtime/         net8.0: ArrayPool<T> extensions and RentedArray<T>, ObjectPool<T>, Arena (the Patina.Runtime package)
   Patina.Runtime.Native/  net8.0: NativeArrayPool<T>, NativeArena, NativeHeap, INativeAllocator (the Patina.Runtime.Native package)
   Patina.Testing/         net8.0: AllocationAssert, the run-time check behind [NoGC] (the Patina.Testing package)
   Patina.Cli/             the 'patina' command line (patina manifest), not packaged yet
@@ -57,7 +57,8 @@ samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/
   history/original-design.md  the original implementation plan, kept for history
-  Analysis.md, Annotations.md, GeneratedDispose.md, Manifest.md, NoGC.md, Recyclable.md, NativeObjects.md
+  Analysis.md, Annotations.md, GeneratedDispose.md, Manifest.md, NoGC.md, Recyclable.md, NativeObjects.md,
+  Runtime.md, PooledMemory.md, NativeMemory.md
   coverage.md                 which of the mistakes Rust's compiler prevents Patina catches
   rules/                      one page per diagnostic
 ```
