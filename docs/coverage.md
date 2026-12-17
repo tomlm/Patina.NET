@@ -6,11 +6,11 @@ The Patina column assumes [strict mode](../README.md#strict-mode) (`<PatinaStric
 Warning rule is an Error. A ✅ means the error stops the build until the code is correct, even when you write the fix
 yourself.
 
-✅ the build forces the fix · ⚠️ partly · ⏳ designed, not built · ❌ not caught
+✅ the build forces the fix · ⚠️ partly · ❌ not caught
 
 | # | Rust footgun | Patina (strict) |
 | --- | --- | --- |
-| 1 | Use after free (released lease or pooled object) | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
+| 1 | Use after free (released rented array or pooled object) | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
 | 2 | Use after move | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
 | 3 | Double free | ✅ [PAT004](rules/PAT004.md), [PAT011](rules/PAT011.md) |
 | 4 | Leak (forgot to free) | ✅ [PAT001](rules/PAT001.md) / [PAT006](rules/PAT006.md) / [PAT008](rules/PAT008.md); strict also tracks every `IDisposable` |

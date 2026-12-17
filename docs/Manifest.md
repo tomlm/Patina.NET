@@ -108,5 +108,20 @@ T:System.IO.MemoryStream tracked=false    # Dispose releases nothing
 Run over the .NET runtime's own assemblies and compared with the hand-written built-in manifest
 (`-compare:bcl.patina.txt`), it reproduces 61% of its facts and contradicts 5 (3 of them deliberate policy, such as
 `HttpClient` being untracked). Most of the rest cannot be seen in IL: async methods (compiled into state machines),
-runtime intrinsics such as `NativeMemory`, and pool contracts. The tool lives in [`src/Patina.Cli`](../src/Patina.Cli) (its command line is
+runtime intrinsics such as `NativeMemory`, and pool contracts.
+
+```shell
+patina manifest -o:MyLib.patina.txt bin/Release/net8.0/MyLib.dll
+patina manifest -r:path/to/deps -compare:MyLib.patina.txt MyLib.dll    # check a draft against a reference
+```
+
+Options come before the assemblies: `-o` for the output file, `-r` for more reference folders (separated by `;`), and
+`-compare` to check the draft against an existing manifest. Ship the reviewed file as described in
+[Manifests that ship with libraries](#manifests-that-ship-with-libraries).
+
+Limits: besides what IL can't show (above), abstract and interface members have no IL and are skipped, and a virtual
+member's line describes its own implementation, which an override may not share. Releases in a `catch` block are
+cleanup after a failure and don't count. Reference assemblies have no IL, so point it at implementation assemblies.
+
+The tool lives in [`src/Patina.Cli`](../src/Patina.Cli) (its command line is
 [CShell](https://github.com/tomlm/CShell)'s `Cli`; options come before the assemblies) and is not packaged yet.
