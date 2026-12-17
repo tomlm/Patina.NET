@@ -73,10 +73,18 @@ internal static class OperationHelpers
                || (operation is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } });
     }
 
+    /// <summary>
+    /// A value that holds nothing: <c>null</c>, <c>default</c> of a reference type, or an empty native handle
+    /// (<c>IntPtr.Zero</c>, <c>default(nint)</c>), which is what <c>Marshal.AllocHGlobal</c> and P/Invoke handles are
+    /// compared with.
+    /// </summary>
     public static bool IsNullConstant(IOperation? operation)
     {
         operation = Unwrap(operation);
-        return operation is { ConstantValue: { HasValue: true, Value: null } } || operation is IDefaultValueOperation { Type.IsReferenceType: true };
+        return operation is { ConstantValue: { HasValue: true, Value: null } }
+               || operation is IDefaultValueOperation { Type.IsReferenceType: true }
+               || operation is IDefaultValueOperation { Type.SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr }
+               || operation is IFieldReferenceOperation { Field: { Name: "Zero", IsStatic: true, ContainingType.SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } };
     }
 
     /// <summary>Whether <paramref name="operation"/> is (inside) the target of a deconstruction: the <c>a</c> in <c>(a, b) = ...</c>.</summary>
