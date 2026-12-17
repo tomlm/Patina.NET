@@ -56,7 +56,7 @@ Patina comes in five packages. The first works on code as it is; the others are 
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), and code fixes. Checks your code with no annotations. |
 | **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0) it lets a library declare its contract for consumers. |
-| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: arrays (`RentedArray<T>` from `ArrayPool<T>.New`), a pool of recycled objects (`ObjectPool<T>`) and arenas (`Arena`). |
+| **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: array pools (`ArrayPool<T>.New`, which returns an owned `RentedArray<T>`), object pools (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocator interfaces over native memory: `NativeArrayPool<T>`, `NativeArena`, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 | **[Patina.Testing](src/Patina.Testing)** | For test projects: `AllocationAssert.None(warmUp, measured)`, the run-time check behind `[NoGC]`. |
 
@@ -185,7 +185,7 @@ Span<int> scratch = arena.NewArray<int>(256);
 
 Exact lengths, no manual returns, zero allocations on the fast path, NativeAOT and trim safe, and debug guards that
 catch double returns at run time. Patina.Runtime.Native puts the same pools and arenas over native memory.
-**[Patina.Runtime →](src/Patina.Runtime)** · **[Patina.Runtime.Native →](src/Patina.Runtime.Native)**
+**[Patina.Runtime →](docs/Runtime.md)** · **[Patina.Runtime.Native →](src/Patina.Runtime.Native)**
 
 ## 4. [NoGC] - Zero-GC islands
 
@@ -248,16 +248,16 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
   slot isn't reported)
 - [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
-- [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
-  constructors
-- [Native objects](docs/NativeObjects.md): `[NativeObject]` structs in native memory, behind generated handles, from arenas and pools
 - [NoGC](docs/NoGC.md): compile-time allocation checking for hot paths, and `AllocationAssert` to confirm it at run time
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`
 - [Rules](docs/rules/README.md): every diagnostic, with examples and code fixes
 - [Coverage](docs/coverage.md): the ownership bugs Rust prevents, and which ones Patina catches
-- [Patina.Runtime](src/Patina.Runtime): buffers, pools, arenas and owned arrays
+- [Patina.Runtime](docs/Runtime.md): array pools, object pools and arenas, and debug guards
+- [Pooled memory](docs/PooledMemory.md): lifetimes, the pitfalls of pooled arrays, and what Patina checks in Patina.Runtime's types
+- [Recycled objects](docs/Recyclable.md): `[ArenaObject]` and `[Recyclable]` classes whose arena and pool objects are built by their real
+  constructors
+- [Native objects](docs/NativeObjects.md): `[NativeObject]` structs in native memory, behind generated handles, from arenas and pools
 - [Patina.Runtime.Native](src/Patina.Runtime.Native): pools, arenas and a heap over native memory
-- [Original design](docs/history/original-design.md): the original implementation plan, kept for history
 - [Building from source](docs/Building.md)
 
 ## Roadmap
