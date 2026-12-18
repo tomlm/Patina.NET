@@ -168,7 +168,7 @@ the value out and leaves the variable empty and usable, and `Own.Replace(ref _fi
 For libraries you don't control, a one-line-per-API **[ownership manifest](docs/Manifest.md)** says the same
 things, and a library can ship its manifest in its package.
 
-## 3. Patina.Runtime - Classes for high performance allocations
+## 3. Patina.Runtime - (OPTIONAL) Classes for high performance allocations
 
 Fast code avoids the GC by renting buffers, pooling objects and allocating from arenas, and every one of those is a
 lifetime you manage by hand. Patina.Runtime replaces the rent/try/finally/return idiom, and the
