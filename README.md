@@ -4,7 +4,8 @@
 
 <img width="962" height="546" alt="image" src="https://github.com/user-attachments/assets/ab566398-b077-49b5-8fe3-02975f981e54" />
 
-# [Overview](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
+# Overview
+[Presentation](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
 
 **Compile-time ownership checking for .NET.** 
 
