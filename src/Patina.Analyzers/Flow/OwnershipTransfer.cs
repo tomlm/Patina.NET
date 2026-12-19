@@ -422,11 +422,18 @@ internal sealed class OwnershipTransfer
     /// <summary>Where a delegate value goes: escaping marks the owners it borrows; a local is followed.</summary>
     private void OnDelegate(IOperation value, IEnumerable<int> owners, RootRole role)
     {
-        switch (DelegateDestination(value, role, out var local))
+        switch (DelegateDestination(value, role, out var local, out var storedBy))
         {
             case DelegateFate.Escapes:
                 foreach (var owner in owners)
                 {
+                    // w.Hook = _ => w.Poke(): the delegate is reachable only through the value it captured, so it can't
+                    // outlive it. Not for any other value the lambda captures, which w may outlive.
+                    if (storedBy is ISimpleAssignmentOperation selfStore && IsHeldBy(selfStore.Target, owner))
+                    {
+                        continue;
+                    }
+
                     if ((_state[owner] & OwnState.Released) != 0 && _events is not null)
                     {
                         // Already released (on some path) when the lambda leaves: it carries a dead value out.
@@ -467,13 +474,73 @@ internal sealed class OwnershipTransfer
     }
 
     /// <summary>
+    /// Whether a store target (<c>w.Hook</c>, <c>w.Waits.AfterCollect</c>) is a member of the owner itself, or of an
+    /// object only the owner holds: an <c>[Owns]</c> member, or a readonly field or get-only property the owner creates
+    /// in its declaration (<c>Waits { get; } = new()</c>). A delegate kept there lives and dies with the owner. A member
+    /// in between that may hold a shared object (passed in, or set from outside) doesn't count: the delegate could
+    /// outlive the owner there.
+    /// </summary>
+    private bool IsHeldBy(IOperation target, int owner)
+    {
+        var current = OperationHelpers.Unwrap(target);
+        var slot = true;
+        while (current is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false })
+        {
+            var (member, instance) = current is IFieldReferenceOperation field
+                ? ((ISymbol)field.Field, field.Instance)
+                : (((IPropertyReferenceOperation)current).Property, ((IPropertyReferenceOperation)current).Instance);
+            if (member.IsStatic || (!slot && !IsOwnPart(member)))
+            {
+                return false;
+            }
+
+            slot = false;
+            current = OperationHelpers.Unwrap(instance);
+        }
+
+        return !slot && current is not null && _context.Resolve(current) == owner;
+    }
+
+    /// <summary>A member whose object belongs to its containing object: <c>[Owns]</c>, or created in its own readonly declaration.</summary>
+    private static bool IsOwnPart(ISymbol member)
+    {
+        if (OwnershipModel.IsOwnsMember(member))
+        {
+            return true;
+        }
+
+        if (member is not (IFieldSymbol { IsReadOnly: true } or IPropertySymbol { SetMethod: null }))
+        {
+            return false;
+        }
+
+        foreach (var reference in member.DeclaringSyntaxReferences)
+        {
+            var initializer = reference.GetSyntax() switch
+            {
+                VariableDeclaratorSyntax declarator => declarator.Initializer,
+                PropertyDeclarationSyntax property => property.Initializer,
+                _ => null,
+            };
+
+            if (initializer?.Value is BaseObjectCreationExpressionSyntax)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// A delegate escapes when it is returned, stored outside a local, subscribed to an event, added to a collection,
     /// or handed to something that runs it later (<c>Task.Run</c>, <c>StartNew</c>, <c>ContinueWith</c>, the thread
     /// pool) without waiting for it. Synchronous callbacks (LINQ, <c>List.ForEach</c>) and awaited work stay.
     /// </summary>
-    private DelegateFate DelegateDestination(IOperation value, RootRole role, out ISymbol? local)
+    private DelegateFate DelegateDestination(IOperation value, RootRole role, out ISymbol? local, out IOperation? storedBy)
     {
         local = null;
+        storedBy = null;
         var consumer = OperationHelpers.GetConsumer(value, out var child);
         switch (consumer)
         {
@@ -492,6 +559,7 @@ internal sealed class OwnershipTransfer
                     case IDiscardOperation:
                         return DelegateFate.Stays;
                     default:
+                        storedBy = assignment;
                         return DelegateFate.Escapes; // a field, property, static, or element
                 }
 
