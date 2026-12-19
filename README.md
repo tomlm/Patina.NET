@@ -56,8 +56,8 @@ Patina comes in five packages. The first works on code as it is; the others are 
 
 | Package | What it adds |
 | --- | --- |
-| **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), and code fixes. Checks your code with no annotations. |
-| **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0) it lets a library declare its contract for consumers. |
+| **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), code fixes, and the attributes and `Own` helper (generated into your project, no dependency). Checks your code with no annotations. |
+| **[Patina.Annotations](src/Patina.Annotations)** | Optional: the attributes and the `Own` helper as public types, for a library that declares its contract without running the analyzer itself. Patina.NET doesn't need it. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: array pools (`ArrayPool<T>.New`, which returns an owned `RentedArray<T>`), object pools (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocators over native memory: `NativeArrayPool<T>`, `NativeObjectPool<T>` and `NativeArena`, `[NativeObject]` structs, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 | **[Patina.Testing](src/Patina.Testing)** | For test projects: `AllocationAssert.None(warmUp, measured)`, the run-time check behind `[NoGC]`. |
@@ -101,9 +101,10 @@ Also: double release of native memory, rentals returned to the wrong pool, owned
 release them, aliasing without `Own.Give`, giving away inside loops, discarded results, and more.
 **[What Patina checks without annotations →](docs/Analysis.md)**
 
-## 2. Patina.Annotations - Ownership Annotations 
+## 2. Ownership Annotations 
 
-When ownership crosses a boundary the defaults can't see, one attribute states it, and Patina checks both sides:
+When ownership crosses a boundary the defaults can't see, one attribute states it, and Patina checks both sides.
+The attributes come with Patina.NET (`using Patina;`), with nothing extra to reference:
 
 ```csharp
 [Owned]

@@ -1,5 +1,8 @@
 <Project>
 
+  <!-- PATINA_* symbols for the generated attributes and Own: see that file. -->
+  <Import Project="$(MSBuildThisFileDirectory)Patina.NET.Annotations.targets" />
+
   <!--
     Strict mode: set PatinaStrict=true to turn every Patina warning into an error (see Patina.Strict.globalconfig).
     The project's own .editorconfig still overrides individual rules.

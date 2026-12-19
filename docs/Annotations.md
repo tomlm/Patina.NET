@@ -3,14 +3,11 @@
 Patina's defaults (see [What Patina checks without annotations](Analysis.md)) cover code that creates, uses, and
 releases values in one place. Ownership that crosses a boundary (a constructor that keeps a stream, a factory that
 hands one out, a collection that owns its elements, a try-method that keeps its argument only on success) needs one
-attribute to say so. The attributes live in the `Patina.Annotations` package, which `Patina.NET` includes.
+attribute to say so. The attributes come with `Patina.NET`: `using Patina;` and write them (see
+[Where the attributes come from](#where-the-attributes-come-from)).
 
 This page covers the attributes and how to use them. Hand-offs written in code rather than in a signature
 (`Own.Give`, `Own.Take` and the rest) are in [The `Own` helper](OwnHelper.md).
-
-Library authors can annotate a public API with just `Patina.Annotations` (no analyzer; no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0). Consumers
-who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
-referenced assemblies.
 
 ## Attributes
 
@@ -311,3 +308,35 @@ Generic methods and delegate types that take the type parameter only by referenc
 
 `[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
 [Generated Dispose](GeneratedDispose.md).
+
+## Where the attributes come from
+
+`Patina.NET` writes the attributes and the [`Own` helper](OwnHelper.md) into your project, so there is no package to
+add and nothing ships with your assembly. They are `internal` types in the `Patina` namespace, marked
+`[Microsoft.CodeAnalysis.Embedded]` so that another project's copies never clash with yours, not even through
+`InternalsVisibleTo`.
+
+A library's contract still reaches its consumers. `[Owns]` and `[return: Owned]` on a public method are in the
+library's metadata whether the attribute types are public or internal, and Patina reads them by name, so a consumer
+that uses `Patina.NET` gets the library's contract checked.
+
+The generated code is written in C# 7.3 with no nullable annotations, so it compiles in any project, from .NET Framework
+and netstandard2.0 up.
+
+**The `Patina.Annotations` package** is optional: the same attributes and `Own` as public types, for a library that
+wants to declare its contract without running the analyzer in its own build. When a project references it, directly
+or through another package, Patina.NET generates nothing and the package's types are used. Keep it up to date: an
+older version lacks the newer attributes.
+
+**A project with its own copies** of the attributes in source sets `PatinaGenerateAnnotations` to `false`, or the two
+definitions clash:
+
+```xml
+<PropertyGroup>
+  <PatinaGenerateAnnotations>false</PatinaGenerateAnnotations>
+</PropertyGroup>
+```
+
+What depends on the project (whether Patina.Annotations is referenced, whether `Own.Give` can be written for the
+target) is decided at build time by `Patina.NET.targets`, which defines `PATINA_*` preprocessor symbols that the
+generated code tests.

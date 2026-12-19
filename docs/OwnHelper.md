@@ -3,7 +3,8 @@
 Rust moves a value when you hand it on: the old variable is dead, and nothing runs on it again. C# has no move. After
 `new Pair(first, second)`, `first` still points at the object, and any cleanup you set up for it (a `using`, a
 `Dispose` in a `finally`) still runs, now on an object someone else owns. The `Own` helper fills that gap, plus a few
-cases where ownership crosses code Patina can't see. It is in `Patina.Annotations`, which `Patina.NET` includes.
+cases where ownership crosses code Patina can't see. It comes with `Patina.NET` (see
+[Where the attributes come from](Annotations.md#where-the-attributes-come-from)), or from the `Patina.Annotations` package.
 
 | Helper | Use it when | Afterwards |
 | --- | --- | --- |
@@ -59,6 +60,18 @@ It works the same for structs and classes, `using` variables and ordinary locals
   handed on.
 - **The type's `Dispose`** must do nothing on an empty value: a `default` struct. Patina.Runtime's owned structs do, and
   so does every `Dispose` Patina generates.
+
+`Give` clears the caller's variable through `System.Runtime.CompilerServices.Unsafe`. Two targets can't do that, and
+there calling `Own.Give` is a compile error (CS0619) that says what to change, rather than a `Give` that leaves the
+variable in place for a `using` to dispose. Code that doesn't call it is unaffected, and `Own.Take` works everywhere.
+
+| Target | Fix |
+| --- | --- |
+| netstandard2.0, netstandard2.1, .NET Framework without the `System.Runtime.CompilerServices.Unsafe` package | Add the package (`System.Memory` brings it too) |
+| .NET 8+ with `LangVersion` 11 or earlier (`Unsafe.AsRef` takes `ref readonly`, which needs C# 12) | Raise `LangVersion` |
+
+The `Patina.Annotations` package doesn't have these limits: it is compiled once, with the package as a dependency on
+netstandard2.0.
 
 ## `Own.Take`: take it out and keep the variable
 

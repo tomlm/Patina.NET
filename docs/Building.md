@@ -30,7 +30,8 @@ dotnet run -c Release --project benchmarks/Patina.AnalyzerPerf -- --runs 5
 
 ```text
 src/
-  Patina.Annotations/     netstandard2.0 and net8.0: attributes and the Own helper (the Patina.Annotations package)
+  Patina.Annotations/     netstandard2.0 and net8.0: attributes and the Own helper (the optional Patina.Annotations
+                          package; Patina.Generators embeds these sources and generates internal copies)
   Patina.Analyzers/       ownership model, manifest, dataflow, rules
     Manifest/bcl.patina.txt
   Patina.Generators/      incremental generators: Dispose/DisposeAsync, recycled-object factories, [NativeObject] handles

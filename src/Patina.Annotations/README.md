@@ -8,16 +8,19 @@
 [Patina](https://github.com/tomlm/Patina.NET), a Roslyn analyzer that checks Rust-style ownership of disposables,
 pooled buffers, and native memory at compile time.
 
-This package has no analyzer, and no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0. Reference it from a library to state its ownership contract; any
-consumer that uses [Patina.NET](https://www.nuget.org/packages/Patina.NET) gets that contract checked, because the
-analyzer reads the attributes from referenced assemblies. Consumers that don't use Patina pay nothing: the
-attributes are inert metadata and the `Own` methods are identities.
+**Optional.** [Patina.NET](https://www.nuget.org/packages/Patina.NET) generates these attributes into your project as
+internal types, so you don't need this package to use Patina. Reference it from a library that declares its ownership
+contract without running the analyzer in its own build. Any consumer that uses Patina.NET gets that contract checked,
+because the analyzer reads the attributes from referenced assemblies. When a project references this package,
+Patina.NET uses its types and generates nothing.
+
+This package has no analyzer, and no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0.
 
 ```shell
 dotnet add package Patina.Annotations
 ```
 
-To check your own code as well, add `Patina.NET` instead; it depends on this package.
+To check your own code as well, add `Patina.NET`, which includes the attributes.
 
 ```csharp
 using Patina;

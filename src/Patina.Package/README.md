@@ -41,14 +41,14 @@ return () => log.WriteByte(1);          // PAT021: the lambda outlives the strea
 | Generators | `Dispose`/`DisposeAsync` from `[Owns]` fields (reverse order, idempotent, AOT safe); factories that run real constructors on recycled `[Recyclable]`/`[ArenaObject]` objects; handles for `[NativeObject]` structs |
 | Code fixes | Add `using`, release in `finally`, mark `[Owns]`, insert `Own.Give`, generate `Dispose`, and more; all with Fix All |
 | Manifest | Ownership facts for BCL APIs; add a `*.patina.txt` to describe any other library, or ship one inside it |
-| [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations) | The attributes and `Own` helper, included as a dependency |
+| Attributes | `[Owns]`, `[Owned]`, `[OwnsWhen]`, ... and the `Own` helper, generated into your project as internal types: no dependency |
 
 Requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
 
 ## Related packages
 
-- [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): the attributes alone, for libraries that
-  declare their ownership contract without making consumers run the analyzer.
+- [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): optional; the attributes as public types, for
+  a library that declares its ownership contract without running the analyzer itself.
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): array pools (`ArrayPool<T>.New`), object pools
   (`ObjectPool<T>`) and arenas (`Arena`) whose allocations these rules check.
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native

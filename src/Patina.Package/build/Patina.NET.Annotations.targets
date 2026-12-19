@@ -1,0 +1,44 @@
+<Project>
+
+  <!--
+    The generated annotations. Patina.NET's generator writes the attributes and Own into every C# project as internal
+    types (post-initialization output, so Patina's other generators see them). That runs before there is a compilation
+    to look at, so what depends on the project is decided here, after references are resolved, as preprocessor symbols
+    the generated code tests:
+
+      PATINA_NO_GENERATED_ANNOTATIONS  Nothing is generated: the project references Patina.Annotations (directly or
+                                       through another package), so its public types are used; or the project sets
+                                       PatinaGenerateAnnotations=false (for one that keeps its own copies in source).
+      PATINA_NO_UNSAFE                 No System.Runtime.CompilerServices.Unsafe (netstandard, .NET Framework without the
+                                       package): Own.Give can't clear the caller's variable, so calling it is an error.
+      PATINA_GIVE_NEEDS_CSHARP12       .NET 8+ with LangVersion 11 or earlier: Unsafe.AsRef takes ref readonly, which only
+                                       C# 12 can call, so calling Own.Give is an error.
+
+    Imported by Patina.NET.targets; the repository's own projects import it from Directory.Build.targets.
+  -->
+  <Target Name="PatinaAnnotationSymbols"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveAssemblyReferences"
+          Condition="'$(Language)' == 'C#'">
+    <ItemGroup>
+      <_PatinaAnnotationsReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'Patina.Annotations'" />
+      <_PatinaUnsafeReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime.CompilerServices.Unsafe'" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <_PatinaNoAnnotations Condition="'$(PatinaGenerateAnnotations)' == 'false' or '@(_PatinaAnnotationsReference)' != ''">true</_PatinaNoAnnotations>
+      <_PatinaNoUnsafe Condition="'$(TargetFrameworkIdentifier)' != '.NETCoreApp' and '@(_PatinaUnsafeReference)' == ''">true</_PatinaNoUnsafe>
+      <!-- Only a number can be compared; latest, preview and default are 12 or later on .NET 8+. -->
+      <_PatinaLangVersion>99</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(LangVersion)', '^\d+(\.\d+)?$'))">$(LangVersion)</_PatinaLangVersion>
+      <_PatinaNetVersion>0.0</_PatinaNetVersion>
+      <_PatinaNetVersion Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFrameworkVersion)', '^v\d+(\.\d+)*$'))">$(TargetFrameworkVersion.TrimStart('v'))</_PatinaNetVersion>
+      <_PatinaGiveNeedsCSharp12 Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaNetVersion)', '8.0')) and $([MSBuild]::VersionLessThan('$(_PatinaLangVersion)', '12.0'))">true</_PatinaGiveNeedsCSharp12>
+
+      <DefineConstants Condition="'$(_PatinaNoAnnotations)' == 'true'">$(DefineConstants);PATINA_NO_GENERATED_ANNOTATIONS</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaNoUnsafe)' == 'true'">$(DefineConstants);PATINA_NO_UNSAFE</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaGiveNeedsCSharp12)' == 'true'">$(DefineConstants);PATINA_GIVE_NEEDS_CSHARP12</DefineConstants>
+    </PropertyGroup>
+  </Target>
+
+</Project>

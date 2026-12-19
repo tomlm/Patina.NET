@@ -3,8 +3,8 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="IncludeSymbols">
 
   <!--
-    Packs the analyzers, generator, and code fixes into analyzers/dotnet/cs/. The attributes come from a
-    package dependency on Patina.Annotations, so referencing Patina.NET gives users both.
+    Packs the analyzers, generator, and code fixes into analyzers/dotnet/cs/. No package dependencies: the generator
+    writes the attributes and Own into each project as internal types, unless it already sees Patina.Annotations.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
@@ -16,13 +16,11 @@
     <PackageTags>analyzer;roslyn;ownership;idisposable;dispose;arraypool;borrow-checker</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeSymbols>false</IncludeSymbols>
-    <!-- Also covers NU5128: no lib/ folder by design, the only dependency is Patina.Annotations. -->
+    <!-- Also covers NU5128: no lib/ folder by design. -->
     <NoPackageAnalysis>true</NoPackageAnalysis>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PatinaPackageFiles</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Becomes the package dependency on Patina.Annotations. -->
-    <ProjectReference Include="..\Patina.Annotations\Patina.Annotations.csproj" />
     <ProjectReference Include="..\Patina.Analyzers\Patina.Analyzers.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.Generators\Patina.Generators.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.CodeFixes\Patina.CodeFixes.csproj" PrivateAssets="all" />
@@ -32,6 +30,9 @@
     <!-- Picks up Foo.patina.txt shipped next to a referenced Foo.dll; buildTransitive covers indirect references. -->
     <None Include="build\Patina.NET.targets" Pack="true" PackagePath="build" />
     <None Include="build\Patina.NET.targets" Pack="true" PackagePath="buildTransitive" />
+    <!-- Imported by Patina.NET.targets: the PATINA_* symbols for the generated attributes. -->
+    <None Include="build\Patina.NET.Annotations.targets" Pack="true" PackagePath="build" />
+    <None Include="build\Patina.NET.Annotations.targets" Pack="true" PackagePath="buildTransitive" />
     <!-- PatinaStrict=true adds this through the targets above. -->
     <None Include="build\Patina.Strict.globalconfig" Pack="true" PackagePath="build" />
     <None Include="build\Patina.Strict.globalconfig" Pack="true" PackagePath="buildTransitive" />

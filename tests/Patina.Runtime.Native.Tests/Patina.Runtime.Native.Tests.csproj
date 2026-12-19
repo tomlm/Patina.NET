@@ -23,6 +23,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Patina.Runtime.Native\Patina.Runtime.Native.csproj" />
     <ProjectReference Include="..\..\src\Patina.Analyzers\Patina.Analyzers.csproj" />
+    <!-- Own and the attributes, also as a metadata reference for the compilations under test: Patina.Runtime's are internal. -->
+    <ProjectReference Include="..\..\src\Patina.Annotations\Patina.Annotations.csproj" />
   </ItemGroup>
 
   <ItemGroup>

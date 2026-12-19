@@ -17,4 +17,9 @@
     <InternalsVisibleTo Include="Patina.Generators.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- AnnotationsGenerator emits internal copies of these, so the package and the generated types share one source. -->
+    <EmbeddedResource Include="..\Patina.Annotations\*.cs" Exclude="..\Patina.Annotations\NullableAttributes.cs" LogicalName="Patina.Annotations.%(Filename).cs" />
+  </ItemGroup>
+
 </Project>
