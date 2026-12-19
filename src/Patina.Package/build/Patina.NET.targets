@@ -1,5 +1,21 @@
 <Project>
 
+  <!-- PATINA_* symbols for the generated attributes and Own: see that file. -->
+  <Import Project="$(MSBuildThisFileDirectory)Patina.NET.Annotations.targets" />
+
+  <!--
+    Annotate without analyzing: PatinaAnalyze=false takes the analyzer and its code fixes out of the build and keeps the
+    generators, so the attributes, Own and generated Dispose are still there. For a library that declares its ownership
+    contract for its consumers without Patina checking its own code. Removed in a target, before the compiler (and a
+    design-time build, where the IDE reads its analyzers) sees the list.
+  -->
+  <Target Name="PatinaRemoveAnalyzer" BeforeTargets="CoreCompile" Condition="'$(PatinaAnalyze)' == 'false'">
+    <ItemGroup>
+      <_PatinaAnalyzerToRemove Include="@(Analyzer)" Condition="'%(Filename)' == 'Patina.Analyzers' or '%(Filename)' == 'Patina.CodeFixes'" />
+      <Analyzer Remove="@(_PatinaAnalyzerToRemove)" />
+    </ItemGroup>
+  </Target>
+
   <!--
     Strict mode: set PatinaStrict=true to turn every Patina warning into an error (see Patina.Strict.globalconfig).
     The project's own .editorconfig still overrides individual rules.

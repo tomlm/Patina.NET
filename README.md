@@ -52,12 +52,11 @@ dotnet add package Patina.NET
 
 Build your project. It requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
 
-Patina comes in five packages. The first works on code as it is; the others are there when you want more.
+Patina comes in four packages. The first works on code as it is; the others are there when you want more.
 
 | Package | What it adds |
 | --- | --- |
-| **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), and code fixes. Checks your code with no annotations. |
-| **[Patina.Annotations](src/Patina.Annotations)** | Attributes and the `Own` helper to state ownership where the defaults can't infer it. Included in Patina.NET; on its own (no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0) it lets a library declare its contract for consumers. |
+| **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), code fixes, and the attributes and `Own` helper (generated into your project, no dependency). Checks your code with no annotations. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: array pools (`ArrayPool<T>.New`, which returns an owned `RentedArray<T>`), object pools (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocators over native memory: `NativeArrayPool<T>`, `NativeObjectPool<T>` and `NativeArena`, `[NativeObject]` structs, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 | **[Patina.Testing](src/Patina.Testing)** | For test projects: `AllocationAssert.None(warmUp, measured)`, the run-time check behind `[NoGC]`. |
@@ -101,9 +100,10 @@ Also: double release of native memory, rentals returned to the wrong pool, owned
 release them, aliasing without `Own.Give`, giving away inside loops, discarded results, and more.
 **[What Patina checks without annotations →](docs/Analysis.md)**
 
-## 2. Patina.Annotations - Ownership Annotations 
+## 2. Ownership Annotations 
 
-When ownership crosses a boundary the defaults can't see, one attribute states it, and Patina checks both sides:
+When ownership crosses a boundary the defaults can't see, one attribute states it, and Patina checks both sides.
+The attributes come with Patina.NET (`using Patina;`), with nothing extra to reference:
 
 ```csharp
 [Owned]
@@ -262,6 +262,12 @@ Set `PatinaStrict` to turn every Patina warning into an error, so ownership mist
 Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, PAT024, PAT042, PAT045, PAT048, PAT050) keep their default. Your own
 `.editorconfig` still wins, so a single rule can be relaxed (`dotnet_diagnostic.PAT010.severity = warning`).
 
+### Annotations only
+
+Set `PatinaAnalyze` to `false` to keep the attributes, `Own` and generated `Dispose` but leave the analyzer out of the
+build: for a library that declares its ownership contract for its consumers without Patina checking its own code.
+**[Where the attributes come from →](docs/Annotations.md#where-the-attributes-come-from)**
+
 ## Documentation
 
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits
@@ -281,6 +287,24 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 - [Native objects](docs/NativeObjects.md): `[NativeObject]` structs in native memory, behind generated handles, from arenas and pools
 - [Patina.Runtime.Native](docs/NativeMemory.md): array pools, object pools, arenas and a heap over native memory
 - [Building from source](docs/Building.md)
+
+## Changes
+
+### 4.0
+
+- **No more Patina.Annotations dependency.** Patina.NET writes the attributes and the `Own` helper into your project
+  as internal types, so it is the only package you need, and nothing of it ships with your assembly. Remove any
+  `Patina.Annotations` reference: your code doesn't change. Its final release (4.0) keeps the same types and warns
+  (PATINA001) until you do. **[Where the attributes come from →](docs/Annotations.md#where-the-attributes-come-from)**
+- **Patina.NET is a development dependency,** so it never flows to your package's consumers. A library still passes
+  its `[Owns]` and `[return: Owned]` contract on to them.
+- **Annotations only:** `<PatinaAnalyze>false</PatinaAnalyze>` keeps the attributes, `Own` and generated `Dispose`,
+  without analyzing your own code.
+- **`Own.Give` on netstandard2.0 or .NET Framework** needs the `System.Runtime.CompilerServices.Unsafe` package
+  (`System.Memory` brings it), which Patina.Annotations used to bring. Without it, calling `Own.Give` is a compile
+  error that says so. **[More →](docs/OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)**
+- **A project with its own copies of the attributes** in source sets `<PatinaGenerateAnnotations>false</PatinaGenerateAnnotations>`.
+- **Patina.Runtime** no longer depends on Patina.Annotations.
 
 ## Roadmap
 

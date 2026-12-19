@@ -880,4 +880,39 @@ public class AliasFixerTests
         }
         """,
         EquivalenceKeys.InsertGive);
+
+    [Fact]
+    public Task Not_offered_where_Own_Give_is_unavailable() => VerifyFix<AliasFixer>.NotOfferedAsync(
+        """
+        using System.IO;
+
+        class C
+        {
+            void M(string path)
+            {
+                var a = File.OpenRead(path);
+                using var b = {|PAT010:a|};
+            }
+        }
+        """,
+        EquivalenceKeys.InsertGive,
+        test =>
+        {
+            // As Patina.NET generates Own on netstandard2.0 without System.Runtime.CompilerServices.Unsafe: Give is an error.
+            var annotations = typeof(Patina.Own).Assembly.Location;
+            var reference = System.Linq.Enumerable.Single(test.TestState.AdditionalReferences, r => r.Display == annotations);
+            test.TestState.AdditionalReferences.Remove(reference);
+            const string own = """
+                namespace Patina
+                {
+                    internal static class Own
+                    {
+                        [System.Obsolete("Own.Give needs System.Runtime.CompilerServices.Unsafe.", true)]
+                        public static T Give<T>(in T value) => throw new System.PlatformNotSupportedException();
+                    }
+                }
+                """;
+            test.TestState.Sources.Add(("Own.cs", own));
+            test.FixedState.Sources.Add(("Own.cs", own));
+        });
 }

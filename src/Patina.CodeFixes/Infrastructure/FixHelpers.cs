@@ -105,6 +105,19 @@ internal static class FixHelpers
             MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, PatinaName("Own"), IdentifierName(helper)),
             ArgumentList(SingletonSeparatedList(Argument(argument))));
 
+    /// <summary>
+    /// Whether a fix may write <c>Own.Give</c>: false where the compilation's <c>Own.Give</c> is <c>[Obsolete]</c>, which
+    /// the generated copy is on a target that can't clear the caller's variable (netstandard without
+    /// System.Runtime.CompilerServices.Unsafe, .NET 8+ before C# 12). There it would be a compile error.
+    /// </summary>
+    public static bool CanGive(Compilation compilation)
+        => compilation.GetTypeByMetadataName("Patina.Own") is not { } own
+           || !own.GetMembers("Give").Any(member => member.GetAttributes().Any(a => a.AttributeClass is
+           {
+               Name: "ObsoleteAttribute",
+               ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true },
+           }));
+
     /// <summary>The document's line ending ("\r\n" or "\n").</summary>
     public static string NewLine(SyntaxTree tree) => tree.GetText().ToString().Contains("\r\n") ? "\r\n" : "\n";
 

@@ -233,7 +233,7 @@ public sealed class LeakFixer : PatinaFixer
                 case Use.Borrow:
                 case Use.Given:
                     break;
-                case Use.Transfer:
+                case Use.Transfer when FixHelpers.CanGive(semanticModel.Compilation):
                     replacements[identifier] = FixHelpers.OwnCall("Give", IdentifierName(local.Name)).WithTriviaFrom(identifier);
                     break;
                 default:
@@ -368,10 +368,13 @@ public sealed class UsingGiveFixer : PatinaFixer
         }
 
         var fixes = ImmutableArray.CreateBuilder<PatinaFix>();
-        fixes.Add(new PatinaFix(
-            $"Wrap in Own.Give({local.Name})",
-            EquivalenceKeys.InsertGive,
-            c => FixHelpers.ReplaceAsync(document, reference, FixHelpers.OwnCall("Give", reference.WithoutTrivia()).WithTriviaFrom(reference), c, "Patina")));
+        if (FixHelpers.CanGive(semanticModel.Compilation))
+        {
+            fixes.Add(new PatinaFix(
+                $"Wrap in Own.Give({local.Name})",
+                EquivalenceKeys.InsertGive,
+                c => FixHelpers.ReplaceAsync(document, reference, FixHelpers.OwnCall("Give", reference.WithoutTrivia()).WithTriviaFrom(reference), c, "Patina")));
+        }
 
         if (local.Type.IsReferenceType
             && local.DeclaringSyntaxReferences.Length == 1

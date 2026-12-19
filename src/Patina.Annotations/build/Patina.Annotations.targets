@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    Patina.Annotations is retired: one warning per project that references it, saying to remove the reference.
+    Patina.NET 4.0 generates the same attributes and Own in the project, so removing it needs no code changes.
+    Suppress with <NoWarn>$(NoWarn);PATINA001</NoWarn>.
+  -->
+  <PropertyGroup>
+    <!-- Tells Patina.NET's targets this warning is given, so they don't give it again. -->
+    <_PatinaAnnotationsRetiredWarning>true</_PatinaAnnotationsRetiredWarning>
+  </PropertyGroup>
+
+  <Target Name="PatinaAnnotationsRetired" BeforeTargets="CoreCompile">
+    <Warning Code="PATINA001"
+             Text="Patina.Annotations is retired: remove the reference to it. Patina.NET 4.0 writes these attributes and Own into your project with no package dependency (add it as a development dependency; set PatinaAnalyze=false to keep only the annotations). See https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md#where-the-attributes-come-from" />
+  </Target>
+
+</Project>

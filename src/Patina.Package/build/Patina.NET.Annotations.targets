@@ -1,0 +1,81 @@
+<Project>
+
+  <!--
+    The generated annotations. Patina.NET's generator writes the attributes and Own into every C# project as internal
+    types (post-initialization output, so Patina's other generators see them). That runs before there is a compilation
+    to look at, so what depends on the project is decided here, after references are resolved, as preprocessor symbols
+    the generated code tests:
+
+      PATINA_NO_GENERATED_ANNOTATIONS  Nothing is generated: the project references Patina.Annotations (directly or
+                                       through another package), so its public types are used; or the project sets
+                                       PatinaGenerateAnnotations=false (for one that keeps its own copies in source).
+      PATINA_CAN_GIVE                  Own.Give can be written: System.Runtime.CompilerServices.Unsafe is there, and on
+                                       .NET 8+ (where Unsafe.AsRef takes ref readonly) the language is C# 12 or later.
+                                       Without it, calling Own.Give is a compile error saying why, so a build where
+                                       these targets don't run (another build system) still compiles.
+      PATINA_NO_UNSAFE                 Why not: no Unsafe (netstandard, .NET Framework without the package).
+      PATINA_GIVE_NEEDS_CSHARP12       Why not: .NET 8+ with C# 11 or earlier.
+      PATINA_NULLABLE                  C# 9 or later: the generated code carries nullable annotations, as the package does.
+      PATINA_NULLABLE_ATTRIBUTES       The target has [AllowNull] and [NotNullIfNotNull] (.NET Core 3.0+, netstandard2.1+).
+
+    Imported by Patina.NET.targets; the repository's own projects import it from Directory.Build.targets.
+  -->
+  <Target Name="PatinaAnnotationSymbols"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="ResolveAssemblyReferences"
+          Condition="'$(Language)' == 'C#'">
+    <ItemGroup>
+      <_PatinaAnnotationsReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'Patina.Annotations'" />
+      <_PatinaUnsafeReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime.CompilerServices.Unsafe'" />
+    </ItemGroup>
+
+    <PropertyGroup>
+      <!-- The target framework's version, as a number MSBuild can compare (0.0 when it isn't one). -->
+      <_PatinaTargetVersion>0.0</_PatinaTargetVersion>
+      <_PatinaTargetVersion Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(TargetFrameworkVersion)', '^v\d+(\.\d+)*$'))">$(TargetFrameworkVersion.TrimStart('v'))</_PatinaTargetVersion>
+      <_PatinaIsNetCore Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">true</_PatinaIsNetCore>
+      <_PatinaIsNetStandard Condition="'$(TargetFrameworkIdentifier)' == '.NETStandard'">true</_PatinaIsNetStandard>
+
+      <!--
+        The language version the compiler will use: LangVersion when it is a number, the newest for latest/preview, and
+        otherwise (unset, or default) the default for the target framework.
+      -->
+      <_PatinaLangVersion>7.3</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="'$(_PatinaIsNetStandard)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '2.1'))">8.0</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="'$(_PatinaIsNetCore)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '3.0'))">8.0</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="'$(_PatinaIsNetCore)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '5.0'))">9.0</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="'$(_PatinaIsNetCore)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '8.0'))">12.0</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="'$(LangVersion.ToLowerInvariant())' == 'latest' or '$(LangVersion.ToLowerInvariant())' == 'latestmajor' or '$(LangVersion.ToLowerInvariant())' == 'preview'">99.0</_PatinaLangVersion>
+      <_PatinaLangVersion Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(LangVersion)', '^\d+(\.\d+)?$'))">$(LangVersion)</_PatinaLangVersion>
+
+      <_PatinaNoAnnotations Condition="'$(PatinaGenerateAnnotations)' == 'false' or '@(_PatinaAnnotationsReference)' != ''">true</_PatinaNoAnnotations>
+      <_PatinaNoUnsafe Condition="'$(_PatinaIsNetCore)' != 'true' and '@(_PatinaUnsafeReference)' == ''">true</_PatinaNoUnsafe>
+      <_PatinaGiveNeedsCSharp12 Condition="'$(_PatinaIsNetCore)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '8.0')) and $([MSBuild]::VersionLessThan('$(_PatinaLangVersion)', '12.0'))">true</_PatinaGiveNeedsCSharp12>
+      <_PatinaNullable Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaLangVersion)', '9.0'))">true</_PatinaNullable>
+      <_PatinaNullableAttributes Condition="('$(_PatinaIsNetCore)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '3.0'))) or ('$(_PatinaIsNetStandard)' == 'true' and $([MSBuild]::VersionGreaterThanOrEquals('$(_PatinaTargetVersion)', '2.1')))">true</_PatinaNullableAttributes>
+
+      <DefineConstants Condition="'$(_PatinaNoAnnotations)' == 'true'">$(DefineConstants);PATINA_NO_GENERATED_ANNOTATIONS</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaNoUnsafe)' == 'true'">$(DefineConstants);PATINA_NO_UNSAFE</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaGiveNeedsCSharp12)' == 'true'">$(DefineConstants);PATINA_GIVE_NEEDS_CSHARP12</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaNoUnsafe)' != 'true' and '$(_PatinaGiveNeedsCSharp12)' != 'true'">$(DefineConstants);PATINA_CAN_GIVE</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaNullable)' == 'true'">$(DefineConstants);PATINA_NULLABLE</DefineConstants>
+      <DefineConstants Condition="'$(_PatinaNullableAttributes)' == 'true'">$(DefineConstants);PATINA_NULLABLE_ATTRIBUTES</DefineConstants>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    A project that references Patina.Annotations itself is told to remove it: Patina.NET generates the same types, so it
+    needs no code changes. Only a direct reference, which the project can remove, not one that comes through a library.
+    Patina.Annotations 4.0 gives this warning itself (and sets _PatinaAnnotationsRetiredWarning), so it isn't given
+    twice; this one reaches projects still on 3.x. Suppress with <NoWarn>$(NoWarn);PATINA001</NoWarn>.
+  -->
+  <Target Name="PatinaAnnotationsReferenced" BeforeTargets="CoreCompile" Condition="'$(_PatinaAnnotationsRetiredWarning)' != 'true'">
+    <ItemGroup>
+      <_PatinaAnnotationsPackageReference Include="@(PackageReference)" Condition="'%(Identity)' == 'Patina.Annotations'" />
+    </ItemGroup>
+    <Warning Condition="'@(_PatinaAnnotationsPackageReference)' != ''"
+             Code="PATINA001"
+             Text="Patina.Annotations is retired: remove the reference to it. Patina.NET 4.0 writes these attributes and Own into your project, so your code doesn't change. See https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md#where-the-attributes-come-from" />
+  </Target>
+
+</Project>

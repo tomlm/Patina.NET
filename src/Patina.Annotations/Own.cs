@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Patina;
 
@@ -30,6 +31,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The variable to give from; set to <see langword="default"/>.</param>
     /// <returns>The value it held, now owned by whoever receives it.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Give<[NoCopy] T>(in T value)
     {
         ref var slot = ref System.Runtime.CompilerServices.Unsafe.AsRef(in value);   // the caller's variable itself
@@ -45,6 +47,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="location">The location to take the value from; set to <see langword="null"/> (or <see langword="default"/>).</param>
     /// <returns>The value previously stored in <paramref name="location"/>.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Take<[NoCopy] T>(ref T? location)
     {
         var value = location!;
@@ -66,6 +69,7 @@ public static class Own
     /// <typeparam name="T">The owned type. Never copied, hence <see cref="NoCopyAttribute"/>.</typeparam>
     /// <param name="slot">The location to overwrite. It may be empty, as a field is in a constructor.</param>
     /// <param name="value">The new value, given to the slot.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Replace<[NoCopy] T>([AllowNull, NotNullIfNotNull(nameof(value))] ref T slot, [Owns] T value)
         where T : IDisposable?
     {
@@ -82,6 +86,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership leaves.</param>
     /// <returns><paramref name="value"/>, now owned elsewhere.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Escape<[NoCopy] T>(T value) => value;
 
     /// <summary>
@@ -92,6 +97,7 @@ public static class Own
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value whose ownership the caller takes.</param>
     /// <returns><paramref name="value"/>, now owned by the caller.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static T Claim<[NoCopy] T>(T value) => value;
 
     /// <summary>
@@ -100,6 +106,7 @@ public static class Own
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value to leak.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Forget<[NoCopy] T>(T value)
     {
     }

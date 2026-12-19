@@ -3,14 +3,11 @@
 Patina's defaults (see [What Patina checks without annotations](Analysis.md)) cover code that creates, uses, and
 releases values in one place. Ownership that crosses a boundary (a constructor that keeps a stream, a factory that
 hands one out, a collection that owns its elements, a try-method that keeps its argument only on success) needs one
-attribute to say so. The attributes live in the `Patina.Annotations` package, which `Patina.NET` includes.
+attribute to say so. The attributes come with `Patina.NET`: `using Patina;` and write them (see
+[Where the attributes come from](#where-the-attributes-come-from)).
 
 This page covers the attributes and how to use them. Hand-offs written in code rather than in a signature
 (`Own.Give`, `Own.Take` and the rest) are in [The `Own` helper](OwnHelper.md).
-
-Library authors can annotate a public API with just `Patina.Annotations` (no analyzer; no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0). Consumers
-who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
-referenced assemblies.
 
 ## Attributes
 
@@ -311,3 +308,50 @@ Generic methods and delegate types that take the type parameter only by referenc
 
 `[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
 [Generated Dispose](GeneratedDispose.md).
+
+## Where the attributes come from
+
+`Patina.NET` writes the attributes and the [`Own` helper](OwnHelper.md) into your project, so there is no package to
+add and nothing ships with your assembly. They are `internal` types in the `Patina` namespace, marked
+`[Microsoft.CodeAnalysis.Embedded]` so that another project's copies never clash with yours, not even through
+`InternalsVisibleTo`.
+
+A library's contract still reaches its consumers. `[Owns]` and `[return: Owned]` on a public method are in the
+library's metadata whether the attribute types are public or internal, and Patina reads them by name, so a consumer
+that uses `Patina.NET` gets the library's contract checked.
+
+So a library declares its contract by referencing Patina.NET, like any other project. Patina.NET is a development
+dependency: nothing of it reaches the library's own package or its consumers.
+
+To annotate without Patina checking your own code (no Patina diagnostics, no analysis time in your build), set
+`PatinaAnalyze` to `false`. The attributes, `Own` and [generated `Dispose`](GeneratedDispose.md) stay; only the
+analyzer and its code fixes are left out. Consumers that use Patina.NET still check your contract:
+
+```xml
+<PropertyGroup>
+  <PatinaAnalyze>false</PatinaAnalyze>
+</PropertyGroup>
+```
+
+The generated code compiles in any project, from .NET Framework and netstandard2.0 up: with nullable annotations from
+C# 9 on, and without them before that. Where `Own.Give` can't be written for the target, calling it is a compile error
+that says what to change (see [The `Own` helper](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)).
+
+**A project that references Patina.Annotations** (the package these types came from before Patina 4.0, now retired)
+gets nothing generated, and the package's types are used. A direct reference is warned about (PATINA001): remove it,
+and the generated types take over with no code changes. Patina.Annotations 4.0 is its final release: the same types,
+plus that warning.
+
+**A project with its own copies** of the attributes in source sets `PatinaGenerateAnnotations` to `false`, or the two
+definitions clash:
+
+```xml
+<PropertyGroup>
+  <PatinaGenerateAnnotations>false</PatinaGenerateAnnotations>
+</PropertyGroup>
+```
+
+What depends on the project (the language version, whether `Own.Give` can be written for the target, whether
+Patina.Annotations is referenced) is decided at build time by `Patina.NET.targets`, which defines `PATINA_*`
+preprocessor symbols that the generated code tests. A build system that doesn't run MSBuild targets still compiles the
+generated code: without the symbols, it has no nullable annotations and `Own.Give` is unavailable.
