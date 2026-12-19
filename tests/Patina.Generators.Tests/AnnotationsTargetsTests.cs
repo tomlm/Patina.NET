@@ -14,6 +14,9 @@ public class AnnotationsTargetsTests
 {
     private const string Net8Defaults = "PATINA_CAN_GIVE PATINA_NULLABLE PATINA_NULLABLE_ATTRIBUTES";
 
+    /// <summary>A design-time build's compiler command line, as Visual Studio and C# Dev Kit read it.</summary>
+    private const string DesignTimeCommandLine = "-t:CoreCompile -p:DesignTimeBuild=true -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true -getItem:CscCommandLineArgs";
+
     [Theory]
     [InlineData("net8.0", "", "", Net8Defaults)]
     [InlineData("net8.0", "<LangVersion>latest</LangVersion>", "", Net8Defaults)]
@@ -45,7 +48,7 @@ public class AnnotationsTargetsTests
     {
         // Visual Studio and C# Dev Kit take a project's symbols from the compiler command line of a design-time build,
         // so the symbols the target adds must be on it.
-        var output = MSBuild("net8.0", "", "", "-t:CoreCompile -p:DesignTimeBuild=true -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true -getItem:CscCommandLineArgs");
+        var output = MSBuild("net8.0", "", "", DesignTimeCommandLine);
 
         var define = Regex.Match(output, "/define:[^\"\\s]*");
         Assert.True(define.Success, output);
@@ -55,7 +58,25 @@ public class AnnotationsTargetsTests
         }
     }
 
-    private static string MSBuild(string targetFramework, string properties, string items, string arguments)
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("<PatinaAnalyze>false</PatinaAnalyze>", false)]
+    public void PatinaAnalyze_false_takes_the_analyzer_out_and_keeps_the_generators(string properties, bool analyzed)
+    {
+        // As the package adds them: the analyzer, its code fixes and the generators, as Analyzer items.
+        var items = string.Concat(new[]
+        {
+            typeof(Patina.Analyzers.OwnershipAnalyzer).Assembly.Location,
+            typeof(AnnotationsGenerator).Assembly.Location,
+        }.Select(path => $"<Analyzer Include=\"{path}\" />"));
+
+        var output = MSBuild("net8.0", properties, items, DesignTimeCommandLine, PackageTargetsPath());
+
+        Assert.Equal(analyzed, output.Contains("Patina.Analyzers.dll", StringComparison.Ordinal));
+        Assert.Contains("Patina.Generators.dll", output);
+    }
+
+    private static string MSBuild(string targetFramework, string properties, string items, string arguments, string? targets = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "patina-targets-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -74,7 +95,7 @@ public class AnnotationsTargetsTests
                   <ItemGroup>
                     {items}
                   </ItemGroup>
-                  <Import Project="{TargetsPath()}" />
+                  <Import Project="{targets ?? TargetsPath()}" />
                   <Target Name="PatinaPrintSymbols" DependsOnTargets="PatinaAnnotationSymbols">
                     <Message Importance="high" Text="PATINA_SYMBOLS=$(DefineConstants)" />
                   </Target>
@@ -107,6 +128,9 @@ public class AnnotationsTargetsTests
             }
         }
     }
+
+    /// <summary>The package's targets file, which imports the annotations targets.</summary>
+    private static string PackageTargetsPath() => Path.Combine(Path.GetDirectoryName(TargetsPath())!, "Patina.NET.targets");
 
     private static string TargetsPath([System.Runtime.CompilerServices.CallerFilePath] string path = "")
         => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", "..", "src", "Patina.Package", "build", "Patina.NET.Annotations.targets"));

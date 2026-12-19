@@ -323,6 +323,16 @@ that uses `Patina.NET` gets the library's contract checked.
 So a library declares its contract by referencing Patina.NET, like any other project. Patina.NET is a development
 dependency: nothing of it reaches the library's own package or its consumers.
 
+To annotate without Patina checking your own code (no Patina diagnostics, no analysis time in your build), set
+`PatinaAnalyze` to `false`. The attributes, `Own` and [generated `Dispose`](GeneratedDispose.md) stay; only the
+analyzer and its code fixes are left out. Consumers that use Patina.NET still check your contract:
+
+```xml
+<PropertyGroup>
+  <PatinaAnalyze>false</PatinaAnalyze>
+</PropertyGroup>
+```
+
 The generated code compiles in any project, from .NET Framework and netstandard2.0 up: with nullable annotations from
 C# 9 on, and without them before that. Where `Own.Give` can't be written for the target, calling it is a compile error
 that says what to change (see [The `Own` helper](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)).

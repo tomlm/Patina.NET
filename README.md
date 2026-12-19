@@ -262,6 +262,12 @@ Set `PatinaStrict` to turn every Patina warning into an error, so ownership mist
 Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, PAT024, PAT042, PAT045, PAT048, PAT050) keep their default. Your own
 `.editorconfig` still wins, so a single rule can be relaxed (`dotnet_diagnostic.PAT010.severity = warning`).
 
+### Annotations only
+
+Set `PatinaAnalyze` to `false` to keep the attributes, `Own` and generated `Dispose` but leave the analyzer out of the
+build: for a library that declares its ownership contract for its consumers without Patina checking its own code.
+**[Where the attributes come from →](docs/Annotations.md#where-the-attributes-come-from)**
+
 ## Documentation
 
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits
