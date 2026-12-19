@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -140,5 +141,88 @@ internal static class OperationHelpers
     {
         text = string.Join(" ", text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         return text.Length <= maxLength ? text : text.Substring(0, maxLength - 3) + "...";
+    }
+
+    /// <summary>
+    /// Whether every path from <paramref name="operation"/> leaves the method by a <c>throw</c>: walking out through the
+    /// enclosing statements, a later statement of an enclosing block throws, and nothing that runs before it could return,
+    /// break or jump, and no enclosing <c>catch</c> could swallow it. Conservative: false at a loop, switch, lambda or local
+    /// function, where falling off a block doesn't reach the next statement.
+    /// </summary>
+    public static bool AlwaysThrowsAfter(IOperation operation)
+    {
+        for (var current = operation; current.Parent is { } parent; current = parent)
+        {
+            switch (parent)
+            {
+                case IBlockOperation block:
+                    var index = block.Operations.IndexOf(current);
+                    for (var i = index + 1; index >= 0 && i < block.Operations.Length; i++)
+                    {
+                        var statement = block.Operations[i];
+                        if (statement is IThrowOperation or IExpressionStatementOperation { Operation: IThrowOperation })
+                        {
+                            return !MayBeCaught(block);
+                        }
+
+                        if (MayLeave(statement))
+                        {
+                            return false;
+                        }
+                    }
+
+                    break;
+
+                case ILoopOperation or ISwitchOperation or ISwitchCaseOperation
+                    or IAnonymousFunctionOperation or ILocalFunctionOperation or IMethodBodyBaseOperation:
+                    return false;
+
+                // In a branch of an 'if', the condition ran before and the other branch doesn't run.
+                case IConditionalOperation conditional when current == conditional.WhenTrue || current == conditional.WhenFalse:
+                    break;
+
+                // In a catch, the try body and filter ran before; other catches don't run; a finally can't return.
+                case ITryOperation tryOperation when current != tryOperation.Body:
+                case ICatchClauseOperation:
+                    break;
+
+                // Anywhere else (an 'if' condition, a try body, an expression), the rest of the statement may run after.
+                default:
+                    foreach (var child in parent.ChildOperations)
+                    {
+                        if (child != current && MayLeave(child))
+                        {
+                            return false;
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        return false;
+
+        static bool MayLeave(IOperation statement)
+            => statement.DescendantsAndSelf().Any(d => d is IReturnOperation or IBranchOperation
+                or IAnonymousFunctionOperation or ILocalFunctionOperation);
+
+        // A throw inside a try body with catch clauses may be caught, and the method go on.
+        static bool MayBeCaught(IOperation throwBlock)
+        {
+            for (IOperation current = throwBlock; current.Parent is { } parent; current = parent)
+            {
+                if (parent is ITryOperation { Catches.Length: > 0 } tryOperation && current == tryOperation.Body)
+                {
+                    return true;
+                }
+
+                if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
     }
 }

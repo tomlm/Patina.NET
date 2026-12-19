@@ -1,3 +1,4 @@
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -63,6 +64,96 @@ internal static class OwnershipSyntax
                 case SingleVariableDesignationSyntax designation when designation.Identifier.ValueText == name:
                 case ForEachStatementSyntax nested when nested.Identifier.ValueText == name:
                     return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether calling <paramref name="constructor"/> runs no code that could throw: it is a primary constructor (a
+    /// record's positional one) or an implicit one, which only store their arguments; its type declares no field,
+    /// property or event initializer and no static constructor, passes no arguments to its base, and its base
+    /// constructor is the same kind, or <c>object</c>'s. Types from metadata are unknown, so false.
+    /// </summary>
+    public static bool StoresOnly(IMethodSymbol constructor) => StoresOnly(constructor, 0);
+
+    private static bool StoresOnly(IMethodSymbol constructor, int depth)
+    {
+        var type = constructor.ContainingType;
+        if (type is null || depth > 16)
+        {
+            return false;
+        }
+
+        if (type.SpecialType == SpecialType.System_Object)
+        {
+            return true;
+        }
+
+        if (type.DeclaringSyntaxReferences.Length == 0)
+        {
+            return false;
+        }
+
+        if (!constructor.IsImplicitlyDeclared
+            && !(constructor.DeclaringSyntaxReferences.Length == 1
+                 && constructor.DeclaringSyntaxReferences[0].GetSyntax() is TypeDeclarationSyntax { ParameterList: not null }))
+        {
+            return false;
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
+            {
+                return false;
+            }
+
+            if (declaration.BaseList is { } baseList)
+            {
+                foreach (var baseType in baseList.Types)
+                {
+                    if (baseType is PrimaryConstructorBaseTypeSyntax)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            foreach (var member in declaration.Members)
+            {
+                var runsCode = member switch
+                {
+                    FieldDeclarationSyntax field => !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ConstKeyword)
+                                                    && field.Declaration.Variables.Any(v => v.Initializer is not null),
+                    EventFieldDeclarationSyntax @event => @event.Declaration.Variables.Any(v => v.Initializer is not null),
+                    PropertyDeclarationSyntax property => property.Initializer is not null,
+                    ConstructorDeclarationSyntax ctor => ctor.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword),
+                    _ => false,
+                };
+                if (runsCode)
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (type.TypeKind == TypeKind.Struct)
+        {
+            return true;
+        }
+
+        if (type.BaseType is not { } baseClass)
+        {
+            return false;
+        }
+
+        foreach (var candidate in baseClass.InstanceConstructors)
+        {
+            if (candidate.Parameters.Length == 0)
+            {
+                return StoresOnly(candidate, depth + 1);
             }
         }
 

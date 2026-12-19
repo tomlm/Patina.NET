@@ -42,7 +42,8 @@ internal static class BorrowRules
         var operation = OperationHelpers.ResolveConditionalInstance(released);
         ISymbol? borrowed = operation switch
         {
-            IParameterReferenceOperation parameter when IsBorrowedParameter(model, tracking, parameter.Parameter) => parameter.Parameter,
+            IParameterReferenceOperation parameter when IsBorrowedParameter(model, tracking, parameter.Parameter)
+                && !IsCleanupOnFailure(context, model, tracking, parameter.Parameter) => parameter.Parameter,
             IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field when IsBorrowedMember(model, tracking, field.Field, field.Field.Type) => field.Field,
             IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Arguments.Length: 0 } property when IsBorrowedMember(model, tracking, property.Property, property.Property.Type) => property.Property,
             _ => null,
@@ -53,6 +54,18 @@ internal static class BorrowRules
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.PAT007_BorrowedValueReleased, operation!.Syntax.GetLocation(), borrowed.Name));
         }
     }
+
+    /// <summary>
+    /// A parameter released just before the method throws, in a method whose callers Patina all sees, with no written
+    /// <c>[Borrowed]</c>: cleanup on failure. The caller keeps the value on success (inference doesn't make it
+    /// <c>[Owns]</c>), and paths that end in a throw aren't judged. A public method's callers can't see that contract, so it
+    /// is still reported there.
+    /// </summary>
+    private static bool IsCleanupOnFailure(OperationAnalysisContext context, OwnershipModel model, DisposableTracking tracking, IParameterSymbol parameter)
+        => parameter.ContainingSymbol is IMethodSymbol method
+           && !OwnershipModel.HasPatinaAttribute(parameter.GetAttributes(), PatinaNames.Borrowed)
+           && model.GetInference(tracking).IsInferable(method)
+           && OperationHelpers.AlwaysThrowsAfter(context.Operation);
 
     private static bool IsBorrowedParameter(OwnershipModel model, DisposableTracking tracking, IParameterSymbol parameter)
         => model.IsTracked(parameter.Type, tracking) && model.IsBorrowedParameter(parameter, tracking);

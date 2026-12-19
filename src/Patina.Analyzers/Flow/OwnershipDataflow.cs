@@ -438,25 +438,34 @@ internal static class OwnershipDataflow
 
         /// <summary>
         /// Whether evaluating <paramref name="operation"/> may throw: it calls, creates, reads a property or an element, or
-        /// awaits. A constant, a local, or an assignment of one doesn't, so it is no path into a catch.
+        /// awaits. A constant, a local, or an assignment of one doesn't, so it is no path into a catch. Neither does creating
+        /// an object whose constructor only stores its arguments (a record's positional constructor), though its arguments
+        /// and initializer may.
         /// </summary>
         private static bool MayThrow(IOperation operation)
         {
-            foreach (var part in operation.DescendantsAndSelf())
+            switch (operation)
             {
-                switch (part)
+                case IObjectCreationOperation { Constructor: { } constructor } when OwnershipSyntax.StoresOnly(constructor):
+                    break;
+                case IInvocationOperation:
+                case IObjectCreationOperation:
+                case IPropertyReferenceOperation:
+                case IArrayElementReferenceOperation:
+                case IAwaitOperation:
+                case IDynamicInvocationOperation:
+                case IDynamicMemberReferenceOperation:
+                case IConversionOperation { OperatorMethod: not null }:
+                case IBinaryOperation { OperatorMethod: not null }:
+                case IUnaryOperation { OperatorMethod: not null }:
+                    return true;
+            }
+
+            foreach (var child in operation.ChildOperations)
+            {
+                if (MayThrow(child))
                 {
-                    case IInvocationOperation:
-                    case IObjectCreationOperation:
-                    case IPropertyReferenceOperation:
-                    case IArrayElementReferenceOperation:
-                    case IAwaitOperation:
-                    case IDynamicInvocationOperation:
-                    case IDynamicMemberReferenceOperation:
-                    case IConversionOperation { OperatorMethod: not null }:
-                    case IBinaryOperation { OperatorMethod: not null }:
-                    case IUnaryOperation { OperatorMethod: not null }:
-                        return true;
+                    return true;
                 }
             }
 
