@@ -14,48 +14,6 @@ cases where ownership crosses code Patina can't see. It is in `Patina.Annotation
 | [`Own.Escape(x)`](#apis-patina-cant-see-claim-escape-forget) | Something Patina can't see will release it | `x` is dead |
 | [`Own.Forget(x)`](#apis-patina-cant-see-claim-escape-forget) | Nobody will release it, on purpose | `x` stays usable and is never released |
 
-## Why `Own.Give` exists
-
-Say a method opens a resource, does more work that can fail, then hands the resource to an object that owns it from
-then on:
-
-```csharp
-static async Task<Pair> OpenPairAsync()
-{
-    var first = new Resource();
-    var second = await OpenSecondAsync();     // if this throws, 'first' is never disposed
-    return new Pair(first, second);           // Pair([Owns] Resource first, [Owns] Resource second)
-}
-```
-
-On success, `Pair` owns `first`. If `OpenSecondAsync` throws, nobody disposes `first`, so it leaks. Patina doesn't
-follow an exception out of the method, so it won't report this. The usual ways to fix it:
-
-- **Add a `using`:** `using var first = new Resource();` now disposes `first` on failure, but also on success, after
-  `Pair` took it. Patina reports that hand-off as PAT009.
-- **A `try`/`catch` that disposes and rethrows:** correct, but it is ceremony around one line. With two or three
-  resources it becomes nested `try` blocks or a "handed off" flag per value.
-
-`Own.Give` is the move C# lacks. It returns the value and sets the variable to `null` (`default` for a struct), so the
-`using` stays in charge of every path where you still own the value, and does nothing on the path where you gave it
-away:
-
-```csharp
-static async Task<Pair> OpenPairAsync()
-{
-    using var first = new Resource();
-    var second = await OpenSecondAsync();     // throws: the using disposes first
-    return new Pair(Own.Give(first), second); // succeeds: Pair owns it, and the using disposes nothing
-}
-```
-
-There's no `try`, no flag, and every exit is covered: an exception, an early `return`, a `continue` in a loop.
-
-**You don't need it** when nothing else would release the variable. Passing an ordinary local (no `using`, no
-`finally`) to an `[Owns]` parameter is just `Keep(x)`: Patina already treats `x` as given away, and using it again is
-PAT002. `Own.Give` matters only when cleanup would otherwise still run on the variable, or when the callee doesn't
-declare `[Owns]` (see [below](#apis-patina-cant-see-claim-escape-forget)).
-
 ## `Own.Give`: hand it on and empty the variable
 
 `Own.Give(x)` is the one way to give a value away explicitly. It returns the value and clears the variable it came

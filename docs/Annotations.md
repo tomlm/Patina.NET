@@ -3,8 +3,10 @@
 Patina's defaults (see [What Patina checks without annotations](Analysis.md)) cover code that creates, uses, and
 releases values in one place. Ownership that crosses a boundary (a constructor that keeps a stream, a factory that
 hands one out, a collection that owns its elements, a try-method that keeps its argument only on success) needs one
-attribute to say so. The attributes and the [`Own` helper](OwnHelper.md) live in the `Patina.Annotations` package, which `Patina.NET`
-includes.
+attribute to say so. The attributes live in the `Patina.Annotations` package, which `Patina.NET` includes.
+
+This page covers the attributes and how to use them. Hand-offs written in code rather than in a signature
+(`Own.Give`, `Own.Take` and the rest) are in [The `Own` helper](OwnHelper.md).
 
 Library authors can annotate a public API with just `Patina.Annotations` (no analyzer; no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0). Consumers
 who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
@@ -64,8 +66,8 @@ using var tail = new LogTail(s, Console.Out);    // 's' is given away: no leak r
 s.ReadByte();                                    // PAT002: used after give
 ```
 
-`Own.Give(s)` is optional at the call site; write it when you want the hand-off to stand out. It also empties `s`
-(see [Giving a value away](#giving-a-value-away-owngive)). `Give` is what Rust and C++ call a move.
+Nothing else is needed at the call site. To make the hand-off stand out, or to empty `s` so a `using` on it releases
+nothing, see [`Own.Give`](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable).
 
 ## Collections that own their elements
 
@@ -185,9 +187,9 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
 ```
 
 - **Call sites of `[Consuming]`:** the receiver must be owned: an owned local, a temporary, or a field taken out
-  first (`Own.Take(ref _builder).Build()`). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
+  first (with [`Own.Take`](OwnHelper.md#owntake-take-it-out-and-keep-the-variable)). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
   `this` in a method that only borrows it) is PAT028. So is `b.Url("x").Build()`: `Url` returns a borrow of `b`; write
-  `b.Build()` or start the chain from `Own.Give(b)`.
+  `b.Build()`, or give `b` away first with [`Own.Give`](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable).
 - **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), give it away
   (`return this`, pass it to an `[Owns]` parameter), or take its `[Owns]` fields out, on every path (PAT001). Owned
   structs work the same way (`[Consuming] public void Commit()` on an owned `Transaction` struct of your own). The containing type must be
@@ -197,13 +199,6 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   implementations inherit the contract: they must return `this` too, and should say so with `[return: This]` (PAT030).
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
-
-## Giving a value away: `Own.Give`
-
-C# has no move: after you hand a value to a new owner, your variable still points at it, and a `using` or `finally`
-you wrote for it still runs. `Own.Give(x)` hands the value on and empties the variable, so that cleanup does nothing on
-the path where you gave it away. It and the rest of the `Own` helper (`Take`, `Replace`, `Claim`, `Escape`, `Forget`)
-are described in [The `Own` helper](OwnHelper.md).
 
 ## Allocators
 
@@ -316,8 +311,3 @@ Generic methods and delegate types that take the type parameter only by referenc
 
 `[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
 [Generated Dispose](GeneratedDispose.md).
-
-## The `Own` helper
-
-`Own.Give`, `Take`, `Replace`, `Claim`, `Escape` and `Forget` state hand-offs a signature can't, and are audited by
-PAT019. See [The `Own` helper](OwnHelper.md).
