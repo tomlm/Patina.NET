@@ -60,7 +60,8 @@ Requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8
 
 - [Patina.NET](https://github.com/tomlm/Patina.NET): overview, quick start, and [rules and configuration](https://github.com/tomlm/Patina.NET#rules-and-configuration)
 - [What Patina checks without annotations](https://github.com/tomlm/Patina.NET/blob/main/docs/Analysis.md)
-- [Annotations](https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md): ownership transfer, owner types, the `Own` helper
+- [Annotations](https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md): ownership transfer, owner types
+- [The `Own` helper](https://github.com/tomlm/Patina.NET/blob/main/docs/OwnHelper.md): `Own.Give` and the other explicit hand-offs, and why C# needs them
 - [Generated Dispose](https://github.com/tomlm/Patina.NET/blob/main/docs/GeneratedDispose.md)
 - [NoGC](https://github.com/tomlm/Patina.NET/blob/main/docs/NoGC.md): compile-time allocation checking
 - [Ownership manifest](https://github.com/tomlm/Patina.NET/blob/main/docs/Manifest.md)

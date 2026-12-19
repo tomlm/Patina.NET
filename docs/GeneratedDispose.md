@@ -92,6 +92,6 @@ and its fix lists `IAsyncDisposable` too.
 >
 > A generated `Dispose` does nothing on a `default` struct, so `using var frame = ...; Keep(Own.Give(frame));` hands
 > the value on and leaves `frame` empty, and the `using` releases nothing; see
-> [Giving a value away](Annotations.md#giving-a-value-away-owngive).
+> [Giving a value away](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable).
 
 The analyzer reports problems with a generation request (PAT013–PAT016) using the same model the generator uses, so the diagnostics always match what gets generated.
