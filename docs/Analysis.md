@@ -288,6 +288,10 @@ using var s = File.OpenRead(path);
 return () => s.ReadByte();                       // PAT021: 's' is disposed when the method returns
 ```
 
+Storing the lambda in the value it captures (`w.Hook = _ => w.Poke();`) is not an escape: the delegate lives and
+dies with `w`. A hook put back in a `finally` before the value is released (`Hooks.Current = previous;`, or `-=` of a
+delegate local) ends the escape there. See [PAT021](rules/PAT021.md).
+
 
 ## Design principles and limits
 

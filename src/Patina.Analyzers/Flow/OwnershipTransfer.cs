@@ -99,6 +99,7 @@ internal sealed class OwnershipTransfer
         _state = state;
         _events = events;
         _ownedTemporaries.Clear();
+        _storedNow.Clear();
         Visit(root, role);
     }
 
@@ -340,7 +341,12 @@ internal sealed class OwnershipTransfer
                 break;
 
             case ISimpleAssignmentOperation assignment:
+                OnSlotWrite(assignment);
                 OnAssignment(assignment);
+                break;
+
+            case IEventAssignmentOperation { Adds: false } unsubscribe:
+                OnSlotWrite(unsubscribe);
                 break;
 
             case IDeconstructionAssignmentOperation deconstruction:
@@ -422,11 +428,21 @@ internal sealed class OwnershipTransfer
     /// <summary>Where a delegate value goes: escaping marks the owners it borrows; a local is followed.</summary>
     private void OnDelegate(IOperation value, IEnumerable<int> owners, RootRole role)
     {
-        switch (DelegateDestination(value, role, out var local))
+        switch (DelegateDestination(value, role, out var local, out var storedBy))
         {
             case DelegateFate.Escapes:
+                // Hooks.Current = () => cts.Cancel(); just before a try whose finally puts the old value back: the escape
+                // lasts until that write (see OnSlotWrite). Anything else (run later, returned, a collection) is for good.
+                var slot = storedBy is null ? 0 : RestorableSlot(storedBy, store: true);
                 foreach (var owner in owners)
                 {
+                    // w.Hook = _ => w.Poke(): the delegate is reachable only through the value it captured, so it can't
+                    // outlive it. Not for any other value the lambda captures, which w may outlive.
+                    if (storedBy is ISimpleAssignmentOperation selfStore && IsHeldBy(selfStore.Target, owner))
+                    {
+                        continue;
+                    }
+
                     if ((_state[owner] & OwnState.Released) != 0 && _events is not null)
                     {
                         // Already released (on some path) when the lambda leaves: it carries a dead value out.
@@ -435,8 +451,16 @@ internal sealed class OwnershipTransfer
 
                     if ((_state[owner] & OwnState.Live) != 0)
                     {
+                        // One restorable slot so far (on every path that escaped): the write that restores it ends the
+                        // escape. A second slot, or any other escape, can't be undone that way.
+                        var hook = slot > 0 && ((_state[owner] & OwnState.ViewEscaped) == 0 || _state.GetHook(owner) == slot) ? slot : FlowState.UnknownPool;
                         _state[owner] |= OwnState.ViewEscaped;
+                        _state.SetHook(owner, hook);
                         _escapedViews[owner] = "a lambda that captured it";
+                        if (slot > 0)
+                        {
+                            _storedNow.Add((storedBy!, owner));
+                        }
                     }
 
                     if (_state.GetLink(owner) > 0 && (_state[owner] & (OwnState.Live | OwnState.Escaped)) != 0)
@@ -466,14 +490,245 @@ internal sealed class OwnershipTransfer
         Escapes,
     }
 
+    /// <summary>Owners a lambda just stored in a restorable slot, by the write that stored it: that write doesn't end its own escape.</summary>
+    private readonly HashSet<(IOperation Write, int Owner)> _storedNow = new();
+
+    /// <summary>Restorable slots by key (see <see cref="RestorableSlot"/>), numbered from 1 for <see cref="FlowState.GetHook"/>.</summary>
+    private readonly Dictionary<string, int> _slots = new(System.StringComparer.Ordinal);
+
+    /// <summary>
+    /// A write to a restorable slot from the <c>finally</c> that guards it (<c>Hooks.Current = previous;</c>,
+    /// <c>Changed -= handler;</c>): a lambda stored there earlier can't be reached any more, so the owners it borrowed are
+    /// no longer escaped through it. Releasing them afterwards is fine. Every path must get here for the release to be
+    /// quiet: states join, so a path that skipped the write keeps the escape.
+    /// </summary>
+    private void OnSlotWrite(IOperation write)
+    {
+        if (_slots.Count == 0)
+        {
+            return; // no lambda was stored in a restorable slot: the common case, and every assignment comes here
+        }
+
+        var slot = RestorableSlot(write, store: false);
+        if (slot <= 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < _context.VariableCount; i++)
+        {
+            if ((_state[i] & OwnState.ViewEscaped) != 0 && _state.GetHook(i) == slot && !_storedNow.Contains((write, i)))
+            {
+                _state[i] &= ~OwnState.ViewEscaped;
+                _state.SetHook(i, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The slot a delegate is stored in (or a write to it), when the store can be undone: a field or property of a static,
+    /// of <c>this</c>, of a local or parameter that is never reassigned, or of a readonly field of one of those; or an event
+    /// of such a receiver, subscribed with a delegate local that is never reassigned (<c>-=</c> with a new lambda removes
+    /// nothing). A store counts only when an exception can't skip the restore: it is inside a <c>try</c> with a
+    /// <c>finally</c>, or the very next statement is one. A write restores the slot only from that <c>finally</c>. A
+    /// property's setter is taken to replace what the property held. 0 when the slot can't be restored.
+    /// </summary>
+    private int RestorableSlot(IOperation write, bool store)
+    {
+        var member = write switch
+        {
+            ISimpleAssignmentOperation assignment => SlotKey(assignment.Target),
+            IEventAssignmentOperation subscription => EventSlotKey(subscription),
+            _ => null,
+        };
+
+        var guard = member is null ? null : store ? GuardingFinally(write.Syntax) : EnclosingFinally(write.Syntax);
+        if (guard is null)
+        {
+            return 0;
+        }
+
+        var key = member + "#" + guard.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (_slots.TryGetValue(key, out var id))
+        {
+            return id;
+        }
+
+        if (!store)
+        {
+            return 0; // nothing was ever stored there
+        }
+
+        id = _slots.Count + 1;
+        _slots.Add(key, id);
+        return id;
+    }
+
+    private string? SlotKey(IOperation target)
+        => OperationHelpers.Unwrap(target) switch
+        {
+            IFieldReferenceOperation field when ReceiverKey(field.Instance, field.Field.IsStatic) is { } receiver
+                => receiver + "." + field.Field.OriginalDefinition.ToDisplayString(),
+            IPropertyReferenceOperation { Property.IsIndexer: false } property when ReceiverKey(property.Instance, property.Property.IsStatic) is { } receiver
+                => receiver + "." + property.Property.OriginalDefinition.ToDisplayString(),
+            _ => null,
+        };
+
+    private string? EventSlotKey(IEventAssignmentOperation subscription)
+        => OperationHelpers.Unwrap(subscription.EventReference) is IEventReferenceOperation reference
+           && ReceiverKey(reference.Instance, reference.Event.IsStatic) is { } receiver
+           && OperationHelpers.Unwrap(subscription.HandlerValue) is ILocalReferenceOperation handler
+           && _context.IsNeverReassigned(handler.Local)
+            ? receiver + "." + reference.Event.OriginalDefinition.ToDisplayString() + "(" + VariableKey(handler.Local) + ")"
+            : null;
+
+    /// <summary>A receiver that is the same object every time this function names it, or null.</summary>
+    private string? ReceiverKey(IOperation? instance, bool isStatic)
+    {
+        if (isStatic)
+        {
+            return "static";
+        }
+
+        return OperationHelpers.Unwrap(instance) switch
+        {
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => "this",
+            ILocalReferenceOperation local when _context.IsNeverReassigned(local.Local) => VariableKey(local.Local),
+            IParameterReferenceOperation parameter when _context.IsNeverReassigned(parameter.Parameter) => VariableKey(parameter.Parameter),
+            IFieldReferenceOperation { Field.IsReadOnly: true } field when ReceiverKey(field.Instance, field.Field.IsStatic) is { } outer
+                => outer + "." + field.Field.Name,
+            _ => null,
+        };
+    }
+
+    private static string VariableKey(ISymbol variable)
+        => variable.Name + "@" + (variable.Locations.Length > 0 ? variable.Locations[0].SourceSpan.Start : -1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The <c>finally</c> that runs after a store on every path, exceptions included: the innermost <c>try</c> (with a
+    /// <c>finally</c>) whose block contains the store, or one that is the next statement after the store's.
+    /// </summary>
+    private static FinallyClauseSyntax? GuardingFinally(SyntaxNode node)
+    {
+        var innermost = true;
+        for (var current = node; current is not null; current = current.Parent)
+        {
+            if (current is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MemberDeclarationSyntax)
+            {
+                return null;
+            }
+
+            if (current is not StatementSyntax statement)
+            {
+                continue;
+            }
+
+            if (statement.Parent is BlockSyntax block)
+            {
+                if (block.Parent is TryStatementSyntax { Finally: { } inside } enclosing && enclosing.Block == block)
+                {
+                    return inside;
+                }
+
+                // Only straight after the store itself: after an enclosing statement, more of it may run (and throw) first.
+                var index = block.Statements.IndexOf(statement);
+                if (innermost && index + 1 < block.Statements.Count && block.Statements[index + 1] is TryStatementSyntax { Finally: { } next })
+                {
+                    return next;
+                }
+            }
+
+            innermost = false;
+        }
+
+        return null;
+    }
+
+    /// <summary>The <c>finally</c> a write is in, within this function (not in a lambda or local function inside it).</summary>
+    private static FinallyClauseSyntax? EnclosingFinally(SyntaxNode node)
+    {
+        for (var current = node; current is not null; current = current.Parent)
+        {
+            switch (current)
+            {
+                case FinallyClauseSyntax clause:
+                    return clause;
+                case AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MemberDeclarationSyntax:
+                    return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a store target (<c>w.Hook</c>, <c>w.Waits.AfterCollect</c>) is a member of the owner itself, or of an
+    /// object only the owner holds: an <c>[Owns]</c> member, or a readonly field or get-only property the owner creates
+    /// in its declaration (<c>Waits { get; } = new()</c>). A delegate kept there lives and dies with the owner. A member
+    /// in between that may hold a shared object (passed in, or set from outside) doesn't count: the delegate could
+    /// outlive the owner there.
+    /// </summary>
+    private bool IsHeldBy(IOperation target, int owner)
+    {
+        var current = OperationHelpers.Unwrap(target);
+        var slot = true;
+        while (current is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false })
+        {
+            var (member, instance) = current is IFieldReferenceOperation field
+                ? ((ISymbol)field.Field, field.Instance)
+                : (((IPropertyReferenceOperation)current).Property, ((IPropertyReferenceOperation)current).Instance);
+            if (member.IsStatic || (!slot && !IsOwnPart(member)))
+            {
+                return false;
+            }
+
+            slot = false;
+            current = OperationHelpers.Unwrap(instance);
+        }
+
+        return !slot && current is not null && _context.Resolve(current) == owner;
+    }
+
+    /// <summary>A member whose object belongs to its containing object: <c>[Owns]</c>, or created in its own readonly declaration.</summary>
+    private static bool IsOwnPart(ISymbol member)
+    {
+        if (OwnershipModel.IsOwnsMember(member))
+        {
+            return true;
+        }
+
+        if (member is not (IFieldSymbol { IsReadOnly: true } or IPropertySymbol { SetMethod: null }))
+        {
+            return false;
+        }
+
+        foreach (var reference in member.DeclaringSyntaxReferences)
+        {
+            var initializer = reference.GetSyntax() switch
+            {
+                VariableDeclaratorSyntax declarator => declarator.Initializer,
+                PropertyDeclarationSyntax property => property.Initializer,
+                _ => null,
+            };
+
+            if (initializer?.Value is BaseObjectCreationExpressionSyntax)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// A delegate escapes when it is returned, stored outside a local, subscribed to an event, added to a collection,
     /// or handed to something that runs it later (<c>Task.Run</c>, <c>StartNew</c>, <c>ContinueWith</c>, the thread
     /// pool) without waiting for it. Synchronous callbacks (LINQ, <c>List.ForEach</c>) and awaited work stay.
     /// </summary>
-    private DelegateFate DelegateDestination(IOperation value, RootRole role, out ISymbol? local)
+    private DelegateFate DelegateDestination(IOperation value, RootRole role, out ISymbol? local, out IOperation? storedBy)
     {
         local = null;
+        storedBy = null;
         var consumer = OperationHelpers.GetConsumer(value, out var child);
         switch (consumer)
         {
@@ -492,10 +747,12 @@ internal sealed class OwnershipTransfer
                     case IDiscardOperation:
                         return DelegateFate.Stays;
                     default:
+                        storedBy = assignment;
                         return DelegateFate.Escapes; // a field, property, static, or element
                 }
 
             case IEventAssignmentOperation { Adds: true } subscription when subscription.HandlerValue == child:
+                storedBy = subscription;
                 return DelegateFate.Escapes;
 
             case IArgumentOperation { Parameter: { } parameter, Parent: IInvocationOperation call }:
@@ -1248,6 +1505,7 @@ internal sealed class OwnershipTransfer
         if (ChainAction(top) is Action.Give or Action.ImplicitGive or Action.HandOff or Action.Escape or Action.StoreEscape)
         {
             _state[owner] |= OwnState.ViewEscaped;
+            _state.SetHook(owner, FlowState.UnknownPool);
             _escapedViews[owner] = $"'{top.Syntax}', a view into it,";
         }
     }
