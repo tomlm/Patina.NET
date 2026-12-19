@@ -74,19 +74,22 @@ internal sealed class FlowState
     private readonly OwnState[] _values;
     private readonly int[] _pools;
     private readonly int[] _links;
+    private readonly int[] _hooks;
 
     public FlowState(int count)
     {
         _values = new OwnState[count];
         _pools = new int[count];
         _links = new int[count];
+        _hooks = new int[count];
     }
 
-    private FlowState(OwnState[] values, int[] pools, int[] links)
+    private FlowState(OwnState[] values, int[] pools, int[] links, int[] hooks)
     {
         _values = values;
         _pools = pools;
         _links = links;
+        _hooks = hooks;
     }
 
     /// <summary>
@@ -97,6 +100,16 @@ internal sealed class FlowState
     public int GetLink(int variable) => _links[variable];
 
     public void SetLink(int variable, int link) => _links[variable] = link;
+
+    /// <summary>
+    /// For an owner whose <see cref="OwnState.ViewEscaped"/> comes only from lambdas stored in one restorable slot (a
+    /// hook put back in a <c>finally</c>): that slot's key; 0 when none, <see cref="UnknownPool"/> when the escape can't be
+    /// undone (run later, returned, another slot) or paths disagree. Same flat lattice as pool keys. Overwriting the slot
+    /// ends the escape.
+    /// </summary>
+    public int GetHook(int variable) => _hooks[variable];
+
+    public void SetHook(int variable, int hook) => _hooks[variable] = hook;
 
     /// <summary>The pool key of the rental the variable holds (see <see cref="FunctionContext.GetPoolKey"/>).</summary>
     public int GetPool(int variable) => _pools[variable];
@@ -111,7 +124,7 @@ internal sealed class FlowState
         set => _values[variable] = value;
     }
 
-    public FlowState Clone() => new((OwnState[])_values.Clone(), (int[])_pools.Clone(), (int[])_links.Clone());
+    public FlowState Clone() => new((OwnState[])_values.Clone(), (int[])_pools.Clone(), (int[])_links.Clone(), (int[])_hooks.Clone());
 
     /// <summary>Joins <paramref name="other"/> into this state (bitwise OR per variable). Returns whether anything changed.</summary>
     public bool JoinFrom(FlowState other)
@@ -137,6 +150,13 @@ internal sealed class FlowState
             if (link != _links[i])
             {
                 _links[i] = link;
+                changed = true;
+            }
+
+            var hook = JoinPool(_hooks[i], other._hooks[i]);
+            if (hook != _hooks[i])
+            {
+                _hooks[i] = hook;
                 changed = true;
             }
         }

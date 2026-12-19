@@ -34,3 +34,71 @@ public static class SelfStoredCallbacks
         probe.Waits.Collected(0);
     }
 }
+
+public static class Seams
+{
+    public static Action? Current { get; set; }
+
+    public static event Action? Changed;
+}
+
+public sealed class Reaper
+{
+    public static Reaper Instance { get; } = new();
+
+    public Func<int, int>? Watch { get; set; }
+}
+
+public static class RestoredHooks
+{
+    /// <summary>A test swaps a static seam and puts the old one back before the token source is released (issue #108).</summary>
+    public static void SwapStatic()
+    {
+        var previous = Seams.Current;
+        using var cts = new CancellationTokenSource();
+        Seams.Current = () => cts.Cancel();
+        try
+        {
+            Seams.Current?.Invoke();
+        }
+        finally
+        {
+            Seams.Current = previous;
+        }
+    }
+
+    public static void SwapInstanceHook()
+    {
+        var reaper = Reaper.Instance;
+        var watch = reaper.Watch;
+        using var cts = new CancellationTokenSource();
+        reaper.Watch = pid =>
+        {
+            cts.Cancel();
+            return watch?.Invoke(pid) ?? 0;
+        };
+        try
+        {
+            reaper.Watch?.Invoke(1);
+        }
+        finally
+        {
+            reaper.Watch = watch;
+        }
+    }
+
+    public static void Subscribe()
+    {
+        using var cts = new CancellationTokenSource();
+        Action handler = () => cts.Cancel();
+        Seams.Changed += handler;
+        try
+        {
+            cts.Token.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            Seams.Changed -= handler;
+        }
+    }
+}

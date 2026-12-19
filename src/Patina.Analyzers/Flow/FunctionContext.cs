@@ -962,6 +962,61 @@ internal sealed class FunctionContext
             _ => false,
         };
 
+    private readonly Dictionary<ISymbol, bool> _neverReassigned = new(SymbolEqualityComparer.Default);
+
+    /// <summary>
+    /// Whether a local or by-value parameter of this function holds the same object throughout: declared here, and never
+    /// written after its declaration (no assignment, compound assignment, deconstruction, <c>++</c>, or <c>ref</c>/<c>out</c>
+    /// argument), not in a nested lambda or local function either. Its members then name the same place each time.
+    /// </summary>
+    public bool IsNeverReassigned(ISymbol symbol)
+    {
+        if (symbol is not (ILocalSymbol { IsRef: false } or IParameterSymbol { RefKind: RefKind.None or RefKind.In })
+            || !SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, Function))
+        {
+            return false;
+        }
+
+        if (_neverReassigned.TryGetValue(symbol, out var known))
+        {
+            return known;
+        }
+
+        var result = true;
+        foreach (var operation in Graph.OriginalOperation.DescendantsAndSelf())
+        {
+            var written = operation switch
+            {
+                ISimpleAssignmentOperation assignment => assignment.Target,
+                ICompoundAssignmentOperation compound => compound.Target,
+                ICoalesceAssignmentOperation coalesce => coalesce.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
+                IDeconstructionAssignmentOperation deconstruction => deconstruction.Target,
+                _ => null,
+            };
+
+            if (written is not null && Writes(written, symbol))
+            {
+                result = false;
+                break;
+            }
+        }
+
+        _neverReassigned[symbol] = result;
+        return result;
+
+        // x = ..., (x, y) = ..., var (x, y) = ...: the variable itself, not a member of it (x.Hook = ...).
+        static bool Writes(IOperation target, ISymbol symbol)
+            => OperationHelpers.Unwrap(target) switch
+            {
+                ITupleOperation tuple => tuple.Elements.Any(element => Writes(element, symbol)),
+                IDeclarationExpressionOperation declaration => Writes(declaration.Expression, symbol),
+                { } other => GetAssignableSymbol(other) is { } written && SymbolEqualityComparer.Default.Equals(written, symbol),
+                null => false,
+            };
+    }
+
     /// <summary>A field or (non-indexer) property of <c>this</c>, as its original definition.</summary>
     public static ISymbol? GetThisMember(IOperation? operation)
         => OperationHelpers.Unwrap(operation) switch
