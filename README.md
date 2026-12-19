@@ -138,7 +138,7 @@ s.ReadByte();                                    // PAT002: 's' is used after it
 | `[NoCopy]` | A generic that never copies its `T`, so `[Owned]` (non-copyable) types may use it; other generics are reported (PAT026) |
 | `[Consuming]` / `[return: This]` | Receiver contracts: a method that takes ownership of `this` (`Build()`, `Complete()`), and a fluent method that returns `this` with the receiver's ownership (PAT027-PAT031) |
 | `[ArenaObject]` / `[return: RegionOf]` / `[StoredIn]` | Arena regions: objects from an arena are shared freely inside its region but can't leave it, through a static, a heap object, a return, a parameter that may keep them, or a task's lambda, or be used after the arena's `Reset()` (PAT032-PAT035) |
-| `Own.Give`, `Take`, `Replace`, `Escape`, `Claim`, `Forget` | Explicit hand-offs where a signature can't say it; PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
+| [`Own.Give`, `Take`, `Replace`, `Escape`, `Claim`, `Forget`](docs/OwnHelper.md) | Explicit hand-offs where a signature can't say it (see [below](#the-own-helper)); PAT019 inventories the unverified ones, the way a Rust codebase audits `unsafe` |
 
 A fluent builder needs only its receiver contracts:
 
@@ -159,14 +159,33 @@ b.Build();                                              // b is given to Build
 b.Url("y");                                             // PAT002: 'b' is used after it was consumed by 'Build()'
 ```
 
-`Own.Give(x)` gives a variable's value away and resets the variable to `default`, even a `using` variable, so the
-`using` (or an `x?.Dispose()` in a `finally`) then releases nothing, while any other use is still PAT002. `Own.Take(ref x)` takes
-the value out and leaves the variable empty and usable, and `Own.Replace(ref _field, value)` stores a new value and disposes the old.
-
-**[Annotations →](docs/Annotations.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
+**[Annotations →](docs/Annotations.md)** · **[The `Own` helper →](docs/OwnHelper.md)** · **[Generated Dispose →](docs/GeneratedDispose.md)**
 
 For libraries you don't control, a one-line-per-API **[ownership manifest](docs/Manifest.md)** says the same
 things, and a library can ship its manifest in its package.
+
+### The `Own` helper
+
+C# has no move: after you hand a value to a new owner, your variable still points at it, and a `using` you wrote for it
+would dispose what the new owner now holds. `Own.Give` is the move. It hands the value on and empties the variable, so
+the `using` covers every path where you still own the value (an exception, an early return) and does nothing on the
+path where you gave it away:
+
+```csharp
+using var first = new Resource();
+var second = await OpenSecondAsync();     // throws: the using disposes first
+return new Pair(Own.Give(first), second); // succeeds: Pair owns first, and the using disposes nothing
+```
+
+| Helper | Use it when |
+| --- | --- |
+| `Own.Give(x)` | You hand a value on, and a `using` or `finally` would still release `x` |
+| `Own.Take(ref x)` | You take a value out of a variable or field that stays in use |
+| `Own.Replace(ref _field, v)` | You overwrite an owned field: the old value is disposed |
+| `Own.Claim(call())` | An API gives you ownership but doesn't declare it |
+| `Own.Escape(x)` / `Own.Forget(x)` | Something Patina can't see will release it / nobody will, on purpose |
+
+**[The `Own` helper →](docs/OwnHelper.md)**
 
 ## 3. Patina.Runtime - (OPTIONAL) Classes for high performance allocations
 
@@ -248,7 +267,8 @@ Rules that are already errors stay errors, and the Info rules (PAT013, PAT019, P
 - [What Patina checks without annotations](docs/Analysis.md): what is tracked, the conventions, examples, and limits
   (Patina doesn't track owned values stored in array elements or behind raw pointers, so a value leaked from an array
   slot isn't reported)
-- [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns, the `Own` helper
+- [Annotations](docs/Annotations.md): ownership transfer, owner types, owning collections, try-patterns
+- [The `Own` helper](docs/OwnHelper.md): `Own.Give` and the other explicit hand-offs, and why C# needs them
 - [Generated Dispose](docs/GeneratedDispose.md): `Dispose`/`DisposeAsync` written from `[Owns]` fields
 - [NoGC](docs/NoGC.md): compile-time allocation checking for hot paths, and `AllocationAssert` to confirm it at run time
 - [Ownership manifest](docs/Manifest.md): describing libraries, shipping a manifest, and `patina manifest`

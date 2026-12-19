@@ -57,7 +57,7 @@ samples/
   Patina.Samples/             real-world-shaped code; builds with zero warnings
 docs/
   history/original-design.md  the original implementation plan, kept for history
-  Analysis.md, Annotations.md, GeneratedDispose.md, Manifest.md, NoGC.md, Recyclable.md, NativeObjects.md,
+  Analysis.md, Annotations.md, OwnHelper.md, GeneratedDispose.md, Manifest.md, NoGC.md, Recyclable.md, NativeObjects.md,
   Runtime.md, PooledMemory.md, NativeMemory.md
   coverage.md                 which of the mistakes Rust's compiler prevents Patina catches
   rules/                      one page per diagnostic

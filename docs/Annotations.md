@@ -3,8 +3,10 @@
 Patina's defaults (see [What Patina checks without annotations](Analysis.md)) cover code that creates, uses, and
 releases values in one place. Ownership that crosses a boundary (a constructor that keeps a stream, a factory that
 hands one out, a collection that owns its elements, a try-method that keeps its argument only on success) needs one
-attribute to say so. The attributes and the `Own` helper live in the `Patina.Annotations` package, which `Patina.NET`
-includes.
+attribute to say so. The attributes live in the `Patina.Annotations` package, which `Patina.NET` includes.
+
+This page covers the attributes and how to use them. Hand-offs written in code rather than in a signature
+(`Own.Give`, `Own.Take` and the rest) are in [The `Own` helper](OwnHelper.md).
 
 Library authors can annotate a public API with just `Patina.Annotations` (no analyzer; no dependencies on .NET 8+; System.Runtime.CompilerServices.Unsafe on netstandard2.0). Consumers
 who use `Patina.NET` get those contracts checked automatically, because the analyzer reads the attributes from
@@ -64,8 +66,8 @@ using var tail = new LogTail(s, Console.Out);    // 's' is given away: no leak r
 s.ReadByte();                                    // PAT002: used after give
 ```
 
-`Own.Give(s)` is optional at the call site; write it when you want the hand-off to stand out. It also empties `s`
-(see [Giving a value away](#giving-a-value-away-owngive)). `Give` is what Rust and C++ call a move.
+Nothing else is needed at the call site. To make the hand-off stand out, or to empty `s` so a `using` on it releases
+nothing, see [`Own.Give`](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable).
 
 ## Collections that own their elements
 
@@ -185,9 +187,9 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
 ```
 
 - **Call sites of `[Consuming]`:** the receiver must be owned: an owned local, a temporary, or a field taken out
-  first (`Own.Take(ref _builder).Build()`). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
+  first (with [`Own.Take`](OwnHelper.md#owntake-take-it-out-and-keep-the-variable)). A borrowed receiver (an unannotated, `in`, or `ref` parameter, a field, or
   `this` in a method that only borrows it) is PAT028. So is `b.Url("x").Build()`: `Url` returns a borrow of `b`; write
-  `b.Build()` or start the chain from `Own.Give(b)`.
+  `b.Build()`, or give `b` away first with [`Own.Give`](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable).
 - **Inside a `[Consuming]` method,** `this` is owned like an `[Owns]` parameter: release it (`Dispose()`), give it away
   (`return this`, pass it to an `[Owns]` parameter), or take its `[Owns]` fields out, on every path (PAT001). Owned
   structs work the same way (`[Consuming] public void Commit()` on an owned `Transaction` struct of your own). The containing type must be
@@ -197,37 +199,6 @@ b.Url("y");                  // PAT002: 'b' is used after it was consumed by 'Bu
   implementations inherit the contract: they must return `this` too, and should say so with `[return: This]` (PAT030).
   Abstract and interface declarations are trusted.
 - A method can't be both (PAT031): returning the receiver hands ownership straight back.
-
-## Giving a value away: `Own.Give`
-
-`Own.Give(x)` is the one way to give a value away explicitly. It returns the value and clears the variable it came
-from (to `default`: null for a class), so `x` is empty afterwards. Its parameter is `in`, so C# passes a reference to
-the variable itself, with or without `in` written at the call site, and it does so for a `using` variable too, which C#
-won't pass by `ref`. The `using` then disposes an empty value, which does nothing:
-
-```csharp
-using var buf = frames.New(4096);
-if (urgent) { queue.Enqueue(Own.Give(buf)); continue; }   // buf is now empty
-Process(buf.Span);                                         // the using returns buf only if it's still here
-```
-
-No `try`/`finally`, no flag: the drop on the paths that keep the value is still the `using`'s. It works the same for
-structs and classes, `using` variables and ordinary locals, parameters and fields.
-
-- **Afterwards** `x` is given away: reading it is PAT002 (PAT003 after a conditional give) until it is assigned
-  again. Disposing what is left (its `using`, `x?.Dispose()`, or `x.Dispose()` on a struct) and assigning it a new
-  value are quiet. The result is owned by whoever receives it; a discarded `Own.Give(x);` is PAT008.
-- **A `using` variable** given away with `Own.Give` is fine. Handing it off any other way (returning it, storing it,
-  passing it straight to an `[Owns]` parameter) is PAT009, because the `using` would dispose a value someone else now
-  owns. PAT009's code fix wraps the hand-off in `Own.Give(...)`. This is why `Give` takes `in` and not `ref`: C# won't
-  pass a `using` variable by `ref` (CS1657), but `in` passes a reference to the variable itself, which `Give` clears.
-  The parameter is `in` for the call site's sake; `Give` does write through it.
-- **A field:** `Own.Give(_field)` empties the field, like `Own.Take(ref _field)`. On a `readonly` field it clears the
-  field as well, which surprises readers, so PAT048 (Info) notes it.
-- **A value that isn't a variable** (a property, a method's result): there is nothing to clear, and the value is simply
-  handed on.
-- **The type's `Dispose`** must do nothing on an empty value: a `default` struct. Patina.Runtime's owned structs do, and
-  so does every `Dispose` Patina generates.
 
 ## Allocators
 
@@ -340,62 +311,3 @@ Generic methods and delegate types that take the type parameter only by referenc
 
 `[Owns]` fields also drive a source generator that writes `Dispose`/`DisposeAsync` for you. See
 [Generated Dispose](GeneratedDispose.md).
-
-## The `Own` helper
-
-```csharp
-public static class Own
-{
-    public static T Give<[NoCopy] T>(in T value);              // give to a new owner and clear the source (default, or null)
-    public static T Take<[NoCopy] T>(ref T? location);         // take the value out and clear the source (null, or default for a struct)
-    public static void Replace<[NoCopy] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
-    public static T Escape<[NoCopy] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
-    public static T Claim<[NoCopy] T>(T value);                // take ownership from an API that doesn't declare it
-    public static void Forget<[NoCopy] T>(T value);            // deliberate leak: still usable, never released
-}
-```
-
-For code Patina can't see into, such as an unannotated library or a background handler, ownership crosses the
-boundary explicitly:
-
-| You write | Meaning | Afterwards |
-| --- | --- | --- |
-| `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
-| `foo(Own.Give(x))` | `foo` takes it, even if it doesn't declare `[Owns]`, and `x` is reset to `default` | `x` is given away: reading it is PAT002 until it is assigned again, but dropping what is left (its `using`, `x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned; no PAT008 for the hand-off |
-| `foo(Own.Take(ref x))` | Take the value out and leave the variable empty, like Rust's `mem::take` | `x` is empty and usable: assign it again or leave it |
-| `Own.Replace(ref _field, next)` | Overwrite an owned field or element, dropping what it held, like Rust's assignment to an owned place | `next` is given to `_field`; the old value was disposed (nothing for an empty slot) |
-| `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
-| `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
-
-`Own.Claim` and `Own.Give` into an unannotated parameter are assertions Patina can't verify. When the API is
-yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a manifest line: one declaration covers every
-caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is PAT018.
-Because `Own.Give` clears, it suits code that drops every owned local at the end of its scope, as generated code often does:
-
-```csharp
-var buffer = ArrayPool<byte>.Shared.New(16);
-try
-{
-    if (done) Keeper.Keep(Own.Give(buffer));      // given away on this path
-    buffer[0] = 1;                                // PAT003: may be used after it was given away
-}
-finally
-{
-    buffer.Dispose();                             // quiet: a no-op where it was given away, a release where it wasn't
-}
-```
-
-`Own.Replace(ref slot, value)` is assignment to an owned place: it stores `value` (given to it, like any `[Owns]`
-argument), then disposes what the slot held, so the old value is dropped rather than leaked. The new value is stored
-first, so the slot holds it even if the old value's `Dispose` throws; an empty slot (`null`, or a `default` struct)
-drops nothing, and an owned struct is disposed in place, without boxing. It works on fields, array elements and `ref`
-locals alike:
-
-```csharp
-[Owns] private RentedArray<byte> _frame;
-
-public void Resize(int size) => Own.Replace(ref _frame, ArrayPool<byte>.Shared.New(size));
-```
-
-Every unverified assertion is listed as PAT019 (Info): set `dotnet_diagnostic.PAT019.severity = warning` to review
-them all, or `error` to forbid them, the way a Rust codebase audits `unsafe`.

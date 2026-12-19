@@ -48,6 +48,7 @@ public sealed class Connection : IDisposable
 
 ## Documentation
 
-- [Annotations](https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md): every attribute, the `Own` helper, and examples
+- [Annotations](https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md): every attribute, and examples
+- [The `Own` helper](https://github.com/tomlm/Patina.NET/blob/main/docs/OwnHelper.md): `Own.Give` and the other explicit hand-offs, and why C# needs them
 - [NoGC](https://github.com/tomlm/Patina.NET/blob/main/docs/NoGC.md): compile-time allocation checking
 - [Patina.NET](https://github.com/tomlm/Patina.NET): the analyzer and full documentation

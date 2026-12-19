@@ -14,7 +14,7 @@ yourself.
 | 2 | Use after move | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
 | 3 | Double free | ✅ [PAT004](rules/PAT004.md), [PAT011](rules/PAT011.md) |
 | 4 | Leak (forgot to free) | ✅ [PAT001](rules/PAT001.md) / [PAT006](rules/PAT006.md) / [PAT008](rules/PAT008.md); strict also tracks every `IDisposable` |
-| 5 | Drop after a conditional move | ✅ [PAT001](rules/PAT001.md) / [PAT003](rules/PAT003.md); a value keeps its `using` and is given away with [`Own.Give(x)`](Annotations.md#giving-a-value-away-owngive), which empties the variable |
+| 5 | Drop after a conditional move | ✅ [PAT001](rules/PAT001.md) / [PAT003](rules/PAT003.md); a value keeps its `using` and is given away with [`Own.Give(x)`](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable), which empties the variable |
 | 6 | Implicit copy, two owners | ✅ [PAT010](rules/PAT010.md) ¹ |
 | 7 | Owned value in a copying generic | ✅ [PAT026](rules/PAT026.md) |
 | 8 | Owned value escapes to unowned storage | ✅ [PAT005](rules/PAT005.md) |
