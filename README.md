@@ -4,11 +4,13 @@
 
 <img width="962" height="546" alt="image" src="https://github.com/user-attachments/assets/ab566398-b077-49b5-8fe3-02975f981e54" />
 
-# [Overview](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
-
+# Overview
 **Compile-time ownership checking for .NET.** 
 
 Patina is a Roslyn analyzer and source generator that brings Rust-style ownership and borrow rules to the resources .NET developers already manage by hand: **disposables**, **pooled buffers**, and **native memory**.
+
+[Presentation](https://1drv.ms/p/c/8dc85127f8ce2f12/IQDlxPOIYHeETaiYexfDubagAeXxzmgSsagmzfbOJe-D3dU?e=H757bu)
+
 
 ---
 
@@ -166,7 +168,7 @@ the value out and leaves the variable empty and usable, and `Own.Replace(ref _fi
 For libraries you don't control, a one-line-per-API **[ownership manifest](docs/Manifest.md)** says the same
 things, and a library can ship its manifest in its package.
 
-## 3. Patina.Runtime - Classes for high performance allocations
+## 3. Patina.Runtime - (OPTIONAL) Classes for high performance allocations
 
 Fast code avoids the GC by renting buffers, pooling objects and allocating from arenas, and every one of those is a
 lifetime you manage by hand. Patina.Runtime replaces the rent/try/finally/return idiom, and the
