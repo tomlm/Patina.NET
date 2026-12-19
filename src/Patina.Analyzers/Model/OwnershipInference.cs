@@ -508,7 +508,9 @@ internal sealed class OwnershipInference
     {
         foreach (var reference in References(body, parameter))
         {
-            if (TakesOwnership(method, reference))
+            // A release on a path that always ends in a throw is cleanup on failure ('catch { p.Dispose(); throw; }'):
+            // on success the caller keeps the value, so it doesn't make the parameter owning.
+            if (TakesOwnership(method, reference) && !OperationHelpers.AlwaysThrowsAfter(reference))
             {
                 return true;
             }
