@@ -337,8 +337,10 @@ The generated code compiles in any project, from .NET Framework and netstandard2
 C# 9 on, and without them before that. Where `Own.Give` can't be written for the target, calling it is a compile error
 that says what to change (see [The `Own` helper](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)).
 
-**A project that references Patina.Annotations 3.x** (the package these types came from before Patina 4.0, which is
-no longer published) gets nothing generated, and the package's types are used.
+**A project that references Patina.Annotations** (the package these types came from before Patina 4.0, now retired)
+gets nothing generated, and the package's types are used. A direct reference is warned about (PATINA001): remove it,
+and the generated types take over with no code changes. Patina.Annotations 4.0 is its final release: the same types,
+plus that warning.
 
 **A project with its own copies** of the attributes in source sets `PatinaGenerateAnnotations` to `false`, or the two
 definitions clash:

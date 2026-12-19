@@ -63,4 +63,19 @@
     </PropertyGroup>
   </Target>
 
+  <!--
+    A project that references Patina.Annotations itself is told to remove it: Patina.NET generates the same types, so it
+    needs no code changes. Only a direct reference, which the project can remove, not one that comes through a library.
+    Patina.Annotations 4.0 gives this warning itself (and sets _PatinaAnnotationsRetiredWarning), so it isn't given
+    twice; this one reaches projects still on 3.x. Suppress with <NoWarn>$(NoWarn);PATINA001</NoWarn>.
+  -->
+  <Target Name="PatinaAnnotationsReferenced" BeforeTargets="CoreCompile" Condition="'$(_PatinaAnnotationsRetiredWarning)' != 'true'">
+    <ItemGroup>
+      <_PatinaAnnotationsPackageReference Include="@(PackageReference)" Condition="'%(Identity)' == 'Patina.Annotations'" />
+    </ItemGroup>
+    <Warning Condition="'@(_PatinaAnnotationsPackageReference)' != ''"
+             Code="PATINA001"
+             Text="Patina.Annotations is retired: remove the reference to it. Patina.NET 4.0 writes these attributes and Own into your project, so your code doesn't change. See https://github.com/tomlm/Patina.NET/blob/main/docs/Annotations.md#where-the-attributes-come-from" />
+  </Target>
+
 </Project>

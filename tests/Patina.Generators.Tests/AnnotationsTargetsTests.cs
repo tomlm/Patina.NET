@@ -76,7 +76,42 @@ public class AnnotationsTargetsTests
         Assert.Contains("Patina.Generators.dll", output);
     }
 
-    private static string MSBuild(string targetFramework, string properties, string items, string arguments, string? targets = null)
+    [Fact]
+    public void A_direct_reference_to_Patina_Annotations_is_told_to_remove_it()
+    {
+        var output = MSBuild("net8.0", "", "<PackageReference Include=\"Patina.Annotations\" Version=\"3.0.2\" />", "-t:PatinaAnnotationsReferenced");
+
+        var warning = Assert.Single(Warnings(output));
+        Assert.Contains("Patina.Annotations is retired: remove the reference", warning);
+    }
+
+    [Fact]
+    public void A_Patina_Annotations_assembly_that_isnt_a_package_reference_is_not_warned_about()
+    {
+        // As when it comes through a library: the project can't remove it.
+        var output = MSBuild("net8.0", "", $"<Reference Include=\"{typeof(Patina.Own).Assembly.Location}\" />", "-t:PatinaAnnotationsReferenced");
+
+        Assert.Empty(Warnings(output));
+    }
+
+    [Fact]
+    public void With_the_final_Patina_Annotations_the_warning_is_given_once()
+    {
+        // Patina.Annotations 4.0 warns from its own build targets; Patina.NET's then stays quiet.
+        var packageTargets = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(TargetsPath())!, "..", "..", "Patina.Annotations", "build", "Patina.Annotations.targets"));
+        var items = "<PackageReference Include=\"Patina.Annotations\" Version=\"3.0.2\" />";
+
+        var output = MSBuild("net8.0", "", items, "-t:PatinaAnnotationsRetired;PatinaAnnotationsReferenced", extraImport: packageTargets);
+
+        var warning = Assert.Single(Warnings(output));
+        Assert.Contains("add it as a development dependency", warning);
+    }
+
+    /// <summary>The distinct PATINA001 warnings (the console logger can repeat a warning in its summary).</summary>
+    private static string[] Warnings(string output)
+        => output.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("warning PATINA001", StringComparison.Ordinal)).Distinct().ToArray();
+
+    private static string MSBuild(string targetFramework, string properties, string items, string arguments, string? targets = null, string? extraImport = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "patina-targets-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -96,6 +131,7 @@ public class AnnotationsTargetsTests
                     {items}
                   </ItemGroup>
                   <Import Project="{targets ?? TargetsPath()}" />
+                  {(extraImport is null ? "" : $"<Import Project=\"{extraImport}\" />")}
                   <Target Name="PatinaPrintSymbols" DependsOnTargets="PatinaAnnotationSymbols">
                     <Message Importance="high" Text="PATINA_SYMBOLS=$(DefineConstants)" />
                   </Target>

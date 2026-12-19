@@ -45,6 +45,17 @@ return () => log.WriteByte(1);          // PAT021: the lambda outlives the strea
 
 Requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
 
+## Changes in 4.0
+
+- **No more Patina.Annotations dependency.** Patina.NET writes the attributes and the `Own` helper into your project
+  as internal types, so it is the only package you need. Remove any `Patina.Annotations` reference: your code doesn't
+  change. Its final release (4.0) warns (PATINA001) until you do.
+- **A development dependency:** nothing of Patina.NET reaches your package's consumers.
+- **Annotations only:** `<PatinaAnalyze>false</PatinaAnalyze>` keeps the attributes and generators without the analyzer.
+- **`Own.Give` on netstandard2.0 or .NET Framework** needs the `System.Runtime.CompilerServices.Unsafe` package.
+
+[All changes](https://github.com/tomlm/Patina.NET#changes)
+
 ## Related packages
 
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): array pools (`ArrayPool<T>.New`), object pools

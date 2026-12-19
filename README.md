@@ -288,6 +288,24 @@ build: for a library that declares its ownership contract for its consumers with
 - [Patina.Runtime.Native](docs/NativeMemory.md): array pools, object pools, arenas and a heap over native memory
 - [Building from source](docs/Building.md)
 
+## Changes
+
+### 4.0
+
+- **No more Patina.Annotations dependency.** Patina.NET writes the attributes and the `Own` helper into your project
+  as internal types, so it is the only package you need, and nothing of it ships with your assembly. Remove any
+  `Patina.Annotations` reference: your code doesn't change. Its final release (4.0) keeps the same types and warns
+  (PATINA001) until you do. **[Where the attributes come from →](docs/Annotations.md#where-the-attributes-come-from)**
+- **Patina.NET is a development dependency,** so it never flows to your package's consumers. A library still passes
+  its `[Owns]` and `[return: Owned]` contract on to them.
+- **Annotations only:** `<PatinaAnalyze>false</PatinaAnalyze>` keeps the attributes, `Own` and generated `Dispose`,
+  without analyzing your own code.
+- **`Own.Give` on netstandard2.0 or .NET Framework** needs the `System.Runtime.CompilerServices.Unsafe` package
+  (`System.Memory` brings it), which Patina.Annotations used to bring. Without it, calling `Own.Give` is a compile
+  error that says so. **[More →](docs/OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)**
+- **A project with its own copies of the attributes** in source sets `<PatinaGenerateAnnotations>false</PatinaGenerateAnnotations>`.
+- **Patina.Runtime** no longer depends on Patina.Annotations.
+
 ## Roadmap
 
 - **`patina` CLI:** package [`patina manifest`](docs/Manifest.md) as a `dotnet tool`, and add `patina annotate`, which applies

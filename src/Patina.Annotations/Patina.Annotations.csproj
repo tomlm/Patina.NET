@@ -1,14 +1,43 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The source of the ownership attributes and the Own helper. Not a package: Patina.Generators embeds these files and
-    writes them into every project that uses Patina.NET as internal types (AnnotationsGenerator). This assembly is what
-    the tests reference as a compiled, public copy.
+    The source of the ownership attributes and the Own helper. Patina.Generators embeds these files and writes them into
+    every project that uses Patina.NET as internal types (AnnotationsGenerator); the tests reference this assembly as a
+    compiled, public copy.
+
+    The Patina.Annotations package is retired. 4.0.0 is its final release: the same types and target frameworks as 3.x,
+    so nothing that uses them breaks, plus a build warning (build/Patina.Annotations.targets) and a README that say to
+    remove the reference. After 4.0.0 ships, set IsPackable to false so the package is never published again.
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
     <RootNamespace>Patina</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <PackageId>Patina.Annotations</PackageId>
+    <Title>Patina.Annotations (retired)</Title>
+    <Description>Retired: remove this reference. Patina.NET 4.0 writes the ownership attributes and the Own helper into your project, with no package dependency. This final release keeps the same types so nothing breaks, and warns at build time.</Description>
+    <PackageTags>ownership;idisposable;dispose;annotations;contracts;borrow-checker</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'netstandard2.0'">
+    <!-- Polyfills for netstandard2.0; .NET 8 has them. -->
+    <Compile Remove="NullableAttributes.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      build/ only, not buildTransitive/: the warning reaches the project that references the package, which can remove
+      it, and not projects that get it through a library, which can't.
+    -->
+    <None Include="build\Patina.Annotations.targets" Pack="true" PackagePath="build" />
+  </ItemGroup>
 
 </Project>
