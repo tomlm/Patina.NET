@@ -181,6 +181,10 @@ internal static class OperationHelpers
                 case IConditionalOperation conditional when current == conditional.WhenTrue || current == conditional.WhenFalse:
                     break;
 
+                // After a finally, whatever left the try goes on: a return from its body leaves the method.
+                case ITryOperation tryOperation when current == tryOperation.Finally:
+                    return false;
+
                 // In a catch, the try body and filter ran before; other catches don't run; a finally can't return.
                 case ITryOperation tryOperation when current != tryOperation.Body:
                 case ICatchClauseOperation:

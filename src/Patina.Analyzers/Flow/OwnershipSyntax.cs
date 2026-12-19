@@ -71,10 +71,12 @@ internal static class OwnershipSyntax
     }
 
     /// <summary>
-    /// Whether calling <paramref name="constructor"/> runs no code that could throw: it is a primary constructor (a
-    /// record's positional one) or an implicit one, which only store their arguments; its type declares no field,
-    /// property or event initializer and no static constructor, passes no arguments to its base, and its base
-    /// constructor is the same kind, or <c>object</c>'s. Types from metadata are unknown, so false.
+    /// Whether calling <paramref name="constructor"/> runs no code that could throw. The constructor only stores its
+    /// arguments: a primary constructor (a record's positional one), an implicit one, or one whose body is nothing but
+    /// <c>Member = parameter;</c> into this type's own fields or auto-properties of the parameter's type (no conversion
+    /// that could run user code), with no <c>this(...)</c> and no base arguments. Its type declares no field, property or
+    /// event initializer and no static constructor, and its base's parameterless constructor is the same kind, or
+    /// <c>object</c>'s. Types from metadata are unknown, so false.
     /// </summary>
     public static bool StoresOnly(IMethodSymbol constructor) => StoresOnly(constructor, 0);
 
@@ -96,11 +98,19 @@ internal static class OwnershipSyntax
             return false;
         }
 
-        if (!constructor.IsImplicitlyDeclared
-            && !(constructor.DeclaringSyntaxReferences.Length == 1
-                 && constructor.DeclaringSyntaxReferences[0].GetSyntax() is TypeDeclarationSyntax { ParameterList: not null }))
+        if (!constructor.IsImplicitlyDeclared)
         {
-            return false;
+            var syntax = constructor.DeclaringSyntaxReferences.Length == 1 ? constructor.DeclaringSyntaxReferences[0].GetSyntax() : null;
+            var storesOnly = syntax switch
+            {
+                TypeDeclarationSyntax { ParameterList: not null } => true,
+                ConstructorDeclarationSyntax declared => AssignsParametersOnly(declared, constructor),
+                _ => false,
+            };
+            if (!storesOnly)
+            {
+                return false;
+            }
         }
 
         foreach (var reference in type.DeclaringSyntaxReferences)
@@ -159,4 +169,82 @@ internal static class OwnershipSyntax
 
         return false;
     }
+
+    /// <summary>
+    /// An explicit constructor whose body only copies parameters into this type's own fields or auto-properties of the
+    /// same type (<c>Value = value;</c>, <c>this.value = value;</c>), with no <c>this(...)</c> and no base arguments.
+    /// </summary>
+    private static bool AssignsParametersOnly(ConstructorDeclarationSyntax declaration, IMethodSymbol constructor)
+    {
+        if (declaration.Initializer is { } initializer
+            && (initializer.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.ThisConstructorInitializer)
+                || initializer.ArgumentList.Arguments.Count > 0))
+        {
+            return false;
+        }
+
+        if (declaration.ExpressionBody is { } arrow)
+        {
+            return IsParameterStore(arrow.Expression, constructor);
+        }
+
+        if (declaration.Body is not { } body)
+        {
+            return false;
+        }
+
+        foreach (var statement in body.Statements)
+        {
+            if (statement is not ExpressionStatementSyntax { Expression: var expression } || !IsParameterStore(expression, constructor))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsParameterStore(ExpressionSyntax expression, IMethodSymbol constructor)
+    {
+        if (expression is not AssignmentExpressionSyntax assignment
+            || !assignment.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression)
+            || assignment.Right is not IdentifierNameSyntax source)
+        {
+            return false;
+        }
+
+        var target = assignment.Left switch
+        {
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax name } => name.Identifier.ValueText,
+            IdentifierNameSyntax name when constructor.Parameters.All(p => p.Name != name.Identifier.ValueText) => name.Identifier.ValueText,
+            _ => null,
+        };
+        var parameter = constructor.Parameters.FirstOrDefault(p => p.Name == source.Identifier.ValueText);
+        if (target is null || parameter is null || parameter.RefKind is RefKind.Ref or RefKind.Out)
+        {
+            return false;
+        }
+
+        var members = constructor.ContainingType.GetMembers(target);
+        if (members.Length != 1)
+        {
+            return false;
+        }
+
+        var (memberType, stores) = members[0] switch
+        {
+            IFieldSymbol { IsStatic: false } field => (field.Type, true),
+            // Not abstract, virtual or override: assigning one of those can run an override's setter.
+            IPropertySymbol { IsStatic: false, IsAbstract: false, IsVirtual: false, IsOverride: false, IsExtern: false } property
+                => (property.Type, IsAutoProperty(property)),
+            _ => ((ITypeSymbol?)null, false),
+        };
+        return stores && SymbolEqualityComparer.Default.Equals(memberType, parameter.Type);
+    }
+
+    /// <summary>A property declared with accessors that have no bodies: its setter (or init) only stores to the backing field.</summary>
+    private static bool IsAutoProperty(IPropertySymbol property)
+        => property.DeclaringSyntaxReferences.Length == 1
+           && property.DeclaringSyntaxReferences[0].GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList: { } accessors }
+           && accessors.Accessors.All(a => a.Body is null && a.ExpressionBody is null);
 }
