@@ -89,7 +89,7 @@ referenced assembly with no setup:
 <None Include="MyLib.patina.txt" Pack="true" PackagePath="patina" />
 ```
 
-A library that references Patina.Annotations needs none of this: its `[Owns]` and `[return: Owned]` attributes are
+A library built with Patina.NET needs none of this: its `[Owns]` and `[return: Owned]` attributes are
 already in its metadata. Set `PatinaDiscoverManifests=false` to turn discovery off.
 
 ## Drafting a manifest: `patina manifest` (experimental)

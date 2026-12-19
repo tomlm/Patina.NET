@@ -3,7 +3,7 @@
 ```shell
 dotnet build Patina.NET.slnx
 dotnet test Patina.NET.slnx
-dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Annotations, Patina.Runtime,
+dotnet pack Patina.NET.slnx -c Release           # -> artifacts/packages: Patina.NET, Patina.Runtime,
                                                  #    Patina.Runtime.Native, Patina.Testing
 
 # The runtime ships for net8.0; its tests run there too (CI does both):
@@ -30,8 +30,8 @@ dotnet run -c Release --project benchmarks/Patina.AnalyzerPerf -- --runs 5
 
 ```text
 src/
-  Patina.Annotations/     netstandard2.0 and net8.0: attributes and the Own helper (the optional Patina.Annotations
-                          package; Patina.Generators embeds these sources and generates internal copies)
+  Patina.Annotations/     the attributes and the Own helper: Patina.Generators embeds these sources and generates
+                          internal copies (AnnotationsGenerator); built only for the tests, not packed
   Patina.Analyzers/       ownership model, manifest, dataflow, rules
     Manifest/bcl.patina.txt
   Patina.Generators/      incremental generators: Dispose/DisposeAsync, recycled-object factories, [NativeObject] handles

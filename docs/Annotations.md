@@ -320,13 +320,15 @@ A library's contract still reaches its consumers. `[Owns]` and `[return: Owned]`
 library's metadata whether the attribute types are public or internal, and Patina reads them by name, so a consumer
 that uses `Patina.NET` gets the library's contract checked.
 
-The generated code is written in C# 7.3 with no nullable annotations, so it compiles in any project, from .NET Framework
-and netstandard2.0 up.
+So a library declares its contract by referencing Patina.NET, like any other project. Patina.NET is a development
+dependency: nothing of it reaches the library's own package or its consumers.
 
-**The `Patina.Annotations` package** is optional: the same attributes and `Own` as public types, for a library that
-wants to declare its contract without running the analyzer in its own build. When a project references it, directly
-or through another package, Patina.NET generates nothing and the package's types are used. Keep it up to date: an
-older version lacks the newer attributes.
+The generated code compiles in any project, from .NET Framework and netstandard2.0 up: with nullable annotations from
+C# 9 on, and without them before that. Where `Own.Give` can't be written for the target, calling it is a compile error
+that says what to change (see [The `Own` helper](OwnHelper.md#owngive-hand-it-on-and-empty-the-variable)).
+
+**A project that references Patina.Annotations 3.x** (the package these types came from before Patina 4.0, which is
+no longer published) gets nothing generated, and the package's types are used.
 
 **A project with its own copies** of the attributes in source sets `PatinaGenerateAnnotations` to `false`, or the two
 definitions clash:
@@ -337,6 +339,7 @@ definitions clash:
 </PropertyGroup>
 ```
 
-What depends on the project (whether Patina.Annotations is referenced, whether `Own.Give` can be written for the
-target) is decided at build time by `Patina.NET.targets`, which defines `PATINA_*` preprocessor symbols that the
-generated code tests.
+What depends on the project (the language version, whether `Own.Give` can be written for the target, whether
+Patina.Annotations is referenced) is decided at build time by `Patina.NET.targets`, which defines `PATINA_*`
+preprocessor symbols that the generated code tests. A build system that doesn't run MSBuild targets still compiles the
+generated code: without the symbols, it has no nullable annotations and `Own.Give` is unavailable.

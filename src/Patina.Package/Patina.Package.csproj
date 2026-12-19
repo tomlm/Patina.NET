@@ -11,6 +11,9 @@
     <IsPackable>true</IsPackable>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageId>Patina.NET</PackageId>
+    <!-- Build-time only (analyzers, generators, targets): NuGet references it with PrivateAssets="all" by default, so it
+         never flows to a project's consumers. -->
+    <DevelopmentDependency>true</DevelopmentDependency>
     <Title>Patina</Title>
     <Description>Compile-time ownership checking for .NET: Rust-style ownership and borrow rules for disposables, pooled buffers, and native memory, delivered as a Roslyn analyzer.</Description>
     <PackageTags>analyzer;roslyn;ownership;idisposable;dispose;arraypool;borrow-checker</PackageTags>

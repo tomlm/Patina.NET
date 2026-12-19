@@ -23,6 +23,9 @@ public class AnnotationsGeneratorTests
     private const string NoAnnotations = "PATINA_NO_GENERATED_ANNOTATIONS";
     private const string NoUnsafe = "PATINA_NO_UNSAFE";
     private const string GiveNeedsCSharp12 = "PATINA_GIVE_NEEDS_CSHARP12";
+    private const string CanGive = "PATINA_CAN_GIVE";
+    private const string Nullable = "PATINA_NULLABLE";
+    private const string NullableAttributes = "PATINA_NULLABLE_ATTRIBUTES";
 
     private static readonly ReferenceAssemblies NetStandard20WithUnsafe = ReferenceAssemblies.NetStandard.NetStandard20
         .AddPackages(ImmutableArray.Create(new PackageIdentity("System.Runtime.CompilerServices.Unsafe", "6.1.2")));
@@ -86,25 +89,32 @@ public class AnnotationsGeneratorTests
     private static string Source(LanguageVersion language, bool give)
         => UsesEverything.Replace("GIVE", give ? GiveCall : "").Replace(" NULLABLE", language >= LanguageVersion.CSharp8 ? "?" : "");
 
-    /// <summary>Target, language, and the symbols Patina.NET.Annotations.targets defines for them.</summary>
+    /// <summary>
+    /// Target, language, and the symbols Patina.NET.Annotations.targets defines for them (AnnotationsTargetsTests checks
+    /// the targets compute these). The last two are builds where the targets don't run: no symbols at all.
+    /// </summary>
     public static TheoryData<string, LanguageVersion, string[]> Targets() => new()
     {
-        { "net8.0", LanguageVersion.Latest, Array.Empty<string>() },
-        { "net8.0", LanguageVersion.CSharp12, Array.Empty<string>() },
-        { "net8.0", LanguageVersion.CSharp9, new[] { GiveNeedsCSharp12 } },
-        { "net8.0", LanguageVersion.CSharp7_3, new[] { GiveNeedsCSharp12 } },
-        { "netstandard2.1", LanguageVersion.CSharp8, new[] { NoUnsafe } },
+        { "net8.0", LanguageVersion.Latest, new[] { CanGive, Nullable, NullableAttributes } },
+        { "net8.0", LanguageVersion.CSharp12, new[] { CanGive, Nullable, NullableAttributes } },
+        { "net8.0", LanguageVersion.CSharp9, new[] { GiveNeedsCSharp12, Nullable, NullableAttributes } },
+        { "net8.0", LanguageVersion.CSharp8, new[] { GiveNeedsCSharp12, NullableAttributes } },
+        { "net8.0", LanguageVersion.CSharp7_3, new[] { GiveNeedsCSharp12, NullableAttributes } },
+        { "netstandard2.1", LanguageVersion.CSharp8, new[] { NoUnsafe, NullableAttributes } },
+        { "netstandard2.1", LanguageVersion.Latest, new[] { NoUnsafe, Nullable, NullableAttributes } },
         { "netstandard2.0", LanguageVersion.CSharp7_3, new[] { NoUnsafe } },
-        { "netstandard2.0", LanguageVersion.Latest, new[] { NoUnsafe } },
-        { "netstandard2.0+unsafe", LanguageVersion.CSharp7_3, Array.Empty<string>() },
-        { "netstandard2.0+unsafe", LanguageVersion.Latest, Array.Empty<string>() },
+        { "netstandard2.0", LanguageVersion.Latest, new[] { NoUnsafe, Nullable } },
+        { "netstandard2.0+unsafe", LanguageVersion.CSharp7_3, new[] { CanGive } },
+        { "netstandard2.0+unsafe", LanguageVersion.Latest, new[] { CanGive, Nullable } },
+        { "netstandard2.0", LanguageVersion.CSharp7_3, Array.Empty<string>() },
+        { "net8.0", LanguageVersion.Latest, Array.Empty<string>() },
     };
 
     [Theory]
     [MemberData(nameof(Targets))]
     public async Task Generated_annotations_compile_cleanly(string target, LanguageVersion language, string[] symbols)
     {
-        var compilation = Create(Source(language, give: symbols.Length == 0), await ReferencesAsync(target), language, symbols);
+        var compilation = Create(Source(language, give: symbols.Contains(CanGive)), await ReferencesAsync(target), language, symbols);
 
         var result = Run(compilation, out var output);
 
@@ -118,9 +128,11 @@ public class AnnotationsGeneratorTests
     [InlineData("netstandard2.1", LanguageVersion.CSharp8, NoUnsafe, "add the System.Runtime.CompilerServices.Unsafe package")]
     [InlineData("net8.0", LanguageVersion.CSharp8, GiveNeedsCSharp12, "raise LangVersion")]
     [InlineData("net8.0", LanguageVersion.CSharp11, GiveNeedsCSharp12, "raise LangVersion")]
-    public async Task Where_Give_cant_be_written_calling_it_is_an_error_that_says_why(string target, LanguageVersion language, string symbol, string advice)
+    [InlineData("net8.0", LanguageVersion.Latest, null, "build targets didn't run")]
+    [InlineData("netstandard2.0", LanguageVersion.CSharp7_3, null, "build targets didn't run")]
+    public async Task Where_Give_cant_be_written_calling_it_is_an_error_that_says_why(string target, LanguageVersion language, string? symbol, string advice)
     {
-        var compilation = Create(Source(language, give: true), await ReferencesAsync(target), language, new[] { symbol });
+        var compilation = Create(Source(language, give: true), await ReferencesAsync(target), language, symbol is null ? null : new[] { symbol });
 
         Run(compilation, out var output);
 
@@ -146,7 +158,7 @@ public class AnnotationsGeneratorTests
                 }
             }
             """;
-        var compilation = Create(source, await ReferencesAsync("net8.0"), LanguageVersion.Latest);
+        var compilation = Create(source, await ReferencesAsync("net8.0"), LanguageVersion.Latest, new[] { CanGive, Nullable, NullableAttributes });
         Run(compilation, out var output);
         AssertClean(output);
 
@@ -163,6 +175,26 @@ public class AnnotationsGeneratorTests
         {
             context.Unload();
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task With_PATINA_NULLABLE_the_generated_code_carries_the_packages_nullable_annotations(bool nullable)
+    {
+        var symbols = nullable ? new[] { Nullable, NullableAttributes } : Array.Empty<string>();
+        var compilation = Create("class C { }", await ReferencesAsync("net8.0"), LanguageVersion.Latest, symbols);
+
+        Run(compilation, out var output);
+
+        var own = output.GetTypeByMetadataName("Patina.Own")!;
+        var take = own.GetMembers("Take").OfType<IMethodSymbol>().Single();
+        var replace = own.GetMembers("Replace").OfType<IMethodSymbol>().Single();
+        var pool = output.GetTypeByMetadataName("Patina.OwnsAttribute")!.GetMembers("Pool").OfType<IPropertySymbol>().Single();
+        var expected = nullable ? NullableAnnotation.Annotated : NullableAnnotation.None;
+        Assert.Equal(expected, take.Parameters[0].NullableAnnotation);
+        Assert.Equal(expected, pool.NullableAnnotation);
+        Assert.Equal(nullable, replace.Parameters[0].GetAttributes().Any(a => a.AttributeClass?.Name == "AllowNullAttribute"));
     }
 
     [Fact]
@@ -301,7 +333,9 @@ public class AnnotationsGeneratorTests
 
     private static void AssertClean(Compilation output)
     {
-        var problems = output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        // Documentation is diagnosed, so the generated doc comments are checked (crefs, as GenerateDocumentationFile
+        // does); the test sources themselves have none (CS1591).
+        var problems = output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning && d.Id != "CS1591").ToArray();
         Assert.True(problems.Length == 0, string.Join("\n", problems.Select(p => p.ToString())));
     }
 
@@ -345,7 +379,7 @@ public class AnnotationsGeneratorTests
         string name = "GeneratedAnnotationsTest")
         => CSharpCompilation.Create(
             name,
-            new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(language, preprocessorSymbols: symbols), path: "Test.cs") },
+            new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(language, DocumentationMode.Diagnose, preprocessorSymbols: symbols), path: "Test.cs") },
             references,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,

@@ -320,18 +320,19 @@ public sealed class AliasFixer : PatinaFixer
 {
     public override ImmutableArray<string> FixableDiagnosticIds { get; } = ImmutableArray.Create(Descriptors.PAT010_ImplicitCopy.Id);
 
-    internal override Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
+    internal override async Task<ImmutableArray<PatinaFix>> GetFixesAsync(Document document, SyntaxNode node, Diagnostic diagnostic, CancellationToken cancellationToken)
     {
-        if (node is not ExpressionSyntax value)
+        var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        if (node is not ExpressionSyntax value || model is null || !FixHelpers.CanGive(model.Compilation))
         {
-            return Task.FromResult(ImmutableArray<PatinaFix>.Empty);
+            return ImmutableArray<PatinaFix>.Empty;
         }
 
         var fix = new PatinaFix(
             $"Write Own.Give({value})",
             EquivalenceKeys.InsertGive,
             c => FixHelpers.ReplaceAsync(document, value, FixHelpers.OwnCall("Give", value.WithoutTrivia()).WithTriviaFrom(value), c, "Patina"));
-        return Task.FromResult(ImmutableArray.Create(fix));
+        return ImmutableArray.Create(fix);
     }
 }
 
@@ -395,7 +396,8 @@ public sealed class ClaimFixer : PatinaFixer
                      && parameter.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ParameterSyntax declaration
                      && declaration.SyntaxTree == claim.SyntaxTree
                      && declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } member
-                     && member.Span.Contains(claim.Span):
+                     && member.Span.Contains(claim.Span)
+                     && FixHelpers.CanGive(semanticModel.Compilation):
                 return ImmutableArray.Create(new PatinaFix(
                     $"Mark '{parameter.Name}' [Owns] and give it instead of claiming it",
                     EquivalenceKeys.OwnsParameterInsteadOfClaim,

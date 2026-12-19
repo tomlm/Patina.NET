@@ -10,9 +10,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <!-- Package metadata shared by Patina.Annotations and Patina.NET. -->
+  <!-- Package metadata shared by the packages. -->
   <PropertyGroup>
-    <PatinaVersion>3.0.0</PatinaVersion>
+    <PatinaVersion>4.0.0</PatinaVersion>
     <Version>$(PatinaVersion)</Version>
     <Company>Iciclecreek</Company>
     <Authors>Tom Laird-McConnell</Authors>

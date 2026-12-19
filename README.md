@@ -52,12 +52,11 @@ dotnet add package Patina.NET
 
 Build your project. It requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8 SDK).
 
-Patina comes in five packages. The first works on code as it is; the others are there when you want more.
+Patina comes in four packages. The first works on code as it is; the others are there when you want more.
 
 | Package | What it adds |
 | --- | --- |
 | **[Patina.NET](src/Patina.Package)** | The analyzer, source generators (`Dispose`, and the factories for recycled and native objects), code fixes, and the attributes and `Own` helper (generated into your project, no dependency). Checks your code with no annotations. |
-| **[Patina.Annotations](src/Patina.Annotations)** | Optional: the attributes and the `Own` helper as public types, for a library that declares its contract without running the analyzer itself. Patina.NET doesn't need it. |
 | **[Patina.Runtime](src/Patina.Runtime)** | Optional: a small allocation library designed to be checked by Patina: array pools (`ArrayPool<T>.New`, which returns an owned `RentedArray<T>`), object pools (`ObjectPool<T>`) and arenas (`Arena`). |
 | **[Patina.Runtime.Native](src/Patina.Runtime.Native)** | Optional: the same allocators over native memory: `NativeArrayPool<T>`, `NativeObjectPool<T>` and `NativeArena`, `[NativeObject]` structs, `NativeHeap`, and the low-level `INativeAllocator` layer. |
 | **[Patina.Testing](src/Patina.Testing)** | For test projects: `AllocationAssert.None(warmUp, measured)`, the run-time check behind `[NoGC]`. |

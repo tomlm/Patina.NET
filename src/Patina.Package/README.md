@@ -47,8 +47,6 @@ Requires a C# compiler from Roslyn 4.8 or later (Visual Studio 2022 17.8, .NET 8
 
 ## Related packages
 
-- [Patina.Annotations](https://www.nuget.org/packages/Patina.Annotations): optional; the attributes as public types, for
-  a library that declares its ownership contract without running the analyzer itself.
 - [Patina.Runtime](https://www.nuget.org/packages/Patina.Runtime): array pools (`ArrayPool<T>.New`), object pools
   (`ObjectPool<T>`) and arenas (`Arena`) whose allocations these rules check.
 - [Patina.Runtime.Native](https://www.nuget.org/packages/Patina.Runtime.Native): the same pools and arenas over native

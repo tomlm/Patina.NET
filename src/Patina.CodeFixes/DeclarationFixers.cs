@@ -75,8 +75,10 @@ public sealed class ConsumedBorrowFixer : PatinaFixer
         if (kind == Descriptors.BorrowKindChain)
         {
             var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             if (diagnostic.AdditionalLocations.Count == 0
-                || root?.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true) is not ExpressionSyntax local)
+                || root?.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true) is not ExpressionSyntax local
+                || model is null || !FixHelpers.CanGive(model.Compilation))
             {
                 return ImmutableArray<PatinaFix>.Empty;
             }

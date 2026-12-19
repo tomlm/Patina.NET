@@ -23,7 +23,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The attributes and Own come from the generator as internal copies, so the package doesn't depend on Patina.Annotations. -->
     <ProjectReference Include="..\Patina.Analyzers\Patina.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="..\Patina.Generators\Patina.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
