@@ -903,6 +903,14 @@ internal sealed class OwnershipInference
                     return ReturnOwnership.Borrowed;
                 }
 
+                // var s = new X(); Own.Forget(s); return s;: a deliberate leak, so nobody owns it, the caller included.
+                // Borrowed, not unknown: unknown would fall back to the naming conventions, which call a static
+                // factory's result owned (issue #112).
+                if (IsForgotten(body, local))
+                {
+                    return ReturnOwnership.Borrowed;
+                }
+
                 ReturnOwnership? result = null;
                 var any = false;
                 foreach (var assigned in Assignments(body, local))
@@ -999,6 +1007,30 @@ internal sealed class OwnershipInference
                 && SymbolEqualityComparer.Default.Equals(stored.Local, local))
             {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether every value of <paramref name="local"/> the body returns has been passed to <c>Own.Forget</c>: a forget
+    /// that is a statement of the body's own block (so it runs on every path that reaches what follows it), with every
+    /// return after it and no assignment to the local after it. A forget on some paths only proves nothing.
+    /// </summary>
+    private static bool IsForgotten(IOperation body, ILocalSymbol local)
+    {
+        foreach (var operation in body.DescendantsAndSelf())
+        {
+            if (operation is IInvocationOperation { Arguments.Length: 1, Parent: IExpressionStatementOperation { Parent: IBlockOperation block } } forget
+                && (block == body || body is IMethodBodyOperation { BlockBody: var bodyBlock } && block == bodyBlock)
+                && OwnershipModel.GetOwnHelper(forget.TargetMethod) == OwnHelper.Forget
+                && OperationHelpers.Unwrap(forget.Arguments[0].Value) is ILocalReferenceOperation forgotten
+                && SymbolEqualityComparer.Default.Equals(forgotten.Local, local))
+            {
+                var at = forget.Syntax.SpanStart;
+                return ReturnedValues(body).All(returned => returned.Syntax.SpanStart > at)
+                       && Assignments(body, local).All(assigned => assigned.Syntax.SpanStart < at);
             }
         }
 

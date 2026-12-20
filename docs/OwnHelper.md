@@ -112,6 +112,23 @@ boundary explicitly:
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
 | `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
 
+A helper that forgets what it returns hands no ownership to its caller, so its result can initialize a field that
+isn't `[Owns]`. This is how to mark a field initializer as a deliberate leak:
+
+```csharp
+private readonly CancellationTokenSource _closing = NewSource();   // never disposed, on purpose
+
+private static CancellationTokenSource NewSource()
+{
+    var s = new CancellationTokenSource();
+    Own.Forget(s);
+    return s;          // a borrow: nobody owns it, the caller included
+}
+```
+
+This is inferred for a helper whose callers Patina can all see (see [What Patina infers](Analysis.md#what-patina-infers)),
+when the `Own.Forget` runs on every path before the `return`. A public helper declares it with `[return: Borrowed]`.
+
 `Own.Claim` and `Own.Give` into an unannotated parameter are assertions Patina can't verify. When the API is
 yours, prefer `[return: Owned]` or `[Owns]`, and for a library add a [manifest](Manifest.md) line: one declaration
 covers every caller. A claim that contradicts what Patina knows (a declared borrow, a borrowed parameter, a field) is
