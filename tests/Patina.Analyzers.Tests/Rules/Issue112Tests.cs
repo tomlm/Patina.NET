@@ -144,3 +144,89 @@ public class Issue112Tests
         static void KeepReplaced(string path) => s_kept = {|PAT005:ForgetThenReplace(path)|};
         """));
 }
+
+/// <summary>
+/// Issue #112: <c>Own.Forget</c> returns its value, so a deliberate leak can be written inline, in a field initializer
+/// in particular. The result is owned by nobody; the source stays usable and releasing it is still PAT017.
+/// </summary>
+public class Issue112InlineForgetTests
+{
+    [Fact]
+    public Task A_Field_Initializer_Can_Forget_Inline() => VerifyAnalyzerAsync("""
+        using System;
+        using System.Collections.Concurrent;
+        using System.IO;
+        using System.Threading;
+        using Patina;
+
+        public class Catalog : IDisposable
+        {
+            [Owns] private readonly ConcurrentDictionary<string, Stream> _databases = new();
+
+            // Never disposed, so a second Dispose can still cancel it.
+            private readonly CancellationTokenSource _closing = Own.Forget(new CancellationTokenSource());
+            private readonly CancellationTokenSource _typed = Own.Forget<CancellationTokenSource>(new());
+
+            public void Dispose()
+            {
+                _closing.Cancel();
+                _typed.Cancel();
+                foreach (var db in _databases.Values) db.Dispose();
+                _databases.Clear();
+            }
+        }
+        """);
+
+    [Fact]
+    public Task An_Inline_Forget_Can_Initialize_A_Static_Or_Be_Discarded() => VerifyAnalyzerAsync(Code.Members("""
+        static Stream? s_kept;
+        static readonly Stream s_log = Own.Forget(File.OpenRead("log"));
+
+        static void Keep(string path) => s_kept = Own.Forget(File.OpenRead(path));
+        static void Discard(string path) => Own.Forget(File.OpenRead(path));
+        static Stream Return(string path) => Own.Forget(File.OpenRead(path));
+        static void Leak(string path) { var s = Return(path); s.ReadByte(); }
+        """));
+
+    [Fact]
+    public Task Forgetting_A_Local_Inline_Keeps_It_Usable_And_Never_Released() => VerifyAnalyzerAsync(Code.Members("""
+        static Stream? s_kept;
+
+        static void Keep(string path)
+        {
+            var s = File.OpenRead(path);
+            s_kept = Own.Forget(s);
+            s.ReadByte();
+        }
+
+        static void KeepThenDispose(string path)
+        {
+            var s = File.OpenRead(path);
+            var t = Own.Forget(s);
+            t.ReadByte();
+            {|PAT017:s|}.Dispose();
+        }
+        """));
+
+    [Fact]
+    public Task A_Field_Initializer_Without_The_Forget_Still_Reports() => VerifyAnalyzerAsync("""
+        using System;
+        using System.Collections.Concurrent;
+        using System.IO;
+        using System.Threading;
+        using Patina;
+
+        public class Catalog : IDisposable
+        {
+            [Owns] private readonly ConcurrentDictionary<string, Stream> _databases = new();
+            private readonly CancellationTokenSource _closing = {|PAT005:new CancellationTokenSource()|};
+
+            public void Dispose()
+            {
+                _closing.Cancel();
+                foreach (var db in _databases.Values) db.Dispose();
+                _databases.Clear();
+            }
+        }
+        """);
+}

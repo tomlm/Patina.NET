@@ -110,14 +110,19 @@ boundary explicitly:
 | `var c = Own.Claim(repo.GetConnection());` | The API gave you ownership but doesn't declare it | `c` is owned: leaks, double releases, and use-after-release are checked |
 | `foo(Own.Give(x))` | `foo` takes it, even if it doesn't declare `[Owns]`, and `x` is reset to `default` | `x` is given away: reading it is PAT002 until it is assigned again, but dropping what is left (its `using`, `x?.Dispose()`, or `x.Dispose()` on a struct) is quiet and discharges any path where `x` is still owned; no PAT008 for the hand-off |
 | `list.Add(Own.Escape(x))` | Something Patina can't see will release it | `x` is dead: using it again is PAT002/PAT003 |
-| `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017 |
+| `Own.Forget(x)` | Nobody will release it, on purpose | `x` stays usable; releasing it is PAT017. Returns `x`, so `_f = Own.Forget(new X())` works inline |
 
-A helper that forgets what it returns hands no ownership to its caller, so its result can initialize a field that
-isn't `[Owns]`. This is how to mark a field initializer as a deliberate leak:
+`Own.Forget` returns its value, so a deliberate leak can be written inline. This is how to mark a field initializer
+as one:
 
 ```csharp
-private readonly CancellationTokenSource _closing = NewSource();   // never disposed, on purpose
+private readonly CancellationTokenSource _closing = Own.Forget(new CancellationTokenSource());   // never disposed, on purpose
+```
 
+The result is owned by nobody, so it can be stored in a field that isn't `[Owns]` or discarded. A helper that forgets
+what it returns hands no ownership to its caller either:
+
+```csharp
 private static CancellationTokenSource NewSource()
 {
     var s = new CancellationTokenSource();
@@ -149,6 +154,6 @@ public static class Own
     public static void Replace<[NoCopy] T>(ref T slot, [Owns] T value) where T : IDisposable?;  // store, then dispose the old value
     public static T Escape<[NoCopy] T>(T value);               // give to an owner Patina can't see; the source is dead afterward
     public static T Claim<[NoCopy] T>(T value);                // take ownership from an API that doesn't declare it
-    public static void Forget<[NoCopy] T>(T value);            // deliberate leak: still usable, never released
+    public static T Forget<[NoCopy] T>(T value);               // deliberate leak: still usable, never released
 }
 ```
