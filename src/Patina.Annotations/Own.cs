@@ -102,12 +102,13 @@ public static class Own
 
     /// <summary>
     /// Deliberate leak: nobody will release the value (a process-lifetime singleton, a handle the OS reclaims at
-    /// exit). The value stays usable; releasing it later contradicts the intent and is reported.
+    /// exit). The value stays usable; releasing it later contradicts the intent and is reported. Returns
+    /// <paramref name="value"/> so it can be written inline, as in a field initializer:
+    /// <c>private readonly CancellationTokenSource _closing = Own.Forget(new CancellationTokenSource());</c>
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value to leak.</param>
+    /// <returns><paramref name="value"/>, now owned by nobody.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Forget<[NoCopy] T>(T value)
-    {
-    }
+    public static T Forget<[NoCopy] T>(T value) => value;
 }
