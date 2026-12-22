@@ -28,10 +28,7 @@ Rust showed that this class of bug can be stopped at compile time, at no run-tim
 
 Patina makes ownership **stated and checked, not guessed**. Most code needs no annotations at all; where intent is ambiguous, one attribute says it.
 
-# Coverage: Rust footguns
-
-Which of the memory and ownership mistakes Rust's compiler prevents Patina catches.
-
+# Lifetime footguns 
 The Patina column assumes [strict mode](../README.md#strict-mode) (`<PatinaStrict>true</PatinaStrict>`), where every
 Warning rule is an Error. A ✅ means the error stops the build until the code is correct, even when you write the fix
 yourself.
