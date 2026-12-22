@@ -16,7 +16,7 @@ Patina is a Roslyn analyzer and source generator that brings Rust-style ownershi
 
 ## Why Patina
 
-"Who disposes this?" is one of the most common unanswered questions in a .NET codebase.
+"Who is responsible for this?" is one of the most common unanswered questions in a .NET codebase.
 
 - **Disposable leaks and double disposes.** Factory methods, ownership handed to constructors, and disposables stored in fields all blur who is responsible. CA2000 and CA2213 are noisy and miss many of these cases.
 - **Pooled buffer misuse.** `ArrayPool<T>.Rent` without `Return`, use after `Return`, and double `Return` corrupt data far from the bug.
