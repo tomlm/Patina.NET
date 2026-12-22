@@ -8,7 +8,7 @@ yourself.
 
 ✅ the build forces the fix · ⚠️ partly · ❌ not caught
 
-| # | Rust footgun | Patina (strict) |
+| # | Mistake | Patina (strict) |
 | --- | --- | --- |
 | 1 | Use after free (released rented array or pooled object) | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
 | 2 | Use after move | ✅ [PAT002](rules/PAT002.md) / [PAT003](rules/PAT003.md) |
